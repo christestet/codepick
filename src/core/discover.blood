@@ -1,0 +1,99 @@
+namespace codepick
+
+/// A Git project nobody had to add by hand.
+@derive(std.Json)
+pub struct Place {
+    pub path: str,
+    /// The last commit or checkout, or the last agent session if that is newer.
+    pub at: i64,
+}
+
+@derive(std.Json)
+pub struct Places { pub projects: Vec<Place> }
+
+/// Levels below a chosen folder, and bounds for folders that turn out to be huge.
+priv const DEPTH: u64 = 3
+priv const FOLDERS: u64 = 20000
+priv const MOST: u64 = 500
+
+/// Folders that hold dependencies or build results, never someone's own projects.
+pub fn skipped(name: str) -> bool {
+    if name.starts_with(".") { return true }
+    for x in ["node_modules", "target", "vendor", "build", "dist", "venv", "__pycache__"] { if name == x { return true } }
+    false
+}
+
+/// Whether a session folder may count: temporary and hidden places do not.
+pub fn lasting(path: str) -> bool {
+    if under(path, "/tmp") || under(path, "/var/tmp") { return false }
+    for part in std.text.split(path, "/") { if part.starts_with(".") { return false } }
+    true
+}
+
+priv fn modified(path: str) -> i64 needs { std.sys.Fs } {
+    let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(path)? }
+    let .Some(st) = stat else { return 0 }
+    st.modified.ns / 1000000000
+}
+
+/// The reflog moves with commits and checkouts, but not when someone only looks.
+priv fn touched(dir: str) -> i64 needs { std.sys.Fs } {
+    let git = std.path.join(dir, ".git")
+    let at = modified(std.path.join(git, "logs/HEAD"))
+    if at > 0 { at } else { modified(git) }
+}
+
+priv fn add(mut out: Vec<Place>, path: str, at: i64) {
+    for i in 0..out.len() {
+        if out[i].path == path {
+            if at > out[i].at { out[i].at = at }
+            return
+        }
+    }
+    if out.len() < MOST { out.push(Place { path: path.clone(), at: at }) }
+}
+
+/// Links are not followed, and a project's own folders are not searched.
+priv fn walk(dir: str, depth: u64, mut left: u64, mut out: Vec<Place>) needs { std.sys.Fs } {
+    if left == 0 { return }
+    left -= 1
+    let entries = listing(dir)
+    let repo = false
+    for e in entries { if e.name == ".git" { repo = true } }
+    if repo { add(mut out, dir, touched(dir)) }
+    // Only the chosen folder itself may be a project and contain others.
+    if depth >= DEPTH || (repo && depth > 0) { return }
+    for e in entries {
+        if e.kind is .Dir && !skipped(e.name) { walk(std.path.join(dir, e.name), depth + 1, mut left, mut out) }
+    }
+}
+
+/// The project around a session folder. An agent's worktree has a `.git` file, not a
+/// folder, so it leads on to the project it belongs to.
+priv fn project_of(cwd: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let top = home()
+    let dir = cwd.clone()
+    while dir.len() > 1 && dir != top {
+        let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(std.path.join(dir, ".git"))? }
+        if stat is .Some(st) && st.kind is .Dir { return dir }
+        dir = std.path.parent(dir) ?? ""
+    }
+    ""
+}
+
+/// Every Git project below `roots` and, if wanted, those agents have worked in. Newest first.
+pub fn discover(roots: Vec<str>, with_sessions: bool) -> Places needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Place> = []
+    for root in roots {
+        let left = FOLDERS
+        if root.starts_with("/") { walk(std.sys.Fs.resolve(root) ?? root.clone(), 0, mut left, mut out) }
+    }
+    if with_sessions {
+        for v in session_folders(400) {
+            let dir = project_of(v.path)
+            if !dir.is_empty() && lasting(dir) { add(mut out, std.sys.Fs.resolve(dir) ?? dir.clone(), v.at) }
+        }
+    }
+    out.sort_by({ a, b => std.Ord.cmp(b.at, a.at) })
+    Places { projects: out }
+}

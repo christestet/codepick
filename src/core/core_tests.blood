@@ -130,3 +130,13 @@ test "commits belong to the session that was running" {
     attach_commits(mut ss, [one, late])
     assert std.text.join(ss[0].commits, ",") == "feat: in"
 }
+
+test "discovery ignores dependencies, hidden and temporary places" {
+    assert skipped("node_modules")
+    assert skipped(".cache")
+    assert !skipped("targets")
+    assert lasting("/home/me/work/app")
+    assert !lasting("/home/me/.local/share/x")
+    assert !lasting("/tmp/x")
+    assert lasting("/tmpfiles/x")
+}

@@ -56,6 +56,8 @@ vice versa. Known key formats are masked, which is no guarantee. To see it befor
 
     ~/.local/lib/codepick/codepick-core material PATH
 
+Automatic updates leave out projects that were merely found.
+
 Claude runs without tools, Codex in its read-only sandbox.
 
 ## Coding agents in the terminal
@@ -77,6 +79,11 @@ Open them with the gear in the palette, Ctrl+comma, the menu of the panel icon o
   terminal are preferred. Everything found is on at first, and newly installed tools
   join by themselves. For Zed without any agent, switch all agents off and choose Zed.
   An agent that is off is not offered and its sessions are not read.
+- **Projects**: which folders to search for Git projects, up to three levels deep. Usual
+  names such as ~/Work or ~/dev are suggested, nothing is searched until you agree.
+  Projects your agents worked in are added as well; that can be switched off. Finds
+  are listed last, under “Found”. “Hide from the list” in the actions removes one,
+  this page brings it back.
 - **Shortcuts**: click one, press the new keys. Esc cancels, Backspace removes it, the
   arrow next to it restores the default. On GNOME the system-wide shortcut that opens
   Codepick can be set here too; it is stored in the GNOME settings.
@@ -93,8 +100,8 @@ The panel icon checks every ten minutes and reports, each kind switchable:
 | A new briefing is ready | written while you were not watching | the briefing |
 | A note may be outdated | older than a week, then 5 commits or agent work a week later; at most every two weeks | the note |
 
-Everything is told once, at most one thing per project and three per check. The very first
-check only takes stock. Without the panel icon there are no notifications. Only the
+Everything is told once, at most one thing per project and three per check. The first
+look at each project only takes stock. Without the panel icon there are no notifications. Only the
 40 projects at the top of the list are checked.
 
 ## Language

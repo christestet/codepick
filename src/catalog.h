@@ -126,7 +126,10 @@ static gboolean database(void) {
         "NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', headline TEXT NOT "
         "NULL DEFAULT '');"
         "CREATE TABLE IF NOT EXISTS notices(path TEXT NOT NULL, kind TEXT NOT "
-        "NULL, mark TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(path,kind))",
+        "NULL, mark TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(path,kind));"
+        "CREATE TABLE IF NOT EXISTS found(path TEXT PRIMARY KEY, at INTEGER NOT "
+        "NULL);"
+        "CREATE TABLE IF NOT EXISTS hidden(path TEXT PRIMARY KEY)",
         NULL, NULL, NULL);
   }
   if (rc == SQLITE_OK)
@@ -163,6 +166,50 @@ static gboolean store_details(const char *path, const char *ide,
   sqlite3_finalize(st);
   return rc == SQLITE_DONE;
 }
+static Project *append(const char *path) {
+  if (!g_file_test(path, G_FILE_TEST_EXISTS))
+    return NULL;
+  Project *p = g_new0(Project, 1);
+  p->path = p->own_path = g_strdup(path);
+  p->name = p->own_name = g_path_get_basename(path);
+  p->title = fold(p->name);
+  p->editor = "code";
+  p->kind = g_str_has_suffix(path, ".code-workspace") ? "workspace" : "folder";
+  p->order = all->len;
+  g_ptr_array_add(all, p);
+  return p;
+}
+// Adds what the search found, below everything known, and takes out what the
+// user has hidden.
+static void discovered(void) {
+  g_autoptr(GHashTable) known =
+      g_hash_table_new_full(g_str_hash, g_str_equal, free, NULL);
+  for (guint i = 0; i < all->len; i++) {
+    // The same folder may be known under a link.
+    char *real = realpath(((Project *)all->pdata[i])->path, NULL);
+    if (real)
+      g_hash_table_add(known, real);
+  }
+  sqlite3_stmt *st = NULL;
+  if (sqlite3_prepare_v2(db, "SELECT path FROM found ORDER BY at DESC,path", -1,
+                         &st, NULL) == SQLITE_OK)
+    while (sqlite3_step(st) == SQLITE_ROW) {
+      const char *path = (const char *)sqlite3_column_text(st, 0);
+      Project *p = path && !g_hash_table_contains(known, path) ? append(path) : NULL;
+      if (p)
+        p->found = TRUE;
+    }
+  sqlite3_finalize(st);
+  st = NULL;
+  if (sqlite3_prepare_v2(db, "SELECT path FROM hidden", -1, &st, NULL) ==
+      SQLITE_OK)
+    while (sqlite3_step(st) == SQLITE_ROW) {
+      Project *p = find_project((const char *)sqlite3_column_text(st, 0));
+      if (p && !p->pin)
+        g_ptr_array_remove(all, p);
+    }
+  sqlite3_finalize(st);
+}
 static gboolean metadata(void) {
   if (!database())
     return FALSE;
@@ -183,19 +230,8 @@ static gboolean metadata(void) {
     if (!path || !g_path_is_absolute(path) || !g_utf8_validate(path, -1, NULL))
       continue;
     Project *p = g_hash_table_lookup(by_path, path);
-    if (!p) {
-      if (!g_file_test(path, G_FILE_TEST_EXISTS))
-        continue;
-      p = g_new0(Project, 1);
-      p->path = p->own_path = g_strdup(path);
-      p->name = p->own_name = g_path_get_basename(path);
-      p->title = fold(p->name);
-      p->editor = "code";
-      p->kind =
-          g_str_has_suffix(path, ".code-workspace") ? "workspace" : "folder";
-      p->order = all->len;
-      g_ptr_array_add(all, p);
-    }
+    if (!p && !(p = append(path)))
+      continue;
     p->ide = g_strdup((const char *)sqlite3_column_text(st, 1));
     p->note = g_strdup((const char *)sqlite3_column_text(st, 2));
     int s = sqlite3_column_int(st, 3);
@@ -206,6 +242,7 @@ static gboolean metadata(void) {
   sqlite3_finalize(st);
   if (rc != SQLITE_DONE)
     return FALSE;
+  discovered();
   // The last known state is on screen at once; the overview then refreshes it.
   st = NULL;
   if (sqlite3_prepare_v2(

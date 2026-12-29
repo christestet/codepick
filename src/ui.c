@@ -2,6 +2,7 @@
 #include "i18n.h"
 #include <json-glib/json-glib.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -17,7 +18,7 @@ typedef struct {
   int state;
   gint64 updated, opened, active, tried;
   char *seen, *level, *label, *headline;
-  gboolean stale;
+  gboolean stale, found;
 } Project;
 static GtkWidget *count_label, *window, *entry, *list, *footer, *scroll;
 static GPtrArray *all, *hits;
@@ -36,6 +37,7 @@ static gboolean launch_program(const char *path, char **program, GError **err);
 static char *setting(const char *key);
 static char *with_keys(const char *text, int act);
 static void index_project(Project *p);
+static gboolean load(void);
 static void refresh(const char *path);
 #include "catalog.h"
 static void release(gpointer data) {
@@ -207,6 +209,23 @@ static GtkWidget *new_row(guint i) {
   gtk_widget_show_all(row);
   return row;
 }
+// Pinned, then known, then merely found.
+static int section(const Project *p) { return p->pin ? 0 : p->found ? 2 : 1; }
+// Room for whole rows only, so the last one is never cut in half.
+static void fit_list(void) {
+  int height = 56 * MIN(7u, MAX(4u, all->len)), before = -1;
+  for (guint i = 0; i < hits->len && i < 7; i++) {
+    if (section(hits->pdata[i]) != before)
+      height += 35;
+    before = section(hits->pdata[i]);
+  }
+  // Never let the minimum exceed the maximum on the way.
+  gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), -1);
+  gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll),
+                                             MAX(height, 259));
+  gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll),
+                                             MAX(height, 259));
+}
 static void render(void) {
   const char *q = gtk_entry_get_text(GTK_ENTRY(entry));
   gtk_widget_set_visible(placeholder, !*q);
@@ -219,7 +238,7 @@ static void render(void) {
                      all->len ? _("No matches") : _("No projects yet"));
   gtk_label_set_text(GTK_LABEL(empty_hint),
                      all->len ? _("Try a shorter name or part of the path.")
-                              : _("Add a folder with +."));
+                              : _("Add a folder with + or let the settings search for projects."));
   // Hidden but still there, so that the window keeps its size.
   gtk_widget_set_opacity(story, hits->len ? 1 : 0);
   gtk_widget_set_sensitive(agent_btn, hits->len > 0);
@@ -263,6 +282,8 @@ static void render(void) {
       hits->len ? gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), 0) : NULL);
   selection(GTK_LIST_BOX(list),
             gtk_list_box_get_selected_row(GTK_LIST_BOX(list)), NULL);
+  if (!*q)
+    fit_list();
   gtk_adjustment_set_value(
       gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)), 0);
 }
@@ -276,8 +297,10 @@ static void header(GtkListBoxRow *r, GtkListBoxRow *before, gpointer data) {
   if (query) {
     if (!i)
       title = _("Results");
-  } else if (!i || p->pin != ((Project *)hits->pdata[i - 1])->pin)
-    title = p->pin ? _("Pinned") : _("Recently opened");
+  } else if (!i || section(p) != section(hits->pdata[i - 1]))
+    title = p->pin     ? _("Pinned")
+            : p->found ? _("Found")
+                       : _("Recently opened");
   GtkWidget *old = gtk_list_box_row_get_header(r);
   if (old && title)
     gtk_label_set_text(GTK_LABEL(old), title);
@@ -320,6 +343,16 @@ static void action(int idx, int key) {
     GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
     gtk_clipboard_set_text(cb, path, -1);
     gtk_label_set_text(GTK_LABEL(footer), _("Path copied"));
+    return;
+  }
+  if (key == 'x') {
+    if (p->pin)
+      gtk_label_set_text(GTK_LABEL(footer), _("Unpin it first"));
+    else if (sql("INSERT OR IGNORE INTO hidden(path) VALUES(?1)", path, "", 0)) {
+      reload();
+      gtk_label_set_text(GTK_LABEL(footer),
+                         _("Hidden. The settings bring it back."));
+    }
     return;
   }
   if (key == 'p') {
@@ -395,6 +428,7 @@ static void show_actions(GdkEvent *trigger) {
                {'b', _("Briefing")},
                {'m', _("Edit note and status")},
                {'p', p->pin ? _("Unpin") : _("Pin")},
+               {'x', _("Hide from the list")},
                {-1, NULL},
                {'t', _("Open terminal")},
                {'o', _("Show in file manager")},
@@ -416,6 +450,8 @@ static void show_actions(GdkEvent *trigger) {
             GTK_ACCEL_LABEL(gtk_bin_get_child(GTK_BIN(item))), b.key, b.mods);
       g_signal_connect(item, "activate", G_CALLBACK(run_action),
                        GINT_TO_POINTER(act));
+      if (act == 'x')
+        gtk_widget_set_sensitive(item, !p->pin);
       if (act == 'r')
         gtk_widget_set_sensitive(item, resume_path != NULL);
     }
@@ -643,8 +679,6 @@ int main(int argc, char **argv) {
   style(window, "codepick");
   gtk_window_set_title(GTK_WINDOW(window), "Codepick");
   gtk_window_set_icon_from_file(GTK_WINDOW(window), icon_path, NULL);
-  gboolean mixed = all->len && ((Project *)all->pdata[0])->pin &&
-                   !((Project *)all->pdata[all->len - 1])->pin;
   gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
   gtk_window_set_type_hint(GTK_WINDOW(window), GDK_WINDOW_TYPE_HINT_DIALOG);
   gtk_window_set_position(GTK_WINDOW(window), GTK_WIN_POS_CENTER);
@@ -702,12 +736,6 @@ int main(int argc, char **argv) {
   pack(box, scroll, TRUE);
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER,
                                  GTK_POLICY_AUTOMATIC);
-  // Whole rows only, so the last one is never cut in half.
-  int height = 56 * MIN(7u, MAX(4u, all->len)) + (mixed ? 70 : 35);
-  gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll),
-                                             height);
-  gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll),
-                                             height);
   list = gtk_list_box_new();
   gtk_container_add(GTK_CONTAINER(scroll), list);
   GtkWidget *empty = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
@@ -789,10 +817,14 @@ int main(int argc, char **argv) {
   gtk_widget_show_all(bar);
   if (argc > 1)
     gtk_entry_set_text(GTK_ENTRY(entry), argv[1]);
+  // The size has to be right before the window appears, or it is off centre.
+  search("");
+  fit_list();
   gtk_widget_show_all(window);
   show_shortcuts();
   render();
   start_overview();
+  start_search(NULL);
   gtk_widget_grab_focus(entry);
   if (wish)
     g_timeout_add(120, grant, NULL);

@@ -175,6 +175,144 @@ static void tools_page(GtkWidget *box) {
   fill_combos();
 }
 
+// --- Projects ----------------------------------------------------------------
+static GtkWidget *projects_box;
+static gboolean refill(gpointer data) {
+  if (prefs_dialog && projects_box)
+    fill_page(projects_box);
+  return G_SOURCE_REMOVE;
+}
+static void searched(void) { g_idle_add(refill, NULL); }
+static void add_root(const char *path) {
+  g_autofree char *old = setting("roots");
+  g_auto(GStrv) have = g_strsplit(old, "\n", -1);
+  if (!path || strchr(path, '\n') ||
+      g_strv_contains((const char *const *)have, path))
+    return;
+  g_autofree char *all_roots = *old ? g_strconcat(old, "\n", path, NULL)
+                                    : g_strdup(path);
+  set_setting("roots", all_roots);
+  start_search(searched);
+}
+static void root_added(GtkWidget *w, gpointer data) {
+  add_root(g_object_get_data(G_OBJECT(w), "path"));
+}
+static void root_removed(GtkWidget *w, gpointer data) {
+  const char *path = g_object_get_data(G_OBJECT(w), "path");
+  g_autofree char *old = setting("roots");
+  g_auto(GStrv) have = g_strsplit(old, "\n", -1);
+  g_autoptr(GString) left = g_string_new(NULL);
+  for (guint i = 0; have[i]; i++)
+    if (strcmp(have[i], path))
+      g_string_append_printf(left, "%s%s", left->len ? "\n" : "", have[i]);
+  set_setting("roots", left->str);
+  start_search(searched);
+}
+static void root_chosen(GtkWidget *w, gpointer data) {
+  GtkWidget *chooser = gtk_file_chooser_dialog_new(
+      _("Choose folder"), GTK_WINDOW(prefs_dialog),
+      GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, _("_Cancel"), GTK_RESPONSE_CANCEL,
+      _("_Add"), GTK_RESPONSE_ACCEPT, NULL);
+  g_autofree char *path = NULL;
+  if (gtk_dialog_run(GTK_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT)
+    path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));
+  gtk_widget_destroy(chooser);
+  add_root(path);
+}
+static void unhide(GtkWidget *w, gpointer data) {
+  sql("DELETE FROM hidden WHERE path=?1", g_object_get_data(G_OBJECT(w), "path"),
+      "", 0);
+  searched();
+}
+static gboolean sessions_switched(GtkSwitch *w, gboolean on, gpointer data) {
+  set_setting("from_sessions", on ? "1" : "0");
+  start_search(searched);
+  return FALSE;
+}
+static GtkWidget *path_button(const char *text, const char *path,
+                              GCallback clicked) {
+  GtkWidget *w = gtk_button_new_with_label(text);
+  g_object_set_data_full(G_OBJECT(w), "path", g_strdup(path), g_free);
+  g_signal_connect(w, "clicked", clicked, NULL);
+  return w;
+}
+static guint found_below(const char *root) {
+  // Compared by characters, so % and _ in names mean nothing special.
+  g_autofree char *real = realpath(root, NULL);
+  sqlite3_stmt *st = NULL;
+  guint n = 0;
+  if (database() &&
+      sqlite3_prepare_v2(db,
+                         "SELECT count(*) FROM found WHERE path=?1 OR "
+                         "substr(path,1,length(?1)+1)=?1||'/'",
+                         -1, &st, NULL) == SQLITE_OK) {
+    sqlite3_bind_text(st, 1, real ? real : root, -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(st) == SQLITE_ROW)
+      n = sqlite3_column_int(st, 0);
+  }
+  sqlite3_finalize(st);
+  return n;
+}
+static void projects_page(GtkWidget *box) {
+  projects_box = box;
+  add_rule(box, _("Search folders"),
+           _("Finds Git projects up to three levels deep. Only the folders "
+             "listed here are searched."));
+  g_autofree char *roots = setting("roots");
+  g_auto(GStrv) have = g_strsplit(roots, "\n", -1);
+  for (guint i = 0; have[i]; i++) {
+    if (!*have[i])
+      continue;
+    guint n = found_below(have[i]);
+    g_autofree char *name = short_path(have[i]);
+    g_autofree char *count_text =
+        g_file_test(have[i], G_FILE_TEST_IS_DIR)
+            ? g_strdup_printf(ngettext("%u Git project", "%u Git projects", n), n)
+            : g_strdup(_("Folder not available"));
+    pref_row(box, name, count_text,
+             path_button(_("Remove"), have[i], G_CALLBACK(root_removed)));
+  }
+  const char *usual[] = {"Work",     "Projekte",  "Projects", "projects",
+                         "dev",      "Developer", "src",      "code",
+                         "Code",     "repos",     "git",      "workspace",
+                         "Documents/GitHub"};
+  for (guint i = 0; i < G_N_ELEMENTS(usual); i++) {
+    g_autofree char *path = g_build_filename(g_get_home_dir(), usual[i], NULL);
+    if (!g_file_test(path, G_FILE_TEST_IS_DIR) ||
+        g_strv_contains((const char *const *)have, path))
+      continue;
+    g_autofree char *name = short_path(path);
+    pref_row(box, name, _("Suggestion, not searched yet"),
+             path_button(_("Search here"), path, G_CALLBACK(root_added)));
+  }
+  GtkWidget *other = gtk_button_new_with_label(_("Choose folder …"));
+  g_signal_connect(other, "clicked", G_CALLBACK(root_chosen), NULL);
+  pref_row(box, _("Another folder"), NULL, other);
+  add_rule(box, _("Agent sessions"), NULL);
+  GtkWidget *w = gtk_switch_new();
+  gtk_switch_set_active(GTK_SWITCH(w), is_on("from_sessions"));
+  g_signal_connect(w, "state-set", G_CALLBACK(sessions_switched), NULL);
+  pref_row(box, _("Add projects your agents worked in"),
+           _("Git projects only, from the sessions of the agents that are "
+             "switched on"),
+           w);
+  sqlite3_stmt *st = NULL;
+  if (database() && sqlite3_prepare_v2(db, "SELECT path FROM hidden ORDER BY path",
+                                       -1, &st, NULL) == SQLITE_OK) {
+    gboolean any = FALSE;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+      if (!any)
+        add_rule(box, _("Hidden projects"), NULL);
+      any = TRUE;
+      const char *path = (const char *)sqlite3_column_text(st, 0);
+      g_autofree char *name = short_path(path);
+      pref_row(box, name, NULL,
+               path_button(_("Show again"), path, G_CALLBACK(unhide)));
+    }
+  }
+  sqlite3_finalize(st);
+}
+
 // --- The desktop's shortcut for opening Codepick (GNOME) ---------------------
 #define MEDIA "org.gnome.settings-daemon.plugins.media-keys"
 static const char *global_default = "<Primary><Alt>o";
@@ -555,6 +693,7 @@ static const struct {
   const char *id, *title;
   void (*fill)(GtkWidget *);
 } pages[] = {{"tools", N_("Tools"), tools_page},
+             {"projects", N_("Projects"), projects_page},
              {"keys", N_("Shortcuts"), keys_page},
              {"notices", N_("Notifications"), notices_page}};
 static void fill_page(GtkWidget *box) {
@@ -571,11 +710,16 @@ static void reset_page(GtkWidget *w, gpointer data) {
   const char *what[] = {
       "DELETE FROM settings WHERE key IN "
       "('agents_off','ides_off','ide','agent','terminal') OR key=?1",
+      "DELETE FROM settings WHERE key IN ('roots','from_sessions') OR key=?1",
       "DELETE FROM settings WHERE key LIKE 'key.%' OR key=?1",
       "DELETE FROM settings WHERE key='auto_brief' OR (key LIKE 'notify%') OR "
       "key=?1"};
   gboolean ok = sql(what[i], "", "", 0);
-  if (i == 1 && on_gnome())
+  if (i == 1) {
+    ok = sql("DELETE FROM hidden WHERE path!=?1", "", "", 0) && ok;
+    start_search(searched);
+  }
+  if (i == 2 && on_gnome())
     store_binding(GLOBAL, global_default);
   load_keys();
   apply_tools();
@@ -635,7 +779,7 @@ static void preferences(const char *first) {
   capture_button = NULL;
   capture_row = -1;
   gtk_widget_destroy(prefs_dialog);
-  prefs_dialog = NULL;
+  prefs_dialog = projects_box = NULL;
   show_shortcuts();
   int i = selected();
   g_autofree char *path =

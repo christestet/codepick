@@ -5,6 +5,7 @@ priv const USAGE: str = "codepick-core: project state as JSON, independent of an
   tools                                    installed agents and terminals
   context PATH [--seen SHA]                state of one project
   overview                                 reads SHA<TAB>PATH lines, writes one state per line
+  discover [--sessions]                    Git projects below the folders read as lines, and where agents worked
   sessions PATH [--limit N]                past agent sessions with requests, files and commits
   brief PATH --agent ID [--language NAME] [--seen SHA]
                                            let an agent write a briefing, then print the state
@@ -61,6 +62,12 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, s
     let verb = args.get_cloned(0) ?? ""
     if verb == "tools" { std.sys.Stdio.write_out("${std.json.encode(detect())}\n")?; return 0 }
     if verb == "overview" { overview()?; return 0 }
+    if verb == "discover" {
+        let roots: Vec<str> = []
+        for line in read_all()?.lines() { if !line.is_empty() { roots.push(line.clone()) } }
+        std.sys.Stdio.write_out("${std.json.encode(discover(roots, args.contains("--sessions")))}\n")?
+        return 0
+    }
     let path = args.get_cloned(1) ?? ""
     let known = verb == "context" || verb == "brief" || verb == "material" || verb == "plan" || verb == "sessions"
     if !known || path.is_empty() { std.sys.Stdio.eprintln(USAGE); return 2 }

@@ -2,6 +2,23 @@ static void custom_visible(GtkComboBox *combo, gpointer widget) {
   gtk_widget_set_visible(
       widget, g_strcmp0(gtk_combo_box_get_active_id(combo), "other") == 0);
 }
+// Loads again without disturbing what is typed or chosen.
+static void reload(void) {
+  int i = selected();
+  g_autofree char *path = g_strdup(
+      i >= 0 && (guint)i < hits->len ? ((Project *)hits->pdata[i])->path : "");
+  gtk_container_foreach(GTK_CONTAINER(list), destroy_row, NULL);
+  if (!load()) {
+    gtk_main_quit();
+    return;
+  }
+  render();
+  start_overview();
+  for (guint j = 0; j < hits->len; j++)
+    if (!strcmp(((Project *)hits->pdata[j])->path, path))
+      i = j;
+  select_at(CLAMP(i, 0, MAX(0, (int)hits->len - 1)));
+}
 static void refresh(const char *path) {
   gtk_container_foreach(GTK_CONTAINER(list), destroy_row, NULL);
   if (!load()) {
@@ -120,6 +137,7 @@ static void details(Project *p, gboolean ide_focus) {
   }
   gtk_widget_destroy(dialog);
   if (saved) {
+    sql("DELETE FROM hidden WHERE path=?1", path, "", 0);
     refresh(path);
     gtk_label_set_text(GTK_LABEL(footer), _("Saved"));
   }

@@ -4,6 +4,7 @@ src/keys.h
 src/details.h
 src/resume.h
 src/agent.h
+src/discover.h
 src/notices.h
 src/prefs.h
 src/tray.c

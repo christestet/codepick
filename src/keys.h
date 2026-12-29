@@ -24,6 +24,7 @@ static const Shortcut keymap[] = {
     {'t', "terminal", N_("Open terminal"), "<Primary>t", "", 1},
     {'o', "files", N_("Show in file manager"), "<Primary>o", "", 1},
     {'c', "copy", N_("Copy path"), "<Primary>c", "", 1},
+    {'x', "hide", N_("Hide from the list"), "", "", 1},
     {'l', "search", N_("Go to search"), "<Primary>l", "", 1},
     {'k', "actions", N_("Actions"), "<Primary>k", "", 1},
     {',', "settings", N_("Settings"), "<Primary>comma", "", 1},

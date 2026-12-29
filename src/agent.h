@@ -310,7 +310,8 @@ static void refresh_briefs(void) {
   gint64 now = g_get_real_time() / G_USEC_PER_SEC;
   for (guint i = 0, n = 0; *agent && i < all->len && n < 2; i++) {
     Project *p = all->pdata[i];
-    if (!p->stale || now - p->active > 7 * 86400 || now - p->tried < 1800)
+    // Nothing is sent to an AI from projects that were merely found.
+    if (p->found || !p->stale || now - p->active > 7 * 86400 || now - p->tried < 1800)
       continue;
     char *args[] = {core,      "brief", (char *)p->path,           "--agent",
                     agent,     "--seen", p->seen ? p->seen : "", "--language",
@@ -373,6 +374,7 @@ static void start_overview(void) {
   g_data_input_stream_read_line_async(in, 0, NULL, state_line, overview);
 }
 
+#include "discover.h"
 // --- Details of the selected project ---------------------------------------
 static void got_context(GObject *source, GAsyncResult *result, gpointer data) {
   g_autofree char *path = data, *out = NULL;

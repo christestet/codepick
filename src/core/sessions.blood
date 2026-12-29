@@ -369,3 +369,30 @@ pub fn attach_commits(mut ss: Vec<Session>, log: Vec<Commit>) {
         }
     }
 }
+
+/// Where the agents that are switched on have worked, and when.
+pub fn session_folders(max: u64) -> Vec<Place> needs { std.sys.Fs, std.sys.Env } {
+    let src = sources(max)
+    let out: Vec<Place> = []
+    for r in src.codex { if !r.cwd.is_empty() { out.push(Place { path: r.cwd.clone(), at: r.at }) } }
+    for i in 0..src.folders.len() { if !src.folders[i].is_empty() { out.push(Place { path: src.folders[i].clone(), at: src.opencode[i].at }) } }
+    if !enabled("claude") { return out }
+    let base = std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? std.path.join(home(), ".claude")
+    for dir in newest(std.path.join(base, "projects")) {
+        // One folder per project: its newest transcript names the place.
+        let file = ""
+        let at: i64 = 0
+        for e in listing(dir) {
+            if !e.name.ends_with(".jsonl") { continue }
+            let path = std.path.join(dir, e.name)
+            let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(path)? }
+            let .Some(st) = stat else { continue }
+            let when = st.modified.ns / 1000000000
+            if when > at { at = when; file = path }
+        }
+        if file.is_empty() { continue }
+        let cwd = peek(part(file, 65536, false), "cwd")
+        if !cwd.is_empty() { out.push(Place { path: cwd, at: at }) }
+    }
+    out
+}

@@ -59,6 +59,8 @@ enum { QUIET = 600, DAY = 86400, MAX_NOTICES = 3 };
 static int print_due(void) {
   if (!is_on("notify"))
     return 0;
+  if (search_projects())
+    load();
   g_autoptr(GString) paths = project_lines();
   g_autoptr(GSubprocess) run =
       g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE |
@@ -68,15 +70,12 @@ static int print_due(void) {
   if (!run || !g_subprocess_communicate_utf8(run, paths->str, NULL, &out, NULL,
                                              NULL) || !out)
     return 1;
-  // The first run only takes stock, so that nobody is greeted by a flood.
-  g_autofree char *before = setting("notices_since");
-  gboolean first = !*before;
   gint64 now = g_get_real_time() / G_USEC_PER_SEC;
   guint n = 0;
   GVariantBuilder list;
   g_variant_builder_init(&list, G_VARIANT_TYPE("a(sssss)"));
   g_auto(GStrv) lines = g_strsplit(out, "\n", -1);
-  for (guint i = 0; lines[i] && (first || n < MAX_NOTICES); i++) {
+  for (guint i = 0; lines[i] && n < MAX_NOTICES; i++) {
     g_autoptr(JsonParser) json = json_parser_new();
     if (!*lines[i] || !json_parser_load_from_data(json, lines[i], -1, NULL) ||
         !root_of(json))
@@ -85,6 +84,9 @@ static int print_due(void) {
     Project *p = find_project(text_of(o, "path"));
     if (!p)
       continue;
+    // The first look at a project only takes stock: no flood when Codepick is
+    // new or finds a dozen projects at once.
+    gboolean first = told(p->path, "since", "1");
     JsonArray *ss = json_object_get_array_member(o, "sessions");
     JsonObject *s =
         json_array_get_length(ss) ? json_array_get_object_element(ss, 0) : NULL;
@@ -160,8 +162,6 @@ static int print_due(void) {
       break;
     }
   }
-  if (first)
-    set_setting("notices_since", "1");
   g_autoptr(GVariant) all_due = g_variant_ref_sink(g_variant_builder_end(&list));
   g_autofree char *text = g_variant_print(all_due, TRUE);
   g_print("%s\n", text);

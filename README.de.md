@@ -66,6 +66,8 @@ Schlüsselformate werden maskiert, das ist aber keine Garantie. Vorab ansehen:
 
     ~/.local/lib/codepick/codepick-core material PFAD
 
+Die Automatik lässt Projekte aus, die nur gefunden wurden.
+
 Claude läuft dabei ohne Werkzeuge, Codex in der Nur-Lesen-Sandbox.
 
 ## Coding-Agenten im Terminal
@@ -111,6 +113,11 @@ codepick --settings. Änderungen gelten sofort, jede Seite lässt sich zurückse
   Installiertes kommt von selbst dazu. Für Zed ganz ohne Agent: alle Agenten ausschalten
   und Zed wählen. Ein ausgeschalteter Agent wird nicht angeboten, seine Sitzungen
   werden nicht gelesen.
+- **Projekte**: in welchen Ordnern nach Git-Projekten gesucht wird, bis drei Ebenen tief.
+  Übliche Namen wie ~/Work oder ~/dev werden vorgeschlagen, durchsucht wird erst nach
+  deiner Zustimmung. Projekte, in denen deine Agenten gearbeitet haben, kommen dazu, das
+  ist abschaltbar. Funde stehen zuletzt unter „Gefunden“. „Aus der Liste ausblenden“ in den
+  Aktionen entfernt einen, diese Seite holt ihn zurück.
 - **Tastenkürzel**: anklicken, neue Tasten drücken. Esc bricht ab, die Rücktaste entfernt
   das Kürzel, der Pfeil daneben stellt den Standard wieder her. Unter GNOME lässt sich
   hier auch das systemweite Kürzel zum Öffnen setzen; es liegt in den GNOME-Einstellungen.
@@ -127,8 +134,8 @@ Das Panel-Symbol prüft alle zehn Minuten und meldet, jede Art einzeln abschaltb
 | Ein neues Briefing ist fertig | entstanden, ohne dass du zugesehen hast | das Briefing |
 | Eine Notiz ist vielleicht veraltet | älter als eine Woche, danach 5 Commits oder eine Woche später noch Agenten-Arbeit; höchstens alle zwei Wochen | die Notiz |
 
-Alles wird nur einmal gemeldet, höchstens eine Sache je Projekt und drei je Prüfung. Die
-allererste Prüfung ist nur eine Bestandsaufnahme. Ohne Panel-Symbol gibt es keine
+Alles wird nur einmal gemeldet, höchstens eine Sache je Projekt und drei je Prüfung. Der
+erste Blick auf jedes Projekt ist nur eine Bestandsaufnahme. Ohne Panel-Symbol gibt es keine
 Benachrichtigungen. Geprüft werden die obersten 40 Projekte der Liste.
 
 ## Sprache

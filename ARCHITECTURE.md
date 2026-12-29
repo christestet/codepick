@@ -7,7 +7,7 @@
         └── resume.py             Python             Editorverlauf und Cursorzeile
 
 Der Kern entscheidet, die Oberfläche zeigt an. `codepick-core` kennt weder GTK noch
-eine Datenbank. Aufrufe: `tools`, `context`, `overview`, `sessions`, `brief`, `material`, `plan`.
+eine Datenbank. Aufrufe: `tools`, `discover`, `context`, `overview`, `sessions`, `brief`, `material`, `plan`.
 Ein neuer Agent oder ein neues Terminal ist ein Eintrag in `src/core/tools.blood`.
 Für Sitzungen eines weiteren Agenten kommt ein Leser in `src/core/sessions.blood` dazu.
 
@@ -30,6 +30,14 @@ Eine Abweichung ist `key.<id>`, `-` heißt abgeschaltet.
 GVariant-Text `a(sssss)` aus: Titel, Text, Aufruf, Pfad, Knopf. Das Panel-Symbol
 startet das regelmäßig, schickt die Meldung und öffnet beim Klick
 `codepick --briefing|--sessions|--edit PFAD`. So braucht es selbst keine Datenbank.
+
+## Projekte finden
+
+`codepick-core discover` bekommt die Suchordner (Einstellung `roots`) als Zeilen und liefert
+Git-Projekte, mit `--sessions` auch die aus Sitzungen eingeschalteter Agenten. Ein Worktree
+eines Agenten führt zum Projekt, zu dem er gehört; Orte unter /tmp und versteckte Ordner
+zählen dort nicht. Das Ergebnis liegt in `found` und ist beim nächsten Start sofort da,
+während im Hintergrund neu gesucht wird. `hidden` enthält Ausgeblendetes.
 
 ## Sprachen
 

@@ -2,7 +2,8 @@
 # Settings (tools, shortcuts) and notifications, with fake programs and a private bus.
 set -euo pipefail
 tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
+agent=$(mktemp -d -p "$PWD/build") # sessions below /tmp never count
+trap 'rm -rf -- "$tmp" "$agent"' EXIT
 export HOME=$tmp XDG_CONFIG_HOME=$tmp/.config XDG_DATA_HOME=$tmp/.local/share XDG_CACHE_HOME=$tmp/cache
 export LC_ALL=C.UTF-8 PATH="$tmp/bin:$PATH" NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory GDK_BACKEND=x11
 unset CLAUDE_CONFIG_DIR CODEX_HOME XDG_CURRENT_DESKTOP WAYLAND_DISPLAY
@@ -45,6 +46,28 @@ tools() {
   sql "DELETE FROM settings"; sql "DELETE FROM projects"
   CODEPICK_WITHOUT=claude,opencode "$core" tools | python3 -c 'import json,sys;assert [a["id"] for a in json.load(sys.stdin)["agents"]]==["codex"]'
 }
+projects() {
+  local repos=$HOME/Repos
+  mkdir -p "$repos"/{a/inner,b/c/d,b/c/deep/er,node_modules/x,.hidden/y} "$agent/.claude/worktrees/w" "$HOME/.claude/projects/w"
+  for x in a a/inner b/c/d b/c/deep/er node_modules/x .hidden/y; do git -C "$repos/$x" init -q; done
+  ln -s "$repos" "$repos/loop"
+  git -C "$agent" init -q; echo 'gitdir: x' > "$agent/.claude/worktrees/w/.git"
+  printf '{"type":"user","cwd":"%s","message":{"role":"user","content":"x"}}\n' "$agent/.claude/worktrees/w" > "$HOME/.claude/projects/w/1.jsonl"
+  found() { printf '%s\n' "$1" | "$core" discover ${2:-} | python3 -c 'import json,sys;print(*sorted(p["path"] for p in json.load(sys.stdin)["projects"]))'; }
+  # Three levels, no dependencies, hidden folders, links or projects inside projects.
+  is "$(found "$repos")" "$repos/a $repos/b/c/d"
+  is "$(found "")" ""
+  # An agent's worktree leads to its project; an agent that is off adds nothing.
+  is "$(found "" --sessions)" "$agent"
+  is "$(CODEPICK_WITHOUT=claude found "" --sessions)" ""
+  rm -r "$HOME/.claude"
+  # Found projects come last, once, and can be hidden.
+  sql "INSERT INTO found VALUES('$repos/a',5),('$repos/b/c/d',9),('$app',7),('$HOME/gone',8)"
+  is "$("$pick" --search '' | tr '\n' ' ')" "$app $repos/b/c/d $repos/a "
+  sql "INSERT INTO hidden VALUES('$repos/b/c/d')"
+  is "$("$pick" --search '' | tr '\n' ' ')" "$app $repos/a "
+  sql "DELETE FROM hidden"; sql "DELETE FROM found"
+}
 window() {
   "$pick" --settings "$1" & pid=$!
   win=$(timeout 8 xdotool search --sync --onlyvisible --name '^Settings$' | tail -1)
@@ -78,6 +101,23 @@ gui() {
   box=$(timeout 5 xdotool search --sync --onlyvisible --name '^Settings$' | tail -1)
   xdotool windowfocus "$box"; sleep .2; xdotool key Escape; sleep .3
   xdotool windowfocus "$win" key Escape; wait "$pid"
+  # Accept the suggested folder; new projects in it appear by themselves.
+  mkdir -p "$HOME/Projects/one"; git -C "$HOME/Projects/one" init -q
+  window projects; xdotool key space; sleep .6; shot projects; leave
+  is "$(sql "SELECT value FROM settings WHERE key='roots'")" "$HOME/Projects"
+  is "$(sql "SELECT group_concat(path) FROM found")" "$HOME/Projects/one"
+  sql "INSERT INTO settings VALUES('key.hide','<Primary>h')"
+  mkdir "$HOME/Projects/two"; git -C "$HOME/Projects/two" init -q
+  "$pick" & pid=$!
+  win=$(timeout 8 xdotool search --sync --onlyvisible --name '^Codepick$' | tail -1)
+  xdotool windowfocus "$win"; sleep .9; shot found
+  is "$(sql "SELECT count(*) FROM found")" 2
+  # The last row exists only if the open window took the new project in.
+  xdotool key Up; sleep .2; xdotool key ctrl+h; sleep .5
+  is "$(sql "SELECT count(*) FROM hidden WHERE path LIKE '%/Projects/%'")" 1
+  xdotool windowfocus "$win" key Escape; wait "$pid"
+  sql "DELETE FROM hidden"; sql "DELETE FROM found"
+  sql "DELETE FROM settings WHERE key IN ('roots','key.hide')"
   # Back to the default with the button next to it.
   window keys; xdotool key Tab Tab Tab Tab space; sleep .3; leave
   is "$(sql "$key")" ""
@@ -127,17 +167,19 @@ PY
   timeout 8 xdotool search --sync --onlyvisible --name '^Settings$' >/dev/null
   kill "$tray" "$service"
   # An old note, and switched off nothing is said.
-  sql "DELETE FROM notices"
+  sql "DELETE FROM notices WHERE kind!='since'"
   sql "INSERT OR REPLACE INTO projects(path,note,updated) VALUES('$app','Ship it',strftime('%s','now')-20*86400)"
   sql "INSERT OR REPLACE INTO settings VALUES('notify_review','0')"
   [[ $("$pick" --due) == *"Is your note on Atlas still right?"*"“Ship it”"*"'--edit'"* ]]
   is "$("$pick" --due)" "@a(sssss) []"
-  sql "DELETE FROM notices"; sql "INSERT OR REPLACE INTO settings VALUES('notify','0')"
+  sql "DELETE FROM notices WHERE kind!='since'"; sql "INSERT OR REPLACE INTO settings VALUES('notify','0')"
   is "$("$pick" --due)" ""
 }
+export agent
 export -f gui notices commit
 export tmp
 tools
+projects
 # One after the other: both use the same project and settings.
 dbus-run-session -- xvfb-run -a -n 170 -s '-screen 0 1280x900x24' bash -euo pipefail -c gui
 dbus-run-session -- xvfb-run -a -n 190 -s '-screen 0 1280x900x24' bash -euo pipefail -c notices
