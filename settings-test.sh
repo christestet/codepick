@@ -58,7 +58,9 @@ projects() {
   is "$(found "$repos")" "$repos/a $repos/b/c/d"
   is "$(found "")" ""
   # An agent's worktree leads to its project; an agent that is off adds nothing.
-  is "$(found "" --sessions)" "$agent"
+  # A clone in a temporary or hidden folder never counts, so nothing is found there.
+  if [[ $agent == /tmp/* || $agent == /var/tmp/* || $agent == */.* ]]; then is "$(found "" --sessions)" ""
+  else is "$(found "" --sessions)" "$agent"; fi
   is "$(CODEPICK_WITHOUT=claude found "" --sessions)" ""
   rm -r "$HOME/.claude"
   # Found projects come last, once, and can be hidden.

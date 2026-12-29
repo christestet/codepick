@@ -1,165 +1,145 @@
+<div align="center">
+
+<img src="codepick.svg" width="88" alt="">
+
 # Codepick
 
-[Deutsch](README.de.md)
+**Open any project from the keyboard, and know where you left off.**
 
-Open local projects in several IDEs from the desktop menu or the keyboard, and see
-where each one stands. GTK 3 uses the system theme under Wayland and X11. The
-palette quits after a choice; only the optional panel icon keeps running.
+[Deutsch](README.de.md) · [Guide](docs/guide.md) · [Roadmap](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
+
+![License: MIT](https://img.shields.io/badge/license-MIT-5b5bd6)
+![Platform: Linux](https://img.shields.io/badge/platform-Linux-5b5bd6)
+![Languages: English, German](https://img.shields.io/badge/languages-en%20%7C%20de-5b5bd6)
+
+<img src="docs/images/demo.gif" alt="Searching a project, reading its briefing and browsing past agent sessions" width="820">
+
+</div>
+
+## Why Codepick exists
+
+Coding agents write code faster than anyone can take it in. After a few days, and with
+several projects open at once, the questions are always the same: What was I doing here?
+What did the agent change, and why? Is it still waiting for my answer?
+
+The gap between what is in the code and what people understand of it is called
+[cognitive debt](https://margaretstorey.com/blog/2026/02/09/cognitive-debt/). Clean diffs
+and green tests [hide it well](https://addyosmani.com/blog/comprehension-debt/). What gets
+lost first is the reason behind a change.
+
+The answers usually exist already, scattered over Git, editor history and the transcripts
+of your agents. Codepick puts them together at the moment you need them: when you
+go back into a project.
+
+| The problem | What Codepick does |
+|---|---|
+| Projects are spread over editors, folders and terminals | one list, one shortcut, any editor or agent |
+| You come back and have lost the thread | a briefing: goal, state, reasons, open points, next step |
+| An agent has been waiting for an hour | the list shows it, and a notification tells you |
+| Agent commits pile up unread | they count as new until you say “Understood” |
+| “What did I ask for last week?” | past sessions of Claude Code, Codex and OpenCode, ready to continue |
+
+There is nothing to maintain. Codepick derives the state of a project itself; notes are
+optional. It does not measure whether you understood something. It only makes it easier.
+
+## What it looks like
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/palette-dark.png">
+  <img src="docs/images/palette-light.png" alt="The project list with state, agent activity and shortcuts" width="640">
+</picture>
+
+**The briefing** says what happened, why, and what comes next, and asks a few questions
+to check your own understanding.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/briefing-dark.png">
+  <img src="docs/images/briefing-light.png" alt="Briefing with next step, goal, state, changes, reasons and open points" width="600">
+</picture>
+
+**Past agent sessions** with your requests, the result, commits and edited files.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
+  <img src="docs/images/sessions-light.png" alt="Past agent sessions of a project" width="760">
+</picture>
+
+**You decide what takes part.** Only Zed and no agent, or only Claude and Vim: agents,
+editors, terminal, search folders, shortcuts and notifications are all in the settings.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-tools-dark.png">
+  <img src="docs/images/settings-tools-light.png" alt="Settings for agents and editors" width="560">
+</picture>
+
+## What it works with
+
+- **Agents**: Claude Code, Codex, OpenCode
+- **Editors**: VS Code and its family, Cursor, Windsurf, Zed, JetBrains IDEs, Sublime Text,
+  Kate, Emacs, Vim, Neovim, Helix, micro, nano, or any program of your choice
+- **Terminals**: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal,
+  Konsole, XTerm
+- **Desktops**: Linux with GTK 3, on Wayland and X11. Developed and tested on GNOME.
+  macOS, Windows and more Linux toolkits are [the next big step](ROADMAP.md).
 
 ## Installation
 
-Unpack the archive into your home folder. In the codepick folder run
+There are no ready-made packages yet, so Codepick is built from source. On Arch or CachyOS:
 
+    sudo pacman -S --needed base-devel git gtk3 json-glib sqlite python python-gobject \
+      librsvg libdbusmenu-glib xdg-utils gettext rust
+
+You also need [Blood 0.0.26](https://github.com/anomalyco/blood/releases) in PATH and
+Rust 1.98 or later. Then:
+
+    git clone https://github.com/christestet/codepick.git
+    cd codepick
+    make
     python3 install.py --tray
 
-On GNOME, enable “AppIndicator and KStatusNotifierItem Support” in Extension
-Manager. Other panels need a StatusNotifierItem host. `--tray` enables autostart and
-starts the icon now, `--no-tray` turns autostart off, and without either option the
-current setting stays.
+Everything goes into your home folder, no root needed. `--tray` adds the panel icon, which
+also sends the notifications. GNOME shows it with the extension “AppIndicator and
+KStatusNotifierItem Support”.
 
-The included build is for current Linux x86_64 with glibc. It needs GTK 3, JSON-GLib,
-SQLite, Python 3 and an editor in PATH. On CachyOS, if needed:
+Then open **Codepick**, press **Ctrl+comma** and set a system-wide shortcut under
+“Shortcuts”. Outside GNOME, bind a key to `~/.local/bin/codepick` in your desktop.
 
-    sudo pacman -S --needed git gtk3 json-glib sqlite python xdg-utils librsvg libdbusmenu-glib
-
-Bind a keyboard shortcut of your choice, such as Super+Alt+O, to the path the
-installer prints. Codepick also shows up in the application search.
-
-## Getting back into a project
-
-Codepick derives the state of every project itself. There is nothing to maintain.
-
-- Each row shows what needs attention: an agent waiting for an answer, new agent
-  commits, uncommitted changes, commits not pushed.
-- **Ctrl+B opens the briefing**: goal, state, changes, reasons, open points and
-  questions to test your understanding, plus new commits and sessions. “Understood”
-  remembers the commit shown; from then on only newer work counts.
-- **Ctrl+S shows past agent sessions** of Claude Code, Codex and OpenCode: your
-  requests in order, the result, commits made during that time and edited files.
-  Any of the last 20 sessions can be continued from there.
-- “Summarize” lets Claude Code (Haiku) or Codex condense the facts. Optionally this
-  happens on opening, for at most two active projects and every 30 minutes per
-  project. It is off by default.
-
-Sources are Git and the agents' local session data, which Codepick only reads.
-Commits are matched to sessions by time. Files an agent changes through shell commands
-are missing from the file list. Agent commits are recognised by author or
-Co-Authored-By; others count as human. Before the first “Understood” the last
-14 days apply, up to 100 commits.
-
-### What the AI receives
-
-Only with “Summarize” or automatic updates: project name, branch, file names, commit
-texts and excerpts of the last three sessions (requests, edited files, last answer).
-File contents are not read separately. A Codex session can reach Claude this way and
-vice versa. Known key formats are masked, which is no guarantee. To see it beforehand:
-
-    ~/.local/lib/codepick/codepick-core material PATH
-
-Automatic updates leave out projects that were merely found.
-
-Claude runs without tools, Codex in its read-only sandbox.
-
-## Coding agents in the terminal
-
-- Alt+Enter starts your agent in the project folder, Alt+Shift+Enter continues the
-  last session (Ctrl works as well). Ctrl+G chooses agent, session and terminal.
-- Ctrl+E can make an agent the Enter action of a project.
-- Agents: Claude Code, Codex and OpenCode, also outside PATH in folders such as
-  ~/.local/bin and ~/.opencode/bin.
-- Terminals: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal, Konsole,
-  XTerm and xdg-terminal-exec. The shell stays open after the agent quits.
-
-## Settings
-
-Open them with the gear in the palette, Ctrl+comma, the menu of the panel icon or
-`codepick --settings`. Changes apply at once; every page can be reset.
-
-- **Tools**: which agents and editors take part, what Enter opens, which agent and
-  terminal are preferred. Everything found is on at first, and newly installed tools
-  join by themselves. For Zed without any agent, switch all agents off and choose Zed.
-  An agent that is off is not offered and its sessions are not read.
-- **Projects**: which folders to search for Git projects, up to three levels deep. Usual
-  names such as ~/Work or ~/dev are suggested, nothing is searched until you agree.
-  Projects your agents worked in are added as well; that can be switched off. Finds
-  are listed last, under “Found”. “Hide from the list” in the actions removes one,
-  this page brings it back.
-- **Shortcuts**: click one, press the new keys. Esc cancels, Backspace removes it, the
-  arrow next to it restores the default. On GNOME the system-wide shortcut that opens
-  Codepick can be set here too; it is stored in the GNOME settings.
-- **Notifications**: see below.
-
-## Notifications
-
-The panel icon checks every ten minutes and reports, each kind switchable:
-
-| Notification | When | A click opens |
-|---|---|---|
-| An agent is waiting for you | its last answer was a question, for ten minutes | the session |
-| Much has changed | 5 agent commits or 300 lines since “Understood”, at most daily | the briefing |
-| A new briefing is ready | written while you were not watching | the briefing |
-| A note may be outdated | older than a week, then 5 commits or agent work a week later; at most every two weeks | the note |
-
-Everything is told once, at most one thing per project and three per check. The first
-look at each project only takes stock. Without the panel icon there are no notifications. Only the
-40 projects at the top of the list are checked.
-
-## Language
-
-Codepick follows the system language. German and English are available; everything
-else falls back to English. To try one: `LANGUAGE=de codepick`. ARCHITECTURE.md
-explains how to add a language.
-
-## Keys
-
-These are the defaults, the settings change them.
+## First steps
 
 | Key | Action |
 |---|---|
-| Type, ↑ ↓ | search names, paths, notes and state; choose |
-| Enter, Shift+Enter | open, open in a new window |
-| Ctrl+1 … Ctrl+9 | open that result (Alt works as well) |
-| Alt+Enter, Alt+Shift+Enter | start agent, continue its last session |
-| Ctrl+B, Ctrl+S, Ctrl+G | briefing, sessions, agent menu |
-| Ctrl+R | open the suggested file |
-| Ctrl+E, Ctrl+M | choose the editor, edit note and status |
-| Ctrl+D, Ctrl+P | add a folder, pin |
-| Ctrl+O, Ctrl+T, Ctrl+C | file manager, terminal, copy path |
-| Ctrl+K, Ctrl+L, Ctrl+comma, Esc | actions, focus search, settings, close |
-| In the briefing: Ctrl+R, Ctrl+U, Ctrl+S | summarize, understood, all sessions |
-| In the sessions: ↑ ↓, Enter | choose, continue |
+| Type, then Enter | find and open a project |
+| Ctrl+B | briefing |
+| Ctrl+S | past agent sessions |
+| Alt+Enter, Alt+Shift+Enter | start your agent, continue its last session |
+| Ctrl+K | everything else |
+| Ctrl+comma | settings |
 
-With Toshy or similar Mac-style remappers, Cmd arrives as Ctrl. Option+letter types
-special characters there, which is why nothing depends on Alt+letter.
+All shortcuts can be changed. The [guide](docs/guide.md) covers the rest.
 
-## Data
+## Privacy
 
-Settings, notes, paths and opening times live unencrypted in
-~/.local/share/codepick/projects.sqlite3 and stay local. Pins are shared with the
-original plugin in ~/.config/omarchy/vscode-projects.json. Back up both to move.
-The suggested file comes from the stored history of the VS Code family or the newest
-change in Git; unsaved changes are not visible there.
+- Codepick has no account, no telemetry and no server. Notes, paths and settings stay in a
+  local SQLite file, unencrypted.
+- Git and the transcripts of your agents are only read, never changed.
+- Text leaves your computer only when you press “Summarize” or switch on automatic
+  briefings. Then your own Claude Code or Codex receives commit texts, file names and
+  session excerpts. Known key formats are masked, which is no guarantee.
+  [What exactly is sent, and how to see it beforehand](docs/guide.md#what-the-ai-receives).
 
-`python3 install.py --index` publishes projects as desktop entries for the system
-search, `--clear-index` removes them. `codepick --search "term"` prints matching paths.
+## Roadmap
 
-## Development
+The next big step is **cross-platform**: macOS and Windows, and on Linux more than GTK. The
+core already knows nothing about GTK and speaks JSON, which is the foundation for that.
+See [ROADMAP.md](ROADMAP.md).
 
-`make` builds the core (Blood 0.0.26), the GTK front end (C) and the MIT-licensed Rust
-helper from christestet/omarchy-vscode-projects 0.6.0. It needs pkg-config, headers for
-GTK 3 and JSON-GLib, SQLite, a C compiler, gettext, Rust 1.98 or later, Blood,
-libdbusmenu-glib, Python with PyGObject and librsvg. `make check` also needs Xvfb, xauth,
-xdotool and desktop-file-utils and works in a temporary home.
+## Contributing
 
-Commits follow Conventional Commits, versions follow SemVer. The number lives only in
-package.blood and appears at the bottom left and in `codepick --version`.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains building, testing and translating. Please
+report security problems as described in [SECURITY.md](SECURITY.md).
 
-    git config core.hooksPath .githooks    # checks commit messages, once per clone
-    python3 release.py --dry-run           # show the next version and changelog
-    python3 release.py                     # version, CHANGELOG.md, commit and tag
+## License
 
-Before 1.0, feat and breaking changes raise the minor number, everything else the patch.
-
-To uninstall, quit the icon, run `python3 install.py --no-tray` and
-`python3 install.py --clear-index`, then remove ~/.local/bin/codepick,
-~/.local/lib/codepick and io.codepick.Launcher.desktop in the applications folder.
+[MIT](LICENSE). The helper in `backend/` comes from
+the earlier project omarchy-vscode-projects, also MIT.
+Product names belong to their owners; Codepick is not affiliated with them.
