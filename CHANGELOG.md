@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (2026-12-29)
+
+### Added
+
+- **ui:** browse past agent sessions and follow the system language
+- **core:** read full session history of Claude Code, Codex and OpenCode
+
 ## 0.2.1 (2026-12-29)
 
 ### Fixed
