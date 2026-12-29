@@ -30,6 +30,10 @@ static const Ide choices[] = {{"code", "VS Code"},
                               {"vim", "Vim"},
                               {"emacs", "Emacs"}};
 static const char *ide_name(const char *cmd) {
+  if (g_str_has_prefix(cmd, "agent:")) {
+    const char *agent = tool_name("agents", cmd + 6);
+    return agent ? agent : cmd + 6;
+  }
   for (guint i = 0; i < G_N_ELEMENTS(choices); i++)
     if (!strcmp(choices[i].cmd, cmd))
       return choices[i].name;
@@ -65,7 +69,13 @@ static gboolean database(void) {
         "CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY, ide TEXT "
         "NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', state INTEGER NOT "
         "NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0, opened INTEGER "
-        "NOT NULL DEFAULT 0)",
+        "NOT NULL DEFAULT 0);"
+        "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT "
+        "NOT NULL);"
+        "CREATE TABLE IF NOT EXISTS facts(path TEXT PRIMARY KEY, seen TEXT NOT "
+        "NULL DEFAULT '', tried INTEGER NOT NULL DEFAULT 0, level TEXT NOT "
+        "NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', headline TEXT NOT "
+        "NULL DEFAULT '')",
         NULL, NULL, NULL);
   }
   if (rc == SQLITE_OK)
@@ -143,11 +153,35 @@ static gboolean metadata(void) {
     p->opened = sqlite3_column_int64(st, 5);
   }
   sqlite3_finalize(st);
+  if (rc != SQLITE_DONE)
+    return FALSE;
+  // The last known state is on screen at once; the overview then refreshes it.
+  st = NULL;
+  if (sqlite3_prepare_v2(
+          db, "SELECT path,seen,tried,level,label,headline FROM facts", -1, &st,
+          NULL) != SQLITE_OK)
+    return FALSE;
+  while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+    Project *p = find_project((const char *)sqlite3_column_text(st, 0));
+    if (!p)
+      continue;
+    p->seen = g_strdup((const char *)sqlite3_column_text(st, 1));
+    p->tried = sqlite3_column_int64(st, 2);
+    p->level = g_strdup((const char *)sqlite3_column_text(st, 3));
+    p->label = g_strdup((const char *)sqlite3_column_text(st, 4));
+    p->headline = g_strdup((const char *)sqlite3_column_text(st, 5));
+  }
+  sqlite3_finalize(st);
   return rc == SQLITE_DONE;
 }
 static gboolean launch_project(Project *p, gboolean fresh, const char *file,
                                int line, GError **err) {
   const char *cmd = default_cmd(p);
+  if (g_str_has_prefix(cmd, "agent:")) {
+    if (!file)
+      return launch_terminal(p->path, cmd + 6, "", err);
+    cmd = p->editor; // A single file still opens in the editor.
+  }
   g_autofree char *dir = g_file_test(p->path, G_FILE_TEST_IS_DIR)
                              ? g_strdup(p->path)
                              : g_path_get_dirname(p->path);

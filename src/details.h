@@ -12,6 +12,7 @@ static void refresh(const char *path) {
     gtk_entry_set_text(GTK_ENTRY(entry), "");
   else
     render();
+  start_overview();
   for (guint j = 0; j < hits->len; j++)
     if (!strcmp(((Project *)hits->pdata[j])->path, path)) {
       select_at(j);
@@ -40,25 +41,32 @@ static void details(Project *p, gboolean ide_focus) {
   gtk_box_set_spacing(GTK_BOX(body), 6);
   pack(body, label(p->name, "project"), FALSE);
   pack(body, label(path, "detail"), FALSE);
-  GtkWidget *note = field(body, "Wo geht es weiter?", gtk_entry_new());
+  GtkWidget *note = field(body, "Eigene Notiz (optional)", gtk_entry_new());
   gtk_entry_set_max_length(GTK_ENTRY(note), 350);
   gtk_entry_set_activates_default(GTK_ENTRY(note), TRUE);
   gtk_entry_set_placeholder_text(
-      GTK_ENTRY(note), "Nächster Schritt, offene Frage oder Ticket …");
+      GTK_ENTRY(note), "Nur, was nicht aus Git oder Sitzungen hervorgeht …");
   gtk_entry_set_text(GTK_ENTRY(note), p->note ? p->note : "");
   gtk_editable_set_position(GTK_EDITABLE(note), -1);
-  GtkWidget *status = field(body, "Stand", gtk_combo_box_text_new());
+  GtkWidget *status = field(body, "Eigener Status (optional)", gtk_combo_box_text_new());
   for (guint i = 0; i < G_N_ELEMENTS(states); i++)
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(status), states[i]);
   gtk_combo_box_set_active(GTK_COMBO_BOX(status), p->state);
   GtkWidget *ide =
-      field(body, "Mit dieser IDE öffnen", gtk_combo_box_text_new());
+      field(body, "Mit Enter öffnen in", gtk_combo_box_text_new());
   gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), "auto", "Automatisch");
   for (guint i = 0; i < G_N_ELEMENTS(choices); i++) {
     g_autofree char *exe = g_find_program_in_path(choices[i].cmd);
     if (exe)
       gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), choices[i].cmd,
                                 choices[i].name);
+  }
+  JsonArray *found = tool_list("agents");
+  for (guint i = 0; found && i < json_array_get_length(found); i++) {
+    JsonObject *o = json_array_get_object_element(found, i);
+    g_autofree char *id = g_strconcat("agent:", text_of(o, "id"), NULL);
+    g_autofree char *name = g_strconcat(text_of(o, "name"), " im Terminal", NULL);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), id, name);
   }
   gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), "other",
                             "Eigener Startbefehl …");

@@ -54,7 +54,7 @@ if not args.clear_index:
     link.parent.mkdir(parents=True, exist_ok=True)
     if os.path.lexists(link) and link.resolve() != dest / "codepick":
         raise SystemExit(f"Already exists: {link}")
-    for name in ("codepick", "resume.py", "vsc-recent-projects", "codepick-tray", "style.css", "codepick.svg"):
+    for name in ("codepick", "resume.py", "vsc-recent-projects", "codepick-core", "codepick-tray", "style.css", "codepick.svg"):
         source = Path(__file__).resolve().parent / "build" / name
         with tempfile.NamedTemporaryFile(dir=dest, delete=False) as temp:
             temp.write(source.read_bytes())
