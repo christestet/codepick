@@ -30,8 +30,47 @@ die Anwendungssuche und als Favorit im Dock erreichbar.
 
 ## Wieder einsteigen
 
-Wähle ein Projekt mit den Pfeiltasten aus. Nach 150 ms zeigt Codepick den
-lokalen Kontext. Kein Konto, kein dauernder Dateiwächter und keine Pflichtnotiz.
+Codepick leitet den Stand jedes Projekts selbst ab. Nichts davon musst du pflegen.
+
+- Jede Zeile zeigt, was Aufmerksamkeit braucht: ein Agent wartet auf Antwort,
+  neue Agent-Commits, offene Änderungen, nicht gepushte Commits.
+- Unten steht zum gewählten Projekt der nächste Schritt oder die letzte
+  Agenten-Sitzung mit deiner letzten Anfrage.
+- **Strg+B öffnet das Briefing**: Ziel, Stand, Änderungen, Gründe, Offenes und
+  Verständnisfragen, dazu die neuen Commits und Sitzungen.
+  „Verstanden“ merkt sich den angezeigten Commit. Danach zählt nur, was neu ist.
+- „Aufbereiten“ lässt Claude Code (Modell Haiku) oder Codex die Fakten
+  zusammenfassen. Auf Wunsch geschieht das beim Öffnen automatisch für höchstens
+  zwei aktive Projekte, je Projekt alle 30 Minuten. Das ist anfangs aus.
+
+Quellen sind Git sowie die lokalen Sitzungen von Claude Code und Codex.
+OpenCode lässt sich starten und fortsetzen, seine Sitzungen liest Codepick noch nicht.
+Agent-Commits erkennt Codepick an Autor oder Co-Authored-By. Ohne eine solche
+Zeile zählt ein Commit als menschlich. Ohne „Verstanden“ gelten die letzten 14 Tage,
+gezählt werden höchstens 100 Commits.
+
+### Was die KI bekommt
+
+Nur bei „Aufbereiten“ oder aktivierter Automatik: Projektname, Branch, Dateinamen,
+Commit-Texte und Ausschnitte der letzten drei Sitzungen, keine Dateiinhalte.
+Eine Codex-Sitzung kann so auch an Claude gehen und umgekehrt. Bekannte
+Schlüsselformate werden maskiert, das ist aber keine Garantie. Vorab ansehen:
+
+    ~/.local/lib/codepick/codepick-core material PFAD
+
+Claude läuft dabei ohne Werkzeuge, Codex in der Nur-Lesen-Sandbox.
+
+## Coding-Agenten im Terminal
+
+- Strg+Enter startet deinen Agenten im Projektordner, Strg+Umschalt+Enter setzt die
+  letzte Sitzung fort. Strg+G wählt Agent, Sitzung und Terminal.
+- Unter Strg+E lässt sich ein Agent als Enter-Aktion eines Projekts festlegen.
+- Erkannt werden Claude Code, Codex und OpenCode, auch in ~/.local/bin,
+  ~/.opencode/bin und ähnlichen Ordnern außerhalb des PATH.
+- Terminals: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal,
+  Konsole, XTerm und xdg-terminal-exec. Nach dem Agenten bleibt die Shell offen.
+
+## Dateien, Notizen und Editoren
 
 - Enter öffnet das Projekt in seiner IDE. Strg+R öffnet die vorgeschlagene Datei.
 - Die Vorschau liest den gespeicherten Verlauf der VS-Code-Familie und, wenn
@@ -50,7 +89,7 @@ lokalen Kontext. Kein Konto, kein dauernder Dateiwächter und keine Pflichtnotiz
   Zeilensprünge werden für die Code-Familie, Vim, Neovim, Zed und Sublime
   über passende Startargumente angefragt. Andere Editoren erhalten den Pfad.
   Neue Fenster hängen von der jeweiligen CLI ab.
-- Strg+M speichert bei Bedarf eine kurze Notiz und einen Status. Die Suche
+- Strg+M speichert bei Bedarf eine eigene Notiz und einen Status. Die Suche
   berücksichtigt beides und die IDE. Die SQLite-Datei unter
   ~/.local/share/codepick/projects.sqlite3 enthält auch Pfade und Öffnungszeiten.
   Sie bleibt lokal und ist nicht verschlüsselt. Bei XDG_DATA_HOME liegt sie dort.
@@ -75,8 +114,8 @@ codepick --search "term" passende Pfade zeilenweise aus.
 - Tippen sucht in Namen und Pfaden. Mehrere Wörter und Kürzel wie vsc funktionieren.
 - ↑ ↓ auswählen, Enter im vorhandenen Fenster öffnen, Umschalt+Enter neues Fenster.
 - Alt+1 bis Alt+9 öffnen den entsprechenden Treffer. Esc schließt.
-- Strg+P pinnt oder löst, Strg+O öffnet den Ordner, Strg+T startet Ghostty
-  oder xdg-terminal-exec im Projektverzeichnis.
+- Strg+P pinnt oder löst, Strg+O öffnet den Ordner, Strg+T öffnet dein Terminal
+  im Projektverzeichnis.
 
 ## Umzug
 
@@ -90,7 +129,7 @@ Verlauf entsteht, sobald du die Projektordner im Editor öffnest.
 
 ## Entwicklung
 
-make baut die Blood-Suche (0.0.25), das GTK-Frontend (C) und den übernommenen
+make baut Suche und codepick-core (Blood 0.0.26), das GTK-Frontend (C) und den übernommenen
 MIT-lizenzierten Rust-Helfer aus christestet/omarchy-vscode-projects 0.6.0.
 Benötigt pkg-config, GTK3- und JSON-GLib-Header, SQLite, C-Compiler, Rust ab
 1.98, Blood, libdbusmenu-glib, Python mit PyGObject und librsvg. make check benötigt zusätzlich Xvfb, xauth, xdotool, Python 3
@@ -101,5 +140,14 @@ Zur Deinstallation das Symbol beenden und zuerst python3 install.py --no-tray so
 ~/.local/bin/codepick, ~/.local/lib/codepick und den Starter
 io.codepick.Launcher.desktop unter XDG_DATA_HOME/applications entfernen.
 
+### Versionen
 
+Commits folgen Conventional Commits, Versionen SemVer. Die Nummer steht nur in
+package.blood und erscheint unten links sowie bei codepick --version.
 
+    git config core.hooksPath .githooks    # prüft Commit-Nachrichten, einmal je Klon
+    python3 release.py --dry-run           # nächste Version und Changelog zeigen
+    python3 release.py                     # Version, CHANGELOG.md, Commit und Tag
+
+Vor 1.0 erhöht feat und jede inkompatible Änderung die mittlere, alles andere die letzte Stelle.
+Aufbau und plattformübergreifender Plan stehen in ARCHITECTURE.md.

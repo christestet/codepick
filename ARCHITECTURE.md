@@ -1,0 +1,37 @@
+# Aufbau
+
+    Oberfläche (heute GTK 3, src/*.c, src/*.h)
+        │ startet Prozesse, liest JSON
+        ├── codepick-core         Blood  src/core/   Stand, Briefing, Agenten, Startplan
+        ├── vsc-recent-projects   Rust   backend/    Projektliste und Pins
+        └── resume.py             Python             Editorverlauf und Cursorzeile
+
+Der Kern entscheidet, die Oberfläche zeigt an. `codepick-core` kennt weder GTK noch
+eine Datenbank. Aufrufe: `tools`, `context`, `overview`, `brief`, `material`, `plan`.
+Ein neuer Agent oder ein neues Terminal ist ein Eintrag in `src/core/tools.blood`.
+Für Sitzungen eines weiteren Agenten kommt ein Leser in `src/core/sessions.blood` dazu.
+
+## Warum so: Cognitive Debt
+
+Cognitive Debt ist die wachsende Lücke zwischen dem, was im Code steht, und dem, was
+Menschen davon verstehen. Agenten vergrößern sie, weil Code schneller entsteht als
+Verständnis. Daraus folgt für Codepick:
+
+| Befund | Umsetzung |
+|---|---|
+| Verloren geht vor allem das Warum ([Storey](https://margaretstorey.com/blog/2026/02/09/cognitive-debt/)) | Gründe aus Commit-Text und Sitzung; fehlt einer, steht es da |
+| Saubere Diffs und grüne Tests täuschen Verständnis vor ([Osmani](https://addyosmani.com/blog/comprehension-debt/)) | ungeprüfte Agent-Commits sichtbar zählen, „Verstanden“ ist eine bewusste Handlung |
+| KI als Verständnishilfe wirkt entlastend ([Ahmad](https://arxiv.org/html/2604.13277)) | Verständnisfragen statt nur Zusammenfassung |
+
+„Verstanden“ ist eine Selbstauskunft. Codepick misst kein Verständnis.
+
+## Plattformen
+
+Läuft und getestet: Linux unter X11 (Xvfb). Der Rest ist Plan, nicht Zusage.
+
+1. Hyprland und Quickshell: QML-Oberfläche über dieselben JSON-Aufrufe. Vorher muss die
+   SQLite-Ablage (Einstellungen, „Verstanden“, Notizen) aus der GTK-Oberfläche in den Kern.
+2. macOS: Blood unterstützt arm64. Es fehlen Terminal-Einträge und eine Oberfläche.
+3. Windows: Blood ist dort experimentell. `plan` nutzt für Agenten eine POSIX-Shell und
+   braucht eine eigene Variante, dazu Windows Terminal.
+4. `resume.py` in den Kern überführen, damit Python zur Laufzeit entfällt.
