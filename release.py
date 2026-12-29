@@ -36,7 +36,13 @@ def bump(version, commits):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--notes", metavar="VERSION", help="print the changelog of one version")
     args = parser.parse_args()
+    if args.notes:
+        text = (root / "CHANGELOG.md").read_text()
+        found = re.search(rf"(?ms)^## {re.escape(args.notes)} .*?\n(.*?)(?=^## |\Z)", text)
+        sys.exit("Unknown version") if not found else print(found[1].strip())
+        return
     tag = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")
     log = git("log", "--format=%B%x00", f"{tag}..HEAD").split("\0")
     commits = [c for c in (parse(m.strip()) for m in log) if c]
@@ -68,7 +74,7 @@ def main():
     git("add", "package.blood", "CHANGELOG.md")
     git("commit", "-m", f"chore(release): {version}")
     git("tag", "-a", f"v{version}", "-m", f"Codepick {version}")
-    print(f"v{version} created. Next: make && python3 install.py")
+    print(f"v{version} created. Publish it with: git push --follow-tags")
 
 
 if __name__ == "__main__":
