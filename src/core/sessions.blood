@@ -110,7 +110,8 @@ pub fn claude_sessions(project: str, max: u64) -> Vec<Session> needs { std.sys.F
         for line in part(f.path, TAIL, true).lines() {
             if !line.starts_with("{") { continue }
             // The tail may start or end mid-write; such lines are skipped.
-            let _: Option<bool> = try { claude_line(line, project, mut s, mut foreign)?; true }
+            let read = try { claude_line(line, project, mut s, mut foreign)?; true } catch { std.json.Bad { .. } => false }
+            if !read { continue }
         }
         if foreign || (s.ask.is_empty() && s.reply.is_empty()) { continue }
         out.push(finish(move s))
@@ -193,7 +194,8 @@ pub fn codex_sessions(index: Vec<Rollout>, project: str, max: u64) -> Vec<Sessio
         let s = Session { agent: "codex", id: r.id.clone(), title: codex_title(r.id), ask: "", reply: "", at: r.at, question: false }
         for line in part(r.path, TAIL, true).lines() {
             if !line.starts_with("{") { continue }
-            let _: Option<bool> = try { codex_line(line, mut s)?; true }
+            let read = try { codex_line(line, mut s)?; true } catch { std.json.Bad { .. } => false }
+            if !read { continue }
         }
         if s.ask.is_empty() && s.reply.is_empty() { continue }
         out.push(finish(move s))

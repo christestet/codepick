@@ -149,8 +149,16 @@ priv struct Answer {
     check: Vec<str>,
 }
 
+/// Where a briefing comes from: project, state it describes, agent and time.
+pub struct Origin {
+    pub path: str,
+    pub mark: str,
+    pub by: str,
+    pub at: i64,
+}
+
 /// Finds the JSON object in an answer that may carry prose or a code fence.
-pub fn parse_answer(raw: str, path: str, mark: str, by: str, now: i64) -> Option<Brief> {
+pub fn parse_answer(raw: str, origin: Origin) -> Option<Brief> {
     let from = raw.find("{") ?? raw.len()
     let to = raw.rfind("}") ?? 0
     if from >= to { return .None }
@@ -158,7 +166,7 @@ pub fn parse_answer(raw: str, path: str, mark: str, by: str, now: i64) -> Option
     let .Some(x) = a else { return .None }
     if x.next.trim().is_empty() && x.state.trim().is_empty() { return .None }
     .Some(Brief {
-        path: path.clone(), mark: mark.clone(), at: now, by: by.clone(), goal: clip(x.goal, 400), state: clip(x.state, 600),
+        path: origin.path.clone(), mark: origin.mark.clone(), at: origin.at, by: origin.by.clone(), goal: clip(x.goal, 400), state: clip(x.state, 600),
         changed: few(x.changed, 5), why: clip(x.why, 600), open: few(x.open, 4), next: clip(x.next, 140), check: few(x.check, 3),
     })
 }
@@ -200,7 +208,8 @@ pub fn make_brief(c: Context, agent: str, now: i64) -> str needs { std.sys.Proce
     if out.status != (std.sys.Exit.Code { code: 0 }) {
         return "${agent_name(agent)}: ${clip(if out.stderr.trim().is_empty() { out.stdout.clone() } else { out.stderr.clone() }, 200)}"
     }
-    let .Some(b) = parse_answer(out.stdout, c.path, fingerprint(c.repo, c.sessions), agent, now) else { return "Die Antwort war kein gültiges Briefing. Bitte erneut versuchen." }
+    let origin = Origin { path: c.path.clone(), mark: fingerprint(c.repo, c.sessions), by: agent.clone(), at: now }
+    let .Some(b) = parse_answer(out.stdout, origin) else { return "Die Antwort war kein gültiges Briefing. Bitte erneut versuchen." }
     let file = brief_file(c.path)
     std.sys.Fs.make_dir_all(std.path.parent(file) ?? data_dir())?
     std.sys.Fs.write(file, std.bytes.of_str(std.json.encode(b)))?

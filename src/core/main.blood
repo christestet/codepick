@@ -53,7 +53,7 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, s
     if !known || path.is_empty() { std.sys.Stdio.eprintln(USAGE); return 2 }
     let dir = folder(path)
     if verb == "plan" {
-        let p = plan(dir, option(args, "--agent"), option(args, "--terminal"), option(args, "--session"))
+        let p = plan(dir, Start { agent: option(args, "--agent"), terminal: option(args, "--terminal"), session: option(args, "--session") })
         std.sys.Stdio.write_out("${std.json.encode(p)}\n")?
         return if p.error.is_empty() { 0 } else { 1 }
     }

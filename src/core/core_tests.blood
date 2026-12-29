@@ -74,11 +74,11 @@ test "state is derived by urgency" {
 
 test "answers survive fences and reject junk" {
     let raw = "Hier:\n```json\n{\"goal\":\"g\",\"state\":\"s\",\"changed\":[\"a\"],\"why\":\"w\",\"open\":[],\"next\":\"Teste\",\"check\":[\"q\"]}\n```"
-    let b = parse_answer(raw, "/p", "m", "claude", 5)
+    let b = parse_answer(raw, Origin { path: "/p", mark: "m", by: "claude", at: 5 })
     assert b.is_some()
     if b is .Some(x) { assert x.next == "Teste"; assert x.mark == "m" }
-    assert parse_answer("kein json", "/p", "m", "claude", 5).is_none()
-    assert parse_answer("} {", "/p", "m", "claude", 5).is_none()
+    assert parse_answer("kein json", Origin { path: "/p", mark: "m", by: "claude", at: 5 }).is_none()
+    assert parse_answer("} {", Origin { path: "/p", mark: "m", by: "claude", at: 5 }).is_none()
 }
 
 test "a changed state makes the briefing stale" {

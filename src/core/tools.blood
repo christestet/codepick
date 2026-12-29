@@ -102,8 +102,18 @@ pub fn arrange(t: Terminal, terminal: str, dir: str, agent: str, args: Vec<str>)
     argv
 }
 
+/// What to start. Empty `agent` means a plain shell, empty `terminal` the first one found.
+pub struct Start {
+    pub agent: str,
+    pub terminal: str,
+    pub session: str,
+}
+
 /// `session` is empty for a fresh start, `last` for the newest conversation, else an id.
-pub fn plan(dir: str, agent: str, terminal: str, session: str) -> Plan needs { std.sys.Env, std.sys.Fs } {
+pub fn plan(dir: str, start: Start) -> Plan needs { std.sys.Env, std.sys.Fs } {
+    let agent = start.agent.clone()
+    let terminal = start.terminal.clone()
+    let session = start.session.clone()
     let bad = Plan { argv: [], cwd: dir.clone(), error: "" }
     let bin = ""
     let args: Vec<str> = []
