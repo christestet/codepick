@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2026-12-29)
+
+### Added
+
+- **ui:** calmer layout and shortcuts that survive Mac-style remapping
+
 ## 0.3.0 (2026-12-29)
 
 ### Added
