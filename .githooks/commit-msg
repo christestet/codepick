@@ -1,5 +1,5 @@
 #!/bin/sh
 # Conventional Commits: type(scope)!: subject
 head -n 1 "$1" | grep -Eq '^((feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\([a-z0-9_-]+\))?!?: .+|Merge .+|Revert .+)' && exit 0
-echo 'Commit-Nachricht bitte als "feat(bereich): Beschreibung" schreiben.' >&2
+echo 'Write the commit message as "feat(scope): description".' >&2
 exit 1

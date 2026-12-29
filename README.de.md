@@ -1,5 +1,7 @@
 # Codepick
 
+[English](README.md)
+
 Lokale Projekte für mehrere IDEs aus dem Desktop-Menü und per Tastatur öffnen.
 GTK 3 verwendet das Systemtheme unter Wayland und X11. Die Palette endet nach der Auswahl. Nur das optionale Symbol läuft weiter.
 
@@ -43,8 +45,13 @@ Codepick leitet den Stand jedes Projekts selbst ab. Nichts davon musst du pflege
   zusammenfassen. Auf Wunsch geschieht das beim Öffnen automatisch für höchstens
   zwei aktive Projekte, je Projekt alle 30 Minuten. Das ist anfangs aus.
 
-Quellen sind Git sowie die lokalen Sitzungen von Claude Code und Codex.
-OpenCode lässt sich starten und fortsetzen, seine Sitzungen liest Codepick noch nicht.
+- **Strg+S zeigt vergangene Agenten-Sitzungen** von Claude Code, Codex und OpenCode:
+  deine Aufträge der Reihe nach, das Ergebnis, Commits aus dieser Zeit und bearbeitete
+  Dateien. Von dort lässt sich jede der letzten 20 Sitzungen fortsetzen.
+
+Quellen sind Git und die lokalen Sitzungsdaten der Agenten, Codepick liest sie nur.
+Commits werden über die Zeit zugeordnet. Dateien, die ein Agent über
+Shell-Befehle ändert, fehlen in der Dateiliste.
 Agent-Commits erkennt Codepick an Autor oder Co-Authored-By. Ohne eine solche
 Zeile zählt ein Commit als menschlich. Ohne „Verstanden“ gelten die letzten 14 Tage,
 gezählt werden höchstens 100 Commits.
@@ -52,7 +59,8 @@ gezählt werden höchstens 100 Commits.
 ### Was die KI bekommt
 
 Nur bei „Aufbereiten“ oder aktivierter Automatik: Projektname, Branch, Dateinamen,
-Commit-Texte und Ausschnitte der letzten drei Sitzungen, keine Dateiinhalte.
+Commit-Texte und Ausschnitte der letzten drei Sitzungen (Aufträge, bearbeitete
+Dateien, letzte Antwort). Dateiinhalte werden nicht eigens gelesen.
 Eine Codex-Sitzung kann so auch an Claude gehen und umgekehrt. Bekannte
 Schlüsselformate werden maskiert, das ist aber keine Garantie. Vorab ansehen:
 
@@ -79,8 +87,7 @@ Claude läuft dabei ohne Werkzeuge, Codex in der Nur-Lesen-Sandbox.
   bearbeitete Zeile sind darin nicht zuverlässig erkennbar.
 - Ohne Editorverlauf kommt die jüngste geänderte Datei aus Git infrage.
   Bei einer anderen IDE kann eine neuere Git-Datei den Vorschlag ablösen.
-  Bei „Geändert“ ist das Dateidatum gemeint. Git zeigt Branch, Zahl der
-  Status-Einträge und letzten Commit im Projektordner. Kein automatischer Commit.
+  Bei „geändert“ ist das Dateidatum gemeint. Kein automatischer Commit.
   Einträge in neuen Unterverzeichnissen, große, entfernte oder verschobene
   Projekte und Multi-Root-Workspaces können unvollständig sein.
 - Strg+D fügt einen Ordner hinzu. Strg+E wählt je Projekt ein Programm aus
@@ -93,6 +100,11 @@ Claude läuft dabei ohne Werkzeuge, Codex in der Nur-Lesen-Sandbox.
   berücksichtigt beides und die IDE. Die SQLite-Datei unter
   ~/.local/share/codepick/projects.sqlite3 enthält auch Pfade und Öffnungszeiten.
   Sie bleibt lokal und ist nicht verschlüsselt. Bei XDG_DATA_HOME liegt sie dort.
+
+## Sprache
+
+Codepick folgt der Systemsprache. Es gibt Deutsch und Englisch, alles andere
+erscheint auf Englisch. Zum Ausprobieren: LANGUAGE=en codepick
 
 ## Direkte Treffer in der Systemsuche
 
@@ -131,7 +143,7 @@ Verlauf entsteht, sobald du die Projektordner im Editor öffnest.
 
 make baut Suche und codepick-core (Blood 0.0.26), das GTK-Frontend (C) und den übernommenen
 MIT-lizenzierten Rust-Helfer aus christestet/omarchy-vscode-projects 0.6.0.
-Benötigt pkg-config, GTK3- und JSON-GLib-Header, SQLite, C-Compiler, Rust ab
+Benötigt pkg-config, GTK3- und JSON-GLib-Header, SQLite, C-Compiler, gettext, Rust ab
 1.98, Blood, libdbusmenu-glib, Python mit PyGObject und librsvg. make check benötigt zusätzlich Xvfb, xauth, xdotool, Python 3
 und desktop-file-utils. tests.sh arbeitet mit einem temporären Home.
 build/dark.png und build/light.png zeigen fiktive Testdaten.

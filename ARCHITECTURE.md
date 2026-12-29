@@ -7,9 +7,28 @@
         └── resume.py             Python             Editorverlauf und Cursorzeile
 
 Der Kern entscheidet, die Oberfläche zeigt an. `codepick-core` kennt weder GTK noch
-eine Datenbank. Aufrufe: `tools`, `context`, `overview`, `brief`, `material`, `plan`.
+eine Datenbank. Aufrufe: `tools`, `context`, `overview`, `sessions`, `brief`, `material`, `plan`.
 Ein neuer Agent oder ein neues Terminal ist ein Eintrag in `src/core/tools.blood`.
 Für Sitzungen eines weiteren Agenten kommt ein Leser in `src/core/sessions.blood` dazu.
+
+## Sitzungen
+
+Gelesen wird nur, geschrieben nie: Claude Code und Codex als JSONL, OpenCode aus seiner
+SQLite-Datei über das Blood-Paket `bsqlite`. Die Formate sind nicht als Schnittstelle
+zugesagt; Unlesbares wird übersprungen. Commits werden über die Zeit zugeordnet
+(Beginn der Sitzung bis 15 Minuten nach ihrem Ende). Das ist eine Näherung.
+
+## Sprachen
+
+Quelltexte sind Englisch, Übersetzungen liegen als GNU-gettext-Kataloge in `po/`.
+Der Kern gibt nur Fakten und Fehlercodes aus, formuliert wird in der Oberfläche.
+Der KI-Auftrag ist Englisch und nennt die Zielsprache.
+
+Neue Sprache, etwa Französisch: `fr` in `po/LINGUAS` eintragen,
+`msginit -l fr -i po/codepick.pot -o po/fr.po`, übersetzen, `make check-po`.
+Nach geänderten Texten sammelt `make po-update` sie in alle Kataloge ein.
+Der Eintrag „English“ mit dem Kontext „language for AI briefings“ wird zum englischen
+Namen der Sprache, etwa „French“.
 
 ## Warum so: Cognitive Debt
 

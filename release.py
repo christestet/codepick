@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 root = Path(__file__).resolve().parent
-SECTIONS = {"feat": "Neu", "fix": "Behoben", "perf": "Schneller"}
+SECTIONS = {"feat": "Added", "fix": "Fixed", "perf": "Faster"}
 
 
 def git(*args):
@@ -41,11 +41,11 @@ def main():
     log = git("log", "--format=%B%x00", f"{tag}..HEAD").split("\0")
     commits = [c for c in (parse(m.strip()) for m in log) if c]
     if not commits:
-        sys.exit(f"Nichts Neues seit {tag}")
+        sys.exit(f"Nothing new since {tag}")
     version = bump(tag[1:], commits)
     notes = [f"## {version} ({datetime.date.today()})", ""]
     if any(c[2] for c in commits):
-        notes += ["### Inkompatibel", "", *(f"- {c[3]}" for c in commits if c[2]), ""]
+        notes += ["### Breaking", "", *(f"- {c[3]}" for c in commits if c[2]), ""]
     for kind, title in SECTIONS.items():
         found = [f"- {'**' + c[1] + ':** ' if c[1] else ''}{c[3]}" for c in commits if c[0] == kind]
         if found:
@@ -55,11 +55,11 @@ def main():
     if args.dry_run:
         return
     if git("status", "--porcelain"):
-        sys.exit("Erst alle Änderungen committen")
+        sys.exit("Commit all changes first")
     manifest = root / "package.blood"
     source, count = re.subn(r'version: "[^"]*"', f'version: "{version}"', manifest.read_text())
     if count != 1:
-        sys.exit("package.blood braucht genau eine Version")
+        sys.exit("package.blood needs exactly one version")
     manifest.write_text(source)
     changelog = root / "CHANGELOG.md"
     title = "# Changelog\n\n"
@@ -68,7 +68,7 @@ def main():
     git("add", "package.blood", "CHANGELOG.md")
     git("commit", "-m", f"chore(release): {version}")
     git("tag", "-a", f"v{version}", "-m", f"Codepick {version}")
-    print(f"v{version} erstellt. Danach: make && python3 install.py")
+    print(f"v{version} created. Next: make && python3 install.py")
 
 
 if __name__ == "__main__":
