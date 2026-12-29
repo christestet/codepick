@@ -8,7 +8,6 @@ import signal
 import sqlite3
 import subprocess
 import sys
-import time
 from urllib.parse import urlparse, unquote
 
 def local(value):
@@ -76,42 +75,30 @@ def git(root,*args):
          cwd=root,env=env,stderr=subprocess.DEVNULL,timeout=.75).decode(errors="replace")
 
 def context(project,editor):
+    """The file to continue in. An empty source means: newest change known to Git."""
     project=project.resolve()
     root=project if project.is_dir() else project.parent
     file,line,source,seen=history(project,root,editor)
-    summary=[]
-    commit=""
-    try:
-        top=Path(git(root,"rev-parse","--show-toplevel").rstrip("\n"))
-        changes=git(root,"status","--porcelain=v1","-z","--branch","--ignore-submodules=all","--untracked-files=normal","--",".").split("\0")
-        branch=changes.pop(0).removeprefix("## ").split("...")[0]
-        if branch:
-            summary.append(branch)
-        dirty=[]
-        pending=iter(changes)
-        for record in pending:
-            if len(record)<4:
-                continue
-            if 'R' in record[:2] or 'C' in record[:2]:
-                next(pending,None)
-            dirty.append(top/record[3:])
-        summary.append(f"{len(dirty)} Änderungen" if len(dirty)!=1 else "1 Änderung")
-        if not file or editor not in ("code","code-oss","code-insiders","codium","cursor","windsurf"):
+    if not file or editor not in ("code","code-oss","code-insiders","codium","cursor","windsurf"):
+        try:
+            top=Path(git(root,"rev-parse","--show-toplevel").rstrip("\n"))
+            changes=git(root,"status","--porcelain=v1","-z","--ignore-submodules=all","--untracked-files=normal","--",".").split("\0")
+            dirty=[]
+            pending=iter(changes)
+            for record in pending:
+                if len(record)<4:
+                    continue
+                if 'R' in record[:2] or 'C' in record[:2]:
+                    next(pending,None)
+                dirty.append(top/record[3:])
             files=[p for p in (inside(root,p) for p in dirty[:200]) if p]
             if files:
                 latest=max(files,key=lambda p:p.stat().st_mtime)
                 if not file or latest.stat().st_mtime>seen:
-                    file,source,line,seen=latest,"Geändert",0,latest.stat().st_mtime
-        commit=git(root,"log","-1","--format=%s","--",".").strip()[:160]
-    except (OSError,subprocess.SubprocessError,RuntimeError):
-        pass
-    if commit:
-        summary.append("Commit: "+commit)
-    title=""
-    if file:
-        stamp=time.strftime("%d.%m. %H:%M" if time.localtime(seen).tm_year==time.localtime().tm_year else "%d.%m.%Y",time.localtime(seen))
-        title=f"{file.relative_to(root)}"+(f"  ·  Zeile {line}" if line else "")+f"   ·   {source} {stamp}"
-    return {"title":title,"summary":"   ·   ".join(summary),"file":str(file or ""),"line":line}
+                    file,source,line,seen=latest,"",0,latest.stat().st_mtime
+        except (OSError,subprocess.SubprocessError,RuntimeError):
+            pass
+    return {"file":str(file or ""),"name":str(file.relative_to(root)) if file else "","line":line,"source":source,"seen":int(seen)}
 
 if __name__=="__main__":
     resource.setrlimit(resource.RLIMIT_AS,(192*1024**2,192*1024**2))

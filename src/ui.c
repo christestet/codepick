@@ -1,4 +1,5 @@
 #include <gtk/gtk.h>
+#include "i18n.h"
 #include <json-glib/json-glib.h>
 #include <stdint.h>
 #include <string.h>
@@ -81,7 +82,7 @@ static gboolean load(void) {
     }
   }
   if (!metadata())
-    g_warning("Keine lokalen Metadaten");
+    g_warning("No local metadata");
   for (guint i = 0; i < all->len; i++)
     index_project(all->pdata[i]);
   return TRUE;
@@ -170,7 +171,7 @@ static GtkWidget *new_row(guint i) {
     char n[8];
     g_snprintf(n, sizeof n, "%u", i + 1);
     GtkWidget *keys = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    pack(keys, keycap("Alt"), FALSE);
+    pack(keys, keycap(_("Alt")), FALSE);
     pack(keys, keycap(n), FALSE);
     pack(box, keys, FALSE);
   }
@@ -187,14 +188,13 @@ static void render(void) {
   gtk_widget_set_visible(placeholder, !*q);
   search(q);
   g_autofree char *count = g_strdup_printf(
-      "%u %s", hits->len, hits->len == 1 ? "Projekt" : "Projekte");
+      ngettext("%u project", "%u projects", hits->len), hits->len);
   gtk_label_set_text(GTK_LABEL(count_label), count);
   gtk_label_set_text(GTK_LABEL(footer), "");
   gtk_label_set_text(
       GTK_LABEL(empty),
-      all->len ? "Keine Treffer\nProbiere einen kürzeren Namen oder "
-                 "einen Teil des Pfads."
-               : "Noch keine Projekte\nFüge über + einen Ordner hinzu.");
+      all->len ? _("No matches\nTry a shorter name or part of the path.")
+               : _("No projects yet\nAdd a folder with +."));
   gtk_widget_set_sensitive(agent_btn, hits->len > 0);
   gtk_widget_set_sensitive(brief_btn, hits->len > 0);
   gtk_widget_set_sensitive(open_btn, hits->len > 0);
@@ -252,9 +252,9 @@ static void header(GtkListBoxRow *r, GtkListBoxRow *before, gpointer data) {
   const char *title = NULL;
   if (query) {
     if (!i)
-      title = "Suchergebnisse";
+      title = _("Results");
   } else if (!i || p->pin != ((Project *)hits->pdata[i - 1])->pin)
-    title = p->pin ? "Angeheftet" : "Zuletzt geöffnet";
+    title = p->pin ? _("Pinned") : _("Recently opened");
   GtkWidget *old = gtk_list_box_row_get_header(r);
   if (old && title)
     gtk_label_set_text(GTK_LABEL(old), title);
@@ -285,12 +285,14 @@ static void action(int idx, int key) {
     show_agents(p, agent_btn);
   if (key == 'b')
     briefing(p);
-  if (strchr("awgb", key) && key)
+  if (key == 's')
+    show_sessions(p);
+  if (key && strchr("awgbs", key))
     return;
   if (key == 'c') {
     GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
     gtk_clipboard_set_text(cb, path, -1);
-    gtk_label_set_text(GTK_LABEL(footer), "Pfad kopiert");
+    gtk_label_set_text(GTK_LABEL(footer), _("Path copied"));
     return;
   }
   if (key == 'p') {
@@ -303,7 +305,7 @@ static void action(int idx, int key) {
                       NULL) ||
         status != 0) {
       gtk_label_set_text(GTK_LABEL(footer),
-                         "Pins konnten nicht gespeichert werden.");
+                         _("Pins could not be saved."));
       return;
     }
     gtk_container_foreach(GTK_CONTAINER(list), destroy_row, NULL);
@@ -349,23 +351,24 @@ static void show_actions(GdkEvent *trigger) {
     return;
   Project *p = hits->pdata[i];
   GtkWidget *menu = gtk_menu_new();
-  const char *names[] = {"Öffnen",
-                         "In neuem Fenster öffnen",
-                         "Coding-Agent starten",
-                         "Letzte Sitzung fortsetzen",
-                         "Agent, Sitzung oder Terminal wählen …",
-                         "Briefing",
-                         p->pin ? "Von Favoriten lösen" : "Anheften",
-                         "Terminal öffnen",
-                         "Im Dateimanager zeigen",
-                         "Pfad kopieren",
-                         "Notiz und Status bearbeiten",
-                         "Öffnen mit …",
-                         "Datei fortsetzen"};
+  const char *names[] = {_("Open"),
+                         _("Open in new window"),
+                         _("Start coding agent"),
+                         _("Continue last session"),
+                         _("Choose agent, session or terminal …"),
+                         _("Briefing"),
+                         _("Agent sessions"),
+                         p->pin ? _("Unpin") : _("Pin"),
+                         _("Open terminal"),
+                         _("Show in file manager"),
+                         _("Copy path"),
+                         _("Edit note and status"),
+                         _("Open with …"),
+                         _("Continue in file")};
   const guint keys[] = {GDK_KEY_Return, GDK_KEY_Return, GDK_KEY_Return,
-                        GDK_KEY_Return, 'g', 'b', 'p', 't', 'o', 'c', 'm', 'e',
+                        GDK_KEY_Return, 'g', 'b', 's', 'p', 't', 'o', 'c', 'm', 'e',
                         'r'};
-  const int acts[] = {0,   'n', 'a', 'w', 'g', 'b', 'p',
+  const int acts[] = {0,   'n', 'a', 'w', 'g', 'b', 's', 'p',
                       't', 'o', 'c', 'm', 'e', 'r'};
   const GdkModifierType mods[] = {0, GDK_SHIFT_MASK, GDK_CONTROL_MASK,
                                   GDK_CONTROL_MASK | GDK_SHIFT_MASK};
@@ -425,7 +428,7 @@ static gboolean keys(GtkWidget *w, GdkEventKey *ev, gpointer data) {
   int i = r ? gtk_list_box_row_get_index(r) : 0;
   if ((ev->state & GDK_CONTROL_MASK) && k == 'd')
     add_folder(NULL, NULL);
-  else if ((ev->state & GDK_CONTROL_MASK) && strchr("emrgb", k < 128 ? (int)k : '?'))
+  else if ((ev->state & GDK_CONTROL_MASK) && strchr("emrgbs", k < 128 ? (int)k : '?'))
     action(i, k);
   else if (k == GDK_KEY_Escape)
     gtk_main_quit();
@@ -475,6 +478,7 @@ int main(int argc, char **argv) {
   if (!self)
     return 1;
   g_autofree char *base = g_path_get_dirname(self);
+  init_locale(base);
   helper = g_build_filename(base, "vsc-recent-projects", NULL);
   core = g_build_filename(base, "codepick-core", NULL);
   all = g_ptr_array_new_with_free_func(release);
@@ -557,11 +561,11 @@ int main(int argc, char **argv) {
        FALSE);
   entry = gtk_entry_new();
   atk_object_set_name(gtk_widget_get_accessible(entry),
-                      "Projekt oder Pfad suchen");
+                      _("Search projects or paths"));
   gtk_entry_set_max_length(GTK_ENTRY(entry), 256);
   GtkWidget *overlay = gtk_overlay_new();
   gtk_container_add(GTK_CONTAINER(overlay), entry);
-  placeholder = label("Projekt, Aufgabe oder Stand suchen …", "placeholder");
+  placeholder = label(_("Search project, task or state …"), "placeholder");
   gtk_overlay_add_overlay(GTK_OVERLAY(overlay), placeholder);
   gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(overlay), placeholder, TRUE);
   pack(bar, overlay, TRUE);
@@ -570,12 +574,12 @@ int main(int argc, char **argv) {
   GtkWidget *plus =
       gtk_button_new_from_icon_name("list-add-symbolic", GTK_ICON_SIZE_BUTTON);
   style(plus, "flat");
-  gtk_widget_set_tooltip_text(plus, "Projekt hinzufügen · Strg+D");
+  gtk_widget_set_tooltip_text(plus, _("Add project · Ctrl+D"));
   g_signal_connect(plus, "clicked", G_CALLBACK(add_folder), NULL);
   pack(bar, plus, FALSE);
   GtkWidget *dismiss = gtk_button_new();
-  gtk_container_add(GTK_CONTAINER(dismiss), keycap("Esc"));
-  gtk_widget_set_tooltip_text(dismiss, "Schließen");
+  gtk_container_add(GTK_CONTAINER(dismiss), keycap(_("Esc")));
+  gtk_widget_set_tooltip_text(dismiss, _("Close"));
   style(dismiss, "flat");
   g_signal_connect_swapped(dismiss, "clicked", G_CALLBACK(gtk_widget_destroy),
                            window);
@@ -608,12 +612,12 @@ int main(int argc, char **argv) {
   pack(summary, story_text, FALSE);
   pack(summary, resume_file, FALSE);
   pack(resume, summary, TRUE);
-  resume_btn = button("Zur Datei", "Strg", "R");
+  resume_btn = button(_("Go to file"), _("Ctrl"), "R");
   g_signal_connect(resume_btn, "clicked", G_CALLBACK(run_action),
                    GINT_TO_POINTER('r'));
   GtkWidget *side = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
   gtk_widget_set_valign(side, GTK_ALIGN_CENTER);
-  brief_btn = button("Briefing", "Strg", "B");
+  brief_btn = button(_("Briefing"), _("Ctrl"), "B");
   g_signal_connect(brief_btn, "clicked", G_CALLBACK(run_action),
                    GINT_TO_POINTER('b'));
   pack(side, brief_btn, FALSE);
@@ -629,16 +633,16 @@ int main(int argc, char **argv) {
   pack(bottom, label("Codepick " CODEPICK_VERSION, "brand"), FALSE);
   footer = label("", "notice");
   pack(bottom, footer, TRUE);
-  agent_btn = button("Agent", "Strg", "G");
+  agent_btn = button(_("Agent"), _("Ctrl"), "G");
   g_signal_connect(agent_btn, "clicked", G_CALLBACK(run_action),
                    GINT_TO_POINTER('g'));
   pack(bottom, agent_btn, FALSE);
-  open_btn = button("Öffnen", "↵", NULL);
+  open_btn = button(_("Open"), "↵", NULL);
   pack(bottom, open_btn, FALSE);
   GtkWidget *divider = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
   style(divider, "split");
   pack(bottom, divider, FALSE);
-  actions_btn = button("Aktionen", "Strg", "K");
+  actions_btn = button(_("Actions"), _("Ctrl"), "K");
   pack(bottom, actions_btn, FALSE);
   pack(box, bottom, FALSE);
   g_signal_connect(open_btn, "clicked", G_CALLBACK(run_action), NULL);

@@ -1,0 +1,6 @@
+src/ui.c
+src/catalog.h
+src/details.h
+src/resume.h
+src/agent.h
+src/tray.c

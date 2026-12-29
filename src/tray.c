@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "pixels.h"
 #include <gio/gio.h>
 #include <libdbusmenu-glib/menuitem.h>
@@ -85,8 +86,8 @@ static void start(GDBusConnection *bus, const char *name, gpointer data) {
   for (int i = 0; i < 2; i++) {
     DbusmenuMenuitem *item = dbusmenu_menuitem_new();
     dbusmenu_menuitem_property_set(item, DBUSMENU_MENUITEM_PROP_LABEL,
-                                   i ? "Menüleistensymbol beenden"
-                                     : "Projekte suchen …");
+                                   i ? _("Quit panel icon")
+                                     : _("Search projects …"));
     g_signal_connect(item, DBUSMENU_MENUITEM_SIGNAL_ITEM_ACTIVATED,
                      G_CALLBACK(menu_click), GINT_TO_POINTER(i));
     dbusmenu_menuitem_child_append(root, item);
@@ -106,6 +107,7 @@ int main(int argc, char **argv) {
   if (!exe)
     return 1;
   g_autofree char *base = g_path_get_dirname(exe);
+  init_locale(base);
   launcher = g_build_filename(base, "codepick", NULL);
   loop = g_main_loop_new(NULL, FALSE);
   g_bus_own_name(G_BUS_TYPE_SESSION, "io.codepick.Tray",

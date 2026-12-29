@@ -29,9 +29,9 @@ static GtkWidget *field(GtkWidget *box, const char *caption,
 static void details(Project *p, gboolean ide_focus) {
   g_autofree char *path = g_strdup(p->path);
   GtkWidget *dialog = gtk_dialog_new_with_buttons(
-      "Projekt bearbeiten", GTK_WINDOW(window),
-      GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "_Abbrechen",
-      GTK_RESPONSE_CANCEL, "_Speichern", GTK_RESPONSE_OK, NULL);
+      _("Edit project"), GTK_WINDOW(window),
+      GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, _("_Cancel"),
+      GTK_RESPONSE_CANCEL, _("_Save"), GTK_RESPONSE_OK, NULL);
   gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
   gtk_window_set_default_size(GTK_WINDOW(dialog), 500, -1);
   gtk_window_set_resizable(GTK_WINDOW(dialog), FALSE);
@@ -41,20 +41,20 @@ static void details(Project *p, gboolean ide_focus) {
   gtk_box_set_spacing(GTK_BOX(body), 6);
   pack(body, label(p->name, "project"), FALSE);
   pack(body, label(path, "detail"), FALSE);
-  GtkWidget *note = field(body, "Eigene Notiz (optional)", gtk_entry_new());
+  GtkWidget *note = field(body, _("Your note (optional)"), gtk_entry_new());
   gtk_entry_set_max_length(GTK_ENTRY(note), 350);
   gtk_entry_set_activates_default(GTK_ENTRY(note), TRUE);
   gtk_entry_set_placeholder_text(
-      GTK_ENTRY(note), "Nur, was nicht aus Git oder Sitzungen hervorgeht …");
+      GTK_ENTRY(note), _("Only what Git and sessions do not show …"));
   gtk_entry_set_text(GTK_ENTRY(note), p->note ? p->note : "");
   gtk_editable_set_position(GTK_EDITABLE(note), -1);
-  GtkWidget *status = field(body, "Eigener Status (optional)", gtk_combo_box_text_new());
+  GtkWidget *status = field(body, _("Your status (optional)"), gtk_combo_box_text_new());
   for (guint i = 0; i < G_N_ELEMENTS(states); i++)
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(status), states[i]);
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(status), _(states[i]));
   gtk_combo_box_set_active(GTK_COMBO_BOX(status), p->state);
   GtkWidget *ide =
-      field(body, "Mit Enter öffnen in", gtk_combo_box_text_new());
-  gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), "auto", "Automatisch");
+      field(body, _("Enter opens the project in"), gtk_combo_box_text_new());
+  gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), "auto", _("Automatic"));
   for (guint i = 0; i < G_N_ELEMENTS(choices); i++) {
     g_autofree char *exe = g_find_program_in_path(choices[i].cmd);
     if (exe)
@@ -65,17 +65,18 @@ static void details(Project *p, gboolean ide_focus) {
   for (guint i = 0; found && i < json_array_get_length(found); i++) {
     JsonObject *o = json_array_get_object_element(found, i);
     g_autofree char *id = g_strconcat("agent:", text_of(o, "id"), NULL);
-    g_autofree char *name = g_strconcat(text_of(o, "name"), " im Terminal", NULL);
+    g_autofree char *name =
+        g_strdup_printf(_("%s in a terminal"), text_of(o, "name"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), id, name);
   }
   gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), "other",
-                            "Eigener Startbefehl …");
+                            _("Custom command …"));
   const char *pref = p->ide && *p->ide ? p->ide : "auto";
   if (!gtk_combo_box_set_active_id(GTK_COMBO_BOX(ide), pref))
     gtk_combo_box_set_active_id(GTK_COMBO_BOX(ide), "other");
   GtkWidget *custom = gtk_entry_new();
   gtk_entry_set_placeholder_text(
-      GTK_ENTRY(custom), "Programmname oder absoluter Pfad ohne Argumente");
+      GTK_ENTRY(custom), _("Program name or absolute path without arguments"));
   gtk_entry_set_activates_default(GTK_ENTRY(custom), TRUE);
   if (!strcmp(gtk_combo_box_get_active_id(GTK_COMBO_BOX(ide)), "other"))
     gtk_entry_set_text(GTK_ENTRY(custom), pref);
@@ -100,7 +101,7 @@ static void details(Project *p, gboolean ide_focus) {
           !g_file_test(target, G_FILE_TEST_IS_REGULAR)) {
         gtk_label_set_text(
             GTK_LABEL(message),
-            "Bitte eine ausführbare Datei ohne Argumente wählen.");
+            _("Choose an executable file without arguments."));
         continue;
       }
     }
@@ -110,19 +111,19 @@ static void details(Project *p, gboolean ide_focus) {
     if (saved)
       break;
     gtk_label_set_text(GTK_LABEL(message),
-                       "Speichern fehlgeschlagen. Prüfe den Datenordner.");
+                       _("Saving failed. Check the data folder."));
   }
   gtk_widget_destroy(dialog);
   if (saved) {
     refresh(path);
-    gtk_label_set_text(GTK_LABEL(footer), "Gespeichert");
+    gtk_label_set_text(GTK_LABEL(footer), _("Saved"));
   }
 }
 static void add_folder(GtkWidget *button, gpointer unused) {
   GtkWidget *chooser = gtk_file_chooser_dialog_new(
-      "Projekt hinzufügen", GTK_WINDOW(window),
-      GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "Abbrechen", GTK_RESPONSE_CANCEL,
-      "Hinzufügen", GTK_RESPONSE_ACCEPT, NULL);
+      _("Add project"), GTK_WINDOW(window),
+      GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, _("_Cancel"), GTK_RESPONSE_CANCEL,
+      _("_Add"), GTK_RESPONSE_ACCEPT, NULL);
   g_autofree char *path = NULL;
   if (gtk_dialog_run(GTK_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT)
     path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));

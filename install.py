@@ -21,7 +21,7 @@ parser.add_argument("--no-tray", action="store_true", help="Disable the panel ic
 args = parser.parse_args()
 
 
-def desktop(path, title, command):
+def desktop(path, title, command, extra=""):
     title = " ".join(title.split()).replace("\\", "\\\\")
     data = f"""[Desktop Entry]
 Type=Application
@@ -30,8 +30,9 @@ Exec={command}
 Icon={dest / 'codepick.svg'}
 Terminal=false
 Categories=Development;
-Keywords=VSCode;Projects;Projekte;
-X-Codepick=true
+Keywords=VSCode;Projects;Agents;Terminal;
+Keywords[de]=VSCode;Projekte;Agenten;Terminal;
+{extra}X-Codepick=true
 """
     if path.exists() and "X-Codepick=true" not in path.read_text().splitlines():
         raise SystemExit(f"Unmanaged file: {path}")
@@ -60,9 +61,12 @@ if not args.clear_index:
             temp.write(source.read_bytes())
         os.chmod(temp.name, 0o644 if '.' in name else 0o755)
         os.replace(temp.name, dest / name)
+    catalogs = Path(__file__).resolve().parent / "build/locale"
+    shutil.copytree(catalogs, dest / "locale", dirs_exist_ok=True)
     if not link.exists():
         link.symlink_to(dest / "codepick")
-    desktop(apps / "io.codepick.Launcher.desktop", "Codepick", quote(str(link)))
+    desktop(apps / "io.codepick.Launcher.desktop", "Codepick", quote(str(link)),
+            "Comment=Open projects and see where they stand\nComment[de]=Projekte öffnen und ihren Stand sehen\n")
     print(link)
     autostart = Path(os.getenv("XDG_CONFIG_HOME") or home / ".config") / "autostart/io.codepick.Tray.desktop"
     if args.no_tray:

@@ -6,6 +6,7 @@ static JsonParser *tools;
 static GSubprocess *overview, *asker;
 static JsonParser *context_json;
 static char *context_path;
+static char *problem(JsonObject *o);
 static GtkWidget *story_title, *story_facts, *story_text;
 
 static gboolean sql(const char *query, const char *a, const char *b, gint64 n) {
@@ -96,8 +97,8 @@ static gboolean launch_terminal(const char *path, const char *agent,
     return FALSE;
   JsonObject *o = root_of(json);
   if (!o || *text_of(o, "error")) {
-    g_set_error(err, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "%s",
-                o ? text_of(o, "error") : "Startplan fehlt");
+    g_autofree char *why = o ? problem(o) : g_strdup(_("Start failed"));
+    g_set_error(err, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "%s", why);
     return FALSE;
   }
   JsonArray *a = json_object_get_array_member(o, "argv");
@@ -113,10 +114,95 @@ static gboolean launch_terminal(const char *path, const char *agent,
   return TRUE;
 }
 
+// --- Wording of the core's facts --------------------------------------------
+static char *when(gint64 at) {
+  g_autoptr(GDateTime) d = g_date_time_new_from_unix_local(at);
+  return d ? g_date_time_format(d, "%x %H:%M") : g_strdup("");
+}
+static char *ago(gint64 at) {
+  gint64 s = MAX(0, g_get_real_time() / G_USEC_PER_SEC - at);
+  guint n;
+  if (s < 90)
+    return g_strdup(_("just now"));
+  if (s < 5400) {
+    n = (s + 30) / 60;
+    return g_strdup_printf(ngettext("%u minute ago", "%u minutes ago", n), n);
+  }
+  if (s < 129600) {
+    n = (s + 1800) / 3600;
+    return g_strdup_printf(ngettext("%u hour ago", "%u hours ago", n), n);
+  }
+  n = (s + 43200) / 86400;
+  return g_strdup_printf(ngettext("%u day ago", "%u days ago", n), n);
+}
+static guint count(JsonObject *o, const char *key) {
+  return json_object_get_int_member_with_default(o, key, 0);
+}
+static char *describe(JsonObject *o, gboolean branch) {
+  g_autoptr(GPtrArray) parts = g_ptr_array_new_with_free_func(g_free);
+  JsonObject *repo = json_object_get_object_member(o, "repo");
+  if (branch && *text_of(repo, "branch"))
+    g_ptr_array_add(parts, g_strdup(text_of(repo, "branch")));
+  guint before = parts->len, n;
+  if (*text_of(o, "waiting")) {
+    const char *name = tool_name("agents", text_of(o, "waiting"));
+    // Translators: %s is a coding agent such as Claude Code.
+    g_ptr_array_add(parts,
+                    g_strdup_printf(_("%s is waiting for an answer"),
+                                    name ? name : text_of(o, "waiting")));
+  }
+  if ((n = count(o, "unseen"))) {
+    guint lines = count(o, "unseen_lines");
+    g_autofree char *size =
+        g_strdup_printf(ngettext("%u line", "%u lines", lines), lines);
+    g_autofree char *what = g_strdup_printf(
+        json_object_get_boolean_member(o, "capped")
+            ? ngettext("more than %u new agent commit",
+                       "more than %u new agent commits", n)
+            : ngettext("%u new agent commit", "%u new agent commits", n),
+        n);
+    g_ptr_array_add(parts, g_strdup_printf("%s (%s)", what, size));
+  }
+  if ((n = count(repo, "dirty")))
+    g_ptr_array_add(parts, g_strdup_printf(ngettext("%u uncommitted change",
+                                                    "%u uncommitted changes", n),
+                                           n));
+  if ((n = count(repo, "ahead")))
+    g_ptr_array_add(
+        parts, g_strdup_printf(ngettext("%u commit not pushed",
+                                        "%u commits not pushed", n),
+                               n));
+  gint64 at = json_object_get_int_member(o, "at");
+  if (parts->len == before && at && json_object_get_boolean_member(repo, "present"))
+    g_ptr_array_add(parts, g_strdup(_("everything committed")));
+  if (at)
+    g_ptr_array_add(parts, ago(at));
+  g_ptr_array_add(parts, NULL);
+  return g_strjoinv("  ·  ", (char **)parts->pdata);
+}
+static char *problem(JsonObject *o) {
+  const char *code = text_of(o, "error"), *detail = text_of(o, "detail");
+  if (!strcmp(code, "agent_missing"))
+    return g_strdup_printf(_("%s is not installed."), detail);
+  if (!strcmp(code, "agent_unknown"))
+    return g_strdup_printf(_("Unknown agent: %s"), detail);
+  if (!strcmp(code, "no_terminal"))
+    return g_strdup(_("No supported terminal found."));
+  if (!strcmp(code, "brief_unsupported"))
+    return g_strdup_printf(
+        _("%s cannot write briefings yet. Choose Claude Code or Codex."),
+        detail);
+  if (!strcmp(code, "brief_failed"))
+    return g_strdup_printf(_("The agent reported a problem: %s"), detail);
+  if (!strcmp(code, "brief_invalid"))
+    return g_strdup(_("The answer was not a valid briefing. Try again."));
+  return g_strdup(code);
+}
+
 // --- State of every project in the list -----------------------------------
 static void index_project(Project *p) {
   g_autofree char *index = g_strjoin(
-      " ", p->path, ide_name(default_cmd(p)), p->state ? states[p->state] : "",
+      " ", p->path, ide_name(default_cmd(p)), p->state ? _(states[p->state]) : "",
       p->note ? p->note : "", p->label ? p->label : "",
       p->headline ? p->headline : "", NULL);
   g_free(p->location);
@@ -125,7 +211,7 @@ static void index_project(Project *p) {
 static void show_memo(GtkWidget *memo, Project *p) {
   g_autoptr(GPtrArray) parts = g_ptr_array_new();
   if (p->state)
-    g_ptr_array_add(parts, (gpointer)states[p->state]);
+    g_ptr_array_add(parts, (gpointer)_(states[p->state]));
   if (p->note && *p->note)
     g_ptr_array_add(parts, p->note);
   if (p->label && *p->label)
@@ -158,7 +244,7 @@ static void apply_state(JsonObject *o) {
   g_free(p->label);
   g_free(p->headline);
   p->level = g_strdup(text_of(o, "level"));
-  p->label = g_strdup(text_of(o, "label"));
+  p->label = describe(o, FALSE);
   p->headline = g_strdup(text_of(o, "headline"));
   p->stale = json_object_get_boolean_member_with_default(o, "stale", FALSE);
   p->active = json_object_get_int_member_with_default(o, "at", 0);
@@ -185,6 +271,11 @@ static void apply_state(JsonObject *o) {
       show_memo(g_object_get_data(G_OBJECT(row), "memo"), p);
   }
 }
+static const char *brief_language(void) {
+  // Translators: the English name of your language, for example "German".
+  // Agents write their briefings in it.
+  return C_("language for AI briefings", "English");
+}
 // Opt-in: refreshes at most two outdated briefings per start, each at most
 // every 30 minutes. The processes outlive the palette on purpose.
 static void refresh_briefs(void) {
@@ -198,7 +289,8 @@ static void refresh_briefs(void) {
     if (!p->stale || now - p->active > 7 * 86400 || now - p->tried < 1800)
       continue;
     char *args[] = {core,      "brief", (char *)p->path,           "--agent",
-                    agent,     "--seen", p->seen ? p->seen : "", NULL};
+                    agent,     "--seen", p->seen ? p->seen : "", "--language",
+                    (char *)brief_language(), NULL};
     sql("INSERT INTO facts(path,seen,tried) VALUES(?1,?2,?3) ON CONFLICT(path) "
         "DO UPDATE SET tried=excluded.tried",
         p->path, p->seen ? p->seen : "", now);
@@ -272,10 +364,19 @@ static void got_context(GObject *source, GAsyncResult *result, gpointer data) {
   Project *p = find_project(context_path);
   if (p && !(p->note && *p->note) && *text_of(o, "headline"))
     gtk_label_set_text(GTK_LABEL(story_title), text_of(o, "headline"));
-  if (*text_of(o, "facts"))
-    gtk_label_set_text(GTK_LABEL(story_facts), text_of(o, "facts"));
-  gtk_label_set_text(GTK_LABEL(story_text), text_of(o, "story"));
-  gtk_widget_set_visible(story_text, *text_of(o, "story"));
+  g_autofree char *facts = describe(o, TRUE);
+  if (*facts)
+    gtk_label_set_text(GTK_LABEL(story_facts), facts);
+  JsonArray *ss = json_object_get_array_member(o, "sessions");
+  const char *last = text_of(json_object_get_object_member(o, "repo"), "last");
+  g_autofree char *story =
+      json_array_get_length(ss)
+          ? g_strdup_printf(_("You last asked: %s"),
+                            text_of(json_array_get_object_element(ss, 0), "ask"))
+      : *last ? g_strdup_printf(_("Last commit: %s"), last)
+              : g_strdup("");
+  gtk_label_set_text(GTK_LABEL(story_text), story);
+  gtk_widget_set_visible(story_text, *story);
 }
 static void drop_context(void) {
   if (asker) {
@@ -321,7 +422,7 @@ static void started(gboolean ok, GError *err) {
     gtk_main_quit();
     return;
   }
-  const char *why = err ? err->message : "Start fehlgeschlagen";
+  const char *why = err ? err->message : _("Start failed");
   gtk_label_set_text(GTK_LABEL(footer), why);
   gtk_widget_set_tooltip_text(footer, why);
 }
@@ -329,7 +430,7 @@ static void start_agent(Project *p) {
   g_autofree char *agent = default_agent(FALSE);
   g_autoptr(GError) err = NULL;
   if (!*agent) {
-    gtk_label_set_text(GTK_LABEL(footer), "Kein Coding-Agent installiert");
+    gtk_label_set_text(GTK_LABEL(footer), _("No coding agent installed"));
     return;
   }
   gboolean ok = launch_terminal(p->path, agent, "", &err);
@@ -377,12 +478,12 @@ static void show_agents(Project *p, GtkWidget *anchor) {
   JsonArray *a = tool_list("agents");
   for (guint i = 0; a && i < json_array_get_length(a); i++) {
     JsonObject *o = json_array_get_object_element(a, i);
-    g_autofree char *text = g_strdup_printf("%s starten", text_of(o, "name"));
+    g_autofree char *text = g_strdup_printf(_("Start %s"), text_of(o, "name"));
     agent_item(menu, text, text_of(o, "id"), "");
   }
   if (!a || !json_array_get_length(a)) {
     GtkWidget *none = gtk_menu_item_new_with_label(
-        "Kein Agent gefunden (Claude Code, Codex, OpenCode)");
+        _("No agent found (Claude Code, Codex, OpenCode)"));
     gtk_widget_set_sensitive(none, FALSE);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), none);
   }
@@ -398,15 +499,12 @@ static void show_agents(Project *p, GtkWidget *anchor) {
         text_of(s, "title"), 0,
         MIN(60, g_utf8_strlen(text_of(s, "title"), -1)));
     g_autofree char *text =
-        g_strdup_printf("Fortsetzen: %s  (%s)", title, name);
+        g_strdup_printf(_("Continue: %s  (%s)"), title, name);
     agent_item(menu, text, text_of(s, "agent"), text_of(s, "id"));
   }
-  // OpenCode keeps its sessions behind a server, so only its own "continue".
-  if (tool_name("agents", "opencode"))
-    agent_item(menu, "OpenCode: letzte Sitzung fortsetzen", "opencode", "last");
   gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
   GtkWidget *sub = gtk_menu_new(),
-            *terminal = gtk_menu_item_new_with_label("Terminal");
+            *terminal = gtk_menu_item_new_with_label(_("Terminal"));
   g_autofree char *now = setting("terminal");
   JsonArray *t = tool_list("terminals");
   GSList *group = NULL;
@@ -434,14 +532,15 @@ static void show_agents(Project *p, GtkWidget *anchor) {
 }
 
 // --- Briefing ----------------------------------------------------------------
-enum { MAKE = 1, UNDERSTOOD, CONTINUE };
-static GtkWidget *brief_body, *brief_note, *brief_spin, *brief_dialog;
+enum { MAKE = 1, UNDERSTOOD, CONTINUE, SESSIONS };
+static void show_sessions(Project *p);
+static GtkWidget *page, *brief_note, *brief_spin, *brief_dialog;
 static GSubprocess *writer;
 static void para(const char *caption, const char *text) {
   if (!text || !*text)
     return;
   if (caption)
-    pack(brief_body, label(caption, "caption"), FALSE);
+    pack(page, label(caption, "caption"), FALSE);
   GtkWidget *w = label(text, "para");
   gtk_label_set_single_line_mode(GTK_LABEL(w), FALSE);
   gtk_label_set_ellipsize(GTK_LABEL(w), PANGO_ELLIPSIZE_NONE);
@@ -450,7 +549,7 @@ static void para(const char *caption, const char *text) {
   gtk_label_set_selectable(GTK_LABEL(w), TRUE);
   gtk_widget_set_can_focus(w, FALSE);
   gtk_label_set_max_width_chars(GTK_LABEL(w), 72);
-  pack(brief_body, w, FALSE);
+  pack(page, w, FALSE);
 }
 static void bullets(const char *caption, JsonArray *a) {
   for (guint i = 0; a && i < json_array_get_length(a); i++) {
@@ -459,56 +558,54 @@ static void bullets(const char *caption, JsonArray *a) {
     para(i ? NULL : caption, line);
   }
 }
-static char *when(gint64 at) {
-  g_autoptr(GDateTime) d = g_date_time_new_from_unix_local(at);
-  return d ? g_date_time_format(d, "%d.%m. %H:%M") : g_strdup("");
-}
 static void fill_brief(JsonObject *o) {
-  gtk_container_foreach(GTK_CONTAINER(brief_body), destroy_row, NULL);
+  gtk_container_foreach(GTK_CONTAINER(page), destroy_row, NULL);
   JsonObject *repo = json_object_get_object_member(o, "repo");
   JsonNode *bn = json_object_get_member(o, "brief");
   if (bn && JSON_NODE_HOLDS_OBJECT(bn)) {
     JsonObject *b = json_node_get_object(bn);
-    para("Nächster Schritt", text_of(b, "next"));
-    para("Worum es geht", text_of(b, "goal"));
-    para("Stand", text_of(b, "state"));
-    bullets("Was sich geändert hat", json_object_get_array_member(b, "changed"));
-    para("Warum", text_of(b, "why"));
-    bullets("Offen", json_object_get_array_member(b, "open"));
-    bullets("Kannst du das beantworten?",
+    para(_("Next step"), text_of(b, "next"));
+    para(_("What this is about"), text_of(b, "goal"));
+    para(_("Where it stands"), text_of(b, "state"));
+    bullets(_("What changed"), json_object_get_array_member(b, "changed"));
+    para(_("Why"), text_of(b, "why"));
+    bullets(_("Open points"), json_object_get_array_member(b, "open"));
+    bullets(_("Can you answer these?"),
             json_object_get_array_member(b, "check"));
     g_autofree char *date = when(json_object_get_int_member(b, "at"));
     const char *by = tool_name("agents", text_of(b, "by"));
     g_autofree char *note = g_strdup_printf(
-        "KI-Zusammenfassung von %s, %s%s. Kann Fehler enthalten.",
-        by ? by : text_of(b, "by"), date,
         json_object_get_boolean_member(o, "stale")
-            ? ", seitdem hat sich etwas geändert"
-            : "");
+            ? _("AI summary by %s, %s. Outdated: something changed since then.")
+            : _("AI summary by %s, %s. It may contain mistakes."),
+        by ? by : text_of(b, "by"), date);
     gtk_label_set_text(GTK_LABEL(brief_note), note);
   } else {
     g_autofree char *agent = default_agent(TRUE);
     const char *name = tool_name("agents", agent);
     g_autofree char *note =
-        name ? g_strdup_printf("„Aufbereiten“ sendet Commit-Texte, Dateinamen "
-                               "und Sitzungsausschnitte an %s.",
+        name ? g_strdup_printf(_("“Summarize” sends commit texts, file names "
+                                 "and session excerpts to %s."),
                                name)
-             : g_strdup("Für KI-Briefings Claude Code oder Codex installieren.");
+             : g_strdup(
+                   _("Install Claude Code or Codex for AI briefings."));
     gtk_label_set_text(GTK_LABEL(brief_note), note);
   }
   JsonArray *commits = json_object_get_array_member(repo, "commits");
   guint n = json_array_get_length(commits);
   g_autofree char *head = g_strdup_printf(
       json_object_get_boolean_member(repo, "since_seen")
-          ? "Seit deinem letzten „Verstanden“ (%u Commits)"
-          : "Letzte 14 Tage (%u Commits)",
+          ? ngettext("Since you last confirmed (%u commit)",
+                     "Since you last confirmed (%u commits)", n)
+          : ngettext("Last 14 days (%u commit)", "Last 14 days (%u commits)",
+                     n),
       n);
   for (guint i = 0; i < n && i < 12; i++) {
     JsonObject *c = json_array_get_object_element(commits, i);
     const char *why = text_of(c, "why");
     g_autofree char *line = g_strdup_printf(
         "%s%s   +%" G_GINT64_FORMAT " −%" G_GINT64_FORMAT "%s%s",
-        json_object_get_boolean_member(c, "agent") ? "[Agent]  " : "",
+        json_object_get_boolean_member(c, "agent") ? _("[Agent]  ") : "",
         text_of(c, "subject"), json_object_get_int_member(c, "added"),
         json_object_get_int_member(c, "removed"), *why ? "\n" : "", why);
     para(i ? NULL : head, line);
@@ -521,16 +618,16 @@ static void fill_brief(JsonObject *o) {
     g_autofree char *cap =
         g_strdup_printf("%s, %s: %s", name ? name : text_of(s, "agent"), date,
                         text_of(s, "title"));
-    g_autofree char *ask = g_strconcat("Du: ", text_of(s, "ask"), NULL);
-    g_autofree char *reply = g_strconcat("Agent: ", text_of(s, "reply"), NULL);
+    g_autofree char *ask = g_strdup_printf(_("You: %s"), text_of(s, "ask"));
+    g_autofree char *reply = g_strdup_printf(_("Agent: %s"), text_of(s, "reply"));
     para(cap, ask);
     if (*text_of(s, "reply"))
       para(NULL, reply);
   }
   if (!n && !json_array_get_length(ss))
-    para("Noch nichts zu berichten",
-         "Keine neuen Commits und keine Agenten-Sitzung in diesem Projekt.");
-  gtk_widget_show_all(brief_body);
+    para(_("Nothing to report yet"),
+         _("No new commits and no agent session in this project."));
+  gtk_widget_show_all(page);
 }
 static void brief_busy(gboolean on) {
   gtk_dialog_set_response_sensitive(GTK_DIALOG(brief_dialog), MAKE, !on);
@@ -550,12 +647,13 @@ static void brief_done(GObject *source, GAsyncResult *result, gpointer data) {
   g_autoptr(JsonParser) json = json_parser_new();
   if (!out || !json_parser_load_from_data(json, out, -1, NULL) ||
       !root_of(json)) {
-    gtk_label_set_text(GTK_LABEL(brief_note), "Briefing fehlgeschlagen.");
+    gtk_label_set_text(GTK_LABEL(brief_note), _("The briefing failed."));
     return;
   }
   JsonObject *o = root_of(json);
   if (*text_of(o, "error")) {
-    gtk_label_set_text(GTK_LABEL(brief_note), text_of(o, "error"));
+    g_autofree char *why = problem(o);
+    gtk_label_set_text(GTK_LABEL(brief_note), why);
     return;
   }
   drop_context();
@@ -570,28 +668,30 @@ static void auto_toggled(GtkToggleButton *b, gpointer data) {
 static void briefing(Project *p) {
   JsonObject *o = need_context(p);
   if (!o) {
-    gtk_label_set_text(GTK_LABEL(footer), "Stand konnte nicht gelesen werden");
+    gtk_label_set_text(GTK_LABEL(footer), _("The project state could not be read"));
     return;
   }
   g_autofree char *path = g_strdup(p->path);
   brief_dialog = gtk_dialog_new_with_buttons(
-      "Briefing", GTK_WINDOW(window),
-      GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "_Aufbereiten", MAKE,
-      "_Verstanden", UNDERSTOOD, "_Sitzung fortsetzen", CONTINUE, NULL);
+      _("Briefing"), GTK_WINDOW(window),
+      GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, _("_Summarize"),
+      MAKE, _("_Understood"), UNDERSTOOD, _("_Continue session"), CONTINUE,
+      _("_All sessions"), SESSIONS, NULL);
   gtk_window_set_default_size(GTK_WINDOW(brief_dialog), 660, 620);
   style(brief_dialog, "editor");
   GtkWidget *body = gtk_dialog_get_content_area(GTK_DIALOG(brief_dialog));
   gtk_container_set_border_width(GTK_CONTAINER(body), 18);
   gtk_box_set_spacing(GTK_BOX(body), 6);
   pack(body, label(p->name, "project"), FALSE);
-  GtkWidget *facts = label(text_of(o, "facts"), "detail");
+  g_autofree char *summary = describe(o, TRUE);
+  GtkWidget *facts = label(summary, "detail");
   gtk_label_set_ellipsize(GTK_LABEL(facts), PANGO_ELLIPSIZE_END);
   pack(body, facts, FALSE);
   GtkWidget *view = gtk_scrolled_window_new(NULL, NULL);
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(view), GTK_POLICY_NEVER,
                                  GTK_POLICY_AUTOMATIC);
-  brief_body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
-  gtk_container_add(GTK_CONTAINER(view), brief_body);
+  page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+  gtk_container_add(GTK_CONTAINER(view), page);
   pack(body, view, TRUE);
   GtkWidget *line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   brief_spin = gtk_spinner_new();
@@ -601,10 +701,10 @@ static void briefing(Project *p) {
   pack(line, brief_note, TRUE);
   pack(body, line, FALSE);
   GtkWidget *keep = gtk_check_button_new_with_label(
-      "Briefings aktiver Projekte beim Öffnen automatisch aktualisieren");
+      _("Update briefings of active projects automatically when opening"));
   gtk_widget_set_tooltip_text(
-      keep, "Höchstens zwei Projekte je Start und alle 30 Minuten. Nutzt das "
-            "Kontingent deines Agenten.");
+      keep, _("At most two projects per start and every 30 minutes. Uses the "
+              "quota of your agent."));
   g_autofree char *on = setting("auto_brief");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(keep), !strcmp(on, "1"));
   g_signal_connect(keep, "toggled", G_CALLBACK(auto_toggled), NULL);
@@ -626,12 +726,12 @@ static void briefing(Project *p) {
     writer = g_subprocess_new(
         G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE,
         NULL, core, "brief", path, "--agent", agent, "--seen",
-        p->seen ? p->seen : "", NULL);
+        p->seen ? p->seen : "", "--language", brief_language(), NULL);
     if (!writer)
       continue;
     brief_busy(TRUE);
     gtk_label_set_text(GTK_LABEL(brief_note),
-                       "Wird aufbereitet, meist unter einer Minute …");
+                       _("Summarizing, usually less than a minute …"));
     g_subprocess_communicate_utf8_async(writer, NULL, NULL, brief_done,
                                         g_strdup(path));
   }
@@ -647,7 +747,115 @@ static void briefing(Project *p) {
             path, head, 0);
     refresh(path);
     gtk_label_set_text(GTK_LABEL(footer),
-                       ok ? "Als verstanden markiert" : "Speichern fehlgeschlagen");
+                       ok ? _("Marked as understood") : _("Saving failed"));
   } else if (answer == CONTINUE)
     continue_agent(p);
+  else if (answer == SESSIONS)
+    show_sessions(p);
+}
+
+// --- Past agent sessions -----------------------------------------------------
+static void show_session(GtkListBox *box, GtkListBoxRow *row, gpointer view) {
+  JsonObject *s = row ? g_object_get_data(G_OBJECT(row), "session") : NULL;
+  if (!s)
+    return;
+  gtk_container_foreach(GTK_CONTAINER(page), destroy_row, NULL);
+  JsonArray *asks = json_object_get_array_member(s, "asks");
+  guint n = json_array_get_length(asks), turns = count(s, "turns");
+  g_autofree char *head =
+      g_strdup_printf(ngettext("What you asked for (%u request)",
+                               "What you asked for (%u requests)", turns),
+                      turns);
+  for (guint i = 0; i < n; i++) {
+    g_autofree char *line =
+        g_strdup_printf("%u.  %s", i + 1, json_array_get_string_element(asks, i));
+    para(i ? NULL : head, line);
+  }
+  if (turns > n)
+    para(NULL, "…");
+  para(_("Result"), text_of(s, "reply"));
+  JsonArray *files = json_object_get_array_member(s, "files"),
+            *commits = json_object_get_array_member(s, "commits");
+  bullets(_("Commits during this session"), commits);
+  bullets(_("Files edited"), files);
+  if (!json_array_get_length(files))
+    para(_("Files edited"),
+         _("None recorded. Edits through shell commands do not show up here."));
+  gtk_widget_show_all(page);
+  gtk_adjustment_set_value(
+      gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(view)), 0);
+}
+static void show_sessions(Project *p) {
+  char *args[] = {core, "sessions", (char *)p->path, NULL};
+  g_autofree char *out = NULL, *path = g_strdup(p->path);
+  g_autoptr(JsonParser) json = json_parser_new();
+  if (!g_spawn_sync(NULL, args, NULL, 0, NULL, NULL, &out, NULL, NULL, NULL) ||
+      !out || !json_parser_load_from_data(json, out, -1, NULL) ||
+      !root_of(json)) {
+    gtk_label_set_text(GTK_LABEL(footer), _("The sessions could not be read"));
+    return;
+  }
+  JsonArray *ss = json_object_get_array_member(root_of(json), "sessions");
+  guint n = json_array_get_length(ss);
+  if (!n) {
+    gtk_label_set_text(GTK_LABEL(footer),
+                       _("No agent sessions in this project yet"));
+    return;
+  }
+  GtkWidget *dialog = gtk_dialog_new_with_buttons(
+      _("Agent sessions"), GTK_WINDOW(window),
+      GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+      _("_Continue session"), CONTINUE, NULL);
+  gtk_window_set_default_size(GTK_WINDOW(dialog), 920, 640);
+  style(dialog, "editor");
+  GtkWidget *body = gtk_dialog_get_content_area(GTK_DIALOG(dialog)),
+            *split = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+  gtk_container_set_border_width(GTK_CONTAINER(body), 18);
+  pack(body, split, TRUE);
+  GtkWidget *left = gtk_scrolled_window_new(NULL, NULL),
+            *right = gtk_scrolled_window_new(NULL, NULL),
+            *rows = gtk_list_box_new();
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(left), GTK_POLICY_NEVER,
+                                 GTK_POLICY_AUTOMATIC);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(right), GTK_POLICY_NEVER,
+                                 GTK_POLICY_AUTOMATIC);
+  gtk_widget_set_size_request(left, 300, -1);
+  gtk_container_add(GTK_CONTAINER(left), rows);
+  page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+  gtk_container_add(GTK_CONTAINER(right), page);
+  pack(split, left, FALSE);
+  pack(split, right, TRUE);
+  for (guint i = 0; i < n; i++) {
+    JsonObject *s = json_array_get_object_element(ss, i);
+    const char *name = tool_name("agents", text_of(s, "agent"));
+    g_autofree char *date = when(json_object_get_int_member(s, "at"));
+    g_autofree char *line = g_strdup_printf(
+        "%s  ·  %s", name ? name : text_of(s, "agent"), date);
+    GtkWidget *row = gtk_list_box_row_new(),
+              *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 8);
+    GtkWidget *title = label(text_of(s, "title"), "caption-plain");
+    gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
+    gtk_label_set_max_width_chars(GTK_LABEL(title), 34);
+    pack(box, title, FALSE);
+    pack(box, label(line, "detail"), FALSE);
+    gtk_container_add(GTK_CONTAINER(row), box);
+    g_object_set_data(G_OBJECT(row), "session", s);
+    gtk_container_add(GTK_CONTAINER(rows), row);
+  }
+  g_signal_connect(rows, "row-selected", G_CALLBACK(show_session), right);
+  gtk_widget_show_all(dialog);
+  GtkListBoxRow *first = gtk_list_box_get_row_at_index(GTK_LIST_BOX(rows), 0);
+  gtk_list_box_select_row(GTK_LIST_BOX(rows), first);
+  gtk_widget_grab_focus(GTK_WIDGET(first));
+  int answer = gtk_dialog_run(GTK_DIALOG(dialog));
+  GtkListBoxRow *row = gtk_list_box_get_selected_row(GTK_LIST_BOX(rows));
+  JsonObject *s = row ? g_object_get_data(G_OBJECT(row), "session") : NULL;
+  gtk_widget_destroy(dialog);
+  if (answer == CONTINUE && s) {
+    g_autoptr(GError) err = NULL;
+    gboolean ok =
+        launch_terminal(path, text_of(s, "agent"), text_of(s, "id"), &err);
+    started(ok, err);
+  }
 }

@@ -1,0 +1,568 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the codepick package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: codepick\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-29 14:44+0100\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: src/agent.h:100 src/agent.h:425
+msgid "Start failed"
+msgstr ""
+
+#: src/agent.h:126
+msgid "just now"
+msgstr ""
+
+#: src/agent.h:129
+#, c-format
+msgid "%u minute ago"
+msgid_plural "%u minutes ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:133
+#, c-format
+msgid "%u hour ago"
+msgid_plural "%u hours ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:136
+#, c-format
+msgid "%u day ago"
+msgid_plural "%u days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:151
+#, c-format
+msgid "%s is waiting for an answer"
+msgstr ""
+
+#: src/agent.h:157
+#, c-format
+msgid "%u line"
+msgid_plural "%u lines"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:160
+#, c-format
+msgid "more than %u new agent commit"
+msgid_plural "more than %u new agent commits"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:162
+#, c-format
+msgid "%u new agent commit"
+msgid_plural "%u new agent commits"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:167
+#, c-format
+msgid "%u uncommitted change"
+msgid_plural "%u uncommitted changes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:172
+#, c-format
+msgid "%u commit not pushed"
+msgid_plural "%u commits not pushed"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:177
+msgid "everything committed"
+msgstr ""
+
+#: src/agent.h:186
+#, c-format
+msgid "%s is not installed."
+msgstr ""
+
+#: src/agent.h:188
+#, c-format
+msgid "Unknown agent: %s"
+msgstr ""
+
+#: src/agent.h:190
+msgid "No supported terminal found."
+msgstr ""
+
+#: src/agent.h:193
+#, c-format
+msgid "%s cannot write briefings yet. Choose Claude Code or Codex."
+msgstr ""
+
+#: src/agent.h:196
+#, c-format
+msgid "The agent reported a problem: %s"
+msgstr ""
+
+#: src/agent.h:198
+msgid "The answer was not a valid briefing. Try again."
+msgstr ""
+
+#. Translators: the English name of your language, for example "German".
+#. Agents write their briefings in it.
+#: src/agent.h:277
+msgctxt "language for AI briefings"
+msgid "English"
+msgstr ""
+
+#: src/agent.h:374
+#, c-format
+msgid "You last asked: %s"
+msgstr ""
+
+#: src/agent.h:376
+#, c-format
+msgid "Last commit: %s"
+msgstr ""
+
+#: src/agent.h:433
+msgid "No coding agent installed"
+msgstr ""
+
+#: src/agent.h:481
+#, c-format
+msgid "Start %s"
+msgstr ""
+
+#: src/agent.h:486
+msgid "No agent found (Claude Code, Codex, OpenCode)"
+msgstr ""
+
+#: src/agent.h:502
+#, c-format
+msgid "Continue: %s  (%s)"
+msgstr ""
+
+#: src/agent.h:507
+msgid "Terminal"
+msgstr ""
+
+#: src/agent.h:567
+msgid "Next step"
+msgstr ""
+
+#: src/agent.h:568
+msgid "What this is about"
+msgstr ""
+
+#: src/agent.h:569
+msgid "Where it stands"
+msgstr ""
+
+#: src/agent.h:570
+msgid "What changed"
+msgstr ""
+
+#: src/agent.h:571
+msgid "Why"
+msgstr ""
+
+#: src/agent.h:572
+msgid "Open points"
+msgstr ""
+
+#: src/agent.h:573
+msgid "Can you answer these?"
+msgstr ""
+
+#: src/agent.h:579
+#, c-format
+msgid "AI summary by %s, %s. Outdated: something changed since then."
+msgstr ""
+
+#: src/agent.h:580
+#, c-format
+msgid "AI summary by %s, %s. It may contain mistakes."
+msgstr ""
+
+#: src/agent.h:587
+#, c-format
+msgid "“Summarize” sends commit texts, file names and session excerpts to %s."
+msgstr ""
+
+#: src/agent.h:591
+msgid "Install Claude Code or Codex for AI briefings."
+msgstr ""
+
+#: src/agent.h:598
+#, c-format
+msgid "Since you last confirmed (%u commit)"
+msgid_plural "Since you last confirmed (%u commits)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:600
+#, c-format
+msgid "Last 14 days (%u commit)"
+msgid_plural "Last 14 days (%u commits)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:608
+msgid "[Agent]  "
+msgstr ""
+
+#: src/agent.h:621
+#, c-format
+msgid "You: %s"
+msgstr ""
+
+#: src/agent.h:622
+#, c-format
+msgid "Agent: %s"
+msgstr ""
+
+#: src/agent.h:628
+msgid "Nothing to report yet"
+msgstr ""
+
+#: src/agent.h:629
+msgid "No new commits and no agent session in this project."
+msgstr ""
+
+#: src/agent.h:650
+msgid "The briefing failed."
+msgstr ""
+
+#: src/agent.h:671
+msgid "The project state could not be read"
+msgstr ""
+
+#: src/agent.h:676 src/ui.c:359 src/ui.c:620
+msgid "Briefing"
+msgstr ""
+
+#: src/agent.h:677
+msgid "_Summarize"
+msgstr ""
+
+#: src/agent.h:678 src/agent.h:808
+msgid "_Continue session"
+msgstr ""
+
+#: src/agent.h:678
+msgid "_Understood"
+msgstr ""
+
+#: src/agent.h:679
+msgid "_All sessions"
+msgstr ""
+
+#: src/agent.h:704
+msgid "Update briefings of active projects automatically when opening"
+msgstr ""
+
+#: src/agent.h:706
+msgid "At most two projects per start and every 30 minutes. Uses the quota of your agent."
+msgstr ""
+
+#: src/agent.h:734
+msgid "Summarizing, usually less than a minute …"
+msgstr ""
+
+#: src/agent.h:750
+msgid "Marked as understood"
+msgstr ""
+
+#: src/agent.h:750
+msgid "Saving failed"
+msgstr ""
+
+#: src/agent.h:766
+#, c-format
+msgid "What you asked for (%u request)"
+msgid_plural "What you asked for (%u requests)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/agent.h:776
+msgid "Result"
+msgstr ""
+
+#: src/agent.h:779
+msgid "Commits during this session"
+msgstr ""
+
+#: src/agent.h:780 src/agent.h:782
+msgid "Files edited"
+msgstr ""
+
+#: src/agent.h:783
+msgid "None recorded. Edits through shell commands do not show up here."
+msgstr ""
+
+#: src/agent.h:795
+msgid "The sessions could not be read"
+msgstr ""
+
+#: src/agent.h:802
+msgid "No agent sessions in this project yet"
+msgstr ""
+
+#: src/agent.h:806 src/ui.c:360
+msgid "Agent sessions"
+msgstr ""
+
+#: src/catalog.h:6
+msgid "In progress"
+msgstr ""
+
+#: src/catalog.h:6
+msgid "No status"
+msgstr ""
+
+#: src/catalog.h:6
+msgid "Paused"
+msgstr ""
+
+#: src/catalog.h:7
+msgid "Blocked"
+msgstr ""
+
+#: src/catalog.h:7
+msgid "Done"
+msgstr ""
+
+#: src/catalog.h:190
+#, c-format
+msgid "%s is missing · Ctrl+E"
+msgstr ""
+
+#: src/details.h:32
+msgid "Edit project"
+msgstr ""
+
+#: src/details.h:33 src/details.h:125
+msgid "_Cancel"
+msgstr ""
+
+#: src/details.h:34
+msgid "_Save"
+msgstr ""
+
+#: src/details.h:44
+msgid "Your note (optional)"
+msgstr ""
+
+#: src/details.h:48
+msgid "Only what Git and sessions do not show …"
+msgstr ""
+
+#: src/details.h:51
+msgid "Your status (optional)"
+msgstr ""
+
+#: src/details.h:56
+msgid "Enter opens the project in"
+msgstr ""
+
+#: src/details.h:57
+msgid "Automatic"
+msgstr ""
+
+#: src/details.h:69
+#, c-format
+msgid "%s in a terminal"
+msgstr ""
+
+#: src/details.h:73
+msgid "Custom command …"
+msgstr ""
+
+#: src/details.h:79
+msgid "Program name or absolute path without arguments"
+msgstr ""
+
+#: src/details.h:104
+msgid "Choose an executable file without arguments."
+msgstr ""
+
+#: src/details.h:114
+msgid "Saving failed. Check the data folder."
+msgstr ""
+
+#: src/details.h:119
+msgid "Saved"
+msgstr ""
+
+#: src/details.h:124
+msgid "Add project"
+msgstr ""
+
+#: src/details.h:126
+msgid "_Add"
+msgstr ""
+
+#: src/resume.h:27
+#, c-format
+msgid "%s, line %d"
+msgstr ""
+
+#: src/resume.h:33
+msgid "changed"
+msgstr ""
+
+#: src/resume.h:83
+#, c-format
+msgid "Opened in Codepick: %s"
+msgstr ""
+
+#: src/tray.c:89
+msgid "Quit panel icon"
+msgstr ""
+
+#: src/tray.c:90
+msgid "Search projects …"
+msgstr ""
+
+#: src/ui.c:174
+msgid "Alt"
+msgstr ""
+
+#: src/ui.c:191
+#, c-format
+msgid "%u project"
+msgid_plural "%u projects"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui.c:196
+msgid ""
+"No matches\n"
+"Try a shorter name or part of the path."
+msgstr ""
+
+#: src/ui.c:197
+msgid ""
+"No projects yet\n"
+"Add a folder with +."
+msgstr ""
+
+#: src/ui.c:255
+msgid "Results"
+msgstr ""
+
+#: src/ui.c:257
+msgid "Pinned"
+msgstr ""
+
+#: src/ui.c:257
+msgid "Recently opened"
+msgstr ""
+
+#: src/ui.c:295
+msgid "Path copied"
+msgstr ""
+
+#: src/ui.c:308
+msgid "Pins could not be saved."
+msgstr ""
+
+#: src/ui.c:354 src/ui.c:640
+msgid "Open"
+msgstr ""
+
+#: src/ui.c:355
+msgid "Open in new window"
+msgstr ""
+
+#: src/ui.c:356
+msgid "Start coding agent"
+msgstr ""
+
+#: src/ui.c:357
+msgid "Continue last session"
+msgstr ""
+
+#: src/ui.c:358
+msgid "Choose agent, session or terminal …"
+msgstr ""
+
+#: src/ui.c:361
+msgid "Pin"
+msgstr ""
+
+#: src/ui.c:361
+msgid "Unpin"
+msgstr ""
+
+#: src/ui.c:362
+msgid "Open terminal"
+msgstr ""
+
+#: src/ui.c:363
+msgid "Show in file manager"
+msgstr ""
+
+#: src/ui.c:364
+msgid "Copy path"
+msgstr ""
+
+#: src/ui.c:365
+msgid "Edit note and status"
+msgstr ""
+
+#: src/ui.c:366
+msgid "Open with …"
+msgstr ""
+
+#: src/ui.c:367
+msgid "Continue in file"
+msgstr ""
+
+#: src/ui.c:564
+msgid "Search projects or paths"
+msgstr ""
+
+#: src/ui.c:568
+msgid "Search project, task or state …"
+msgstr ""
+
+#: src/ui.c:577
+msgid "Add project · Ctrl+D"
+msgstr ""
+
+#: src/ui.c:581
+msgid "Esc"
+msgstr ""
+
+#: src/ui.c:582
+msgid "Close"
+msgstr ""
+
+#: src/ui.c:615 src/ui.c:620 src/ui.c:636 src/ui.c:645
+msgid "Ctrl"
+msgstr ""
+
+#: src/ui.c:615
+msgid "Go to file"
+msgstr ""
+
+#: src/ui.c:636
+msgid "Agent"
+msgstr ""
+
+#: src/ui.c:645
+msgid "Actions"
+msgstr ""

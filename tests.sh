@@ -3,7 +3,7 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME=$tmp XDG_CONFIG_HOME=$tmp/.config XDG_DATA_HOME=$tmp/.local/share XDG_CACHE_HOME=$tmp/cache
-export PATH="$tmp/bin:$PATH" LANG=C.UTF-8
+export PATH="$tmp/bin:$PATH" LC_ALL=C.UTF-8
 mkdir -p "$tmp/bin" "$tmp/Bücher App" "$tmp/Codepick"
 cat > "$tmp/bin/code" <<'SCRIPT'
 #!/bin/sh
@@ -31,7 +31,7 @@ from resume import context
 root=Path.home()/"Codepick"
 file=root/"src/search.rs"
 before=context(root,"code")
-assert before["file"]==str(file) and "feature/search" in before["summary"] and "1 Änderung" in before["summary"],before
+assert before["file"]==str(file) and before["name"]=="src/search.rs" and before["source"]=="" and before["seen"]>0,before
 folder=Path(os.environ["XDG_CONFIG_HOME"])/"Code/User/workspaceStorage/example"
 folder.mkdir(parents=True)
 (folder/"workspace.json").write_text(json.dumps({"folder":root.as_uri()}))
@@ -61,7 +61,7 @@ xdotool mousemove 10 10
 if [[ -n ${PREVIEW:-} ]]; then sleep .4; import -window "$win" "$PREVIEW"; fi
 xdotool key ctrl+m
 sleep .35
-dialog=$(timeout 3 xdotool search --onlyvisible --name '^Projekt bearbeiten$' |head -1)
+dialog=$(timeout 3 xdotool search --onlyvisible --name '^Edit project$' |head -1)
 xdotool windowfocus "$dialog"
 xdotool type --delay 25 "Suchtest"
 xdotool key Return

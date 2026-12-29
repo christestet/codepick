@@ -17,12 +17,20 @@ static void received(GObject *source, GAsyncResult *result, gpointer data) {
     return;
   JsonObject *o = json_node_get_object(json_parser_get_root(json));
   const char *path = json_object_get_string_member(o, "file");
-  const char *title = json_object_get_string_member(o, "title");
   if (*path && g_path_is_absolute(path) &&
       g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
     resume_path = g_strdup(path);
     resume_line = json_object_get_int_member(o, "line");
     gtk_widget_set_sensitive(resume_btn, TRUE);
+    // Translators: file name, then where the information comes from.
+    g_autofree char *spot =
+        resume_line ? g_strdup_printf(_("%s, line %d"), text_of(o, "name"),
+                                      resume_line)
+                    : g_strdup(text_of(o, "name"));
+    g_autofree char *date = when(json_object_get_int_member(o, "seen"));
+    g_autofree char *title = g_strdup_printf(
+        "%s   ·   %s %s", spot,
+        *text_of(o, "source") ? text_of(o, "source") : _("changed"), date);
     gtk_label_set_text(GTK_LABEL(resume_file), title);
     gtk_widget_show(resume_file);
   }
@@ -70,8 +78,9 @@ static void selection(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
     g_autoptr(GDateTime) d =
         g_date_time_new_from_unix_local(p->opened / G_USEC_PER_SEC);
     if (d) {
+      g_autofree char *stamp = g_date_time_format(d, "%x %H:%M");
       g_autofree char *date =
-          g_date_time_format(d, "In Codepick geöffnet am %d.%m. um %H:%M");
+          g_strdup_printf(_("Opened in Codepick: %s"), stamp);
       gtk_label_set_text(GTK_LABEL(story_facts), date);
     }
   } else

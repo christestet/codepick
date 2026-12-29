@@ -46,3 +46,7 @@ window.codepick { background-color: @theme_base_color; color: @ink; }
 .codepick .memo.urgent,.codepick row:selected .memo.urgent {color:mix(#f5a629,@ink,.25);}
 .codepick .memo.quiet,.codepick row:selected .memo.quiet {color:@dim;}
 .editor .para {color:@ink;}
+.editor .caption-plain {font-weight:600;}
+.editor list {background:transparent;}
+.editor row {border-radius:8px;}
+.editor row:selected .detail {color:inherit;}

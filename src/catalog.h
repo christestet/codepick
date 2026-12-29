@@ -3,8 +3,8 @@
 #include <sqlite3.h>
 #include <sys/stat.h>
 static sqlite3 *db;
-static const char *states[] = {"Ohne Status", "In Arbeit", "Pausiert",
-                               "Blockiert", "Fertig"};
+static const char *states[] = {N_("No status"), N_("In progress"), N_("Paused"),
+                               N_("Blocked"), N_("Done")};
 typedef struct {
   const char *cmd, *name;
 } Ide;
@@ -187,7 +187,7 @@ static gboolean launch_project(Project *p, gboolean fresh, const char *file,
                              : g_path_get_dirname(p->path);
   g_autofree char *binary = g_find_program_in_path(cmd);
   if (!binary || !g_path_is_absolute(binary)) {
-    g_set_error(err, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "%s fehlt · Strg+E",
+    g_set_error(err, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _("%s is missing · Ctrl+E"),
                 ide_name(cmd));
     return FALSE;
   }
