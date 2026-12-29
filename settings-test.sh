@@ -19,7 +19,6 @@ db=sqlite3.connect(os.environ["XDG_DATA_HOME"]+"/codepick/projects.sqlite3",time
 r=db.execute(sys.argv[1]).fetchone(); db.commit(); print("" if r is None else r[0])' "$1"; }
 ran() { for _ in {1..30}; do [[ -s $HOME/ran ]] && break; sleep .1; done; tr '\n' ' ' < "$HOME/ran"; rm -f "$HOME/ran"; }
 is() { [[ $1 == "$2" ]] || { echo "expected <$2>, got <$1>" >&2; exit 1; }; }
-export -f sql ran is
 export core=$PWD/build/codepick-core pick=$PWD/build/codepick
 git -C "$app" init -q -b main
 commit() { echo "$1" >> "$app/f"; git -C "$app" add f; git -C "$app" -c user.email=t@example.invalid -c user.name=Test commit -q -m "$1" -m 'Co-Authored-By: Claude <noreply@anthropic.com>'; }
@@ -77,13 +76,19 @@ window() {
 }
 leave() { xdotool key Escape; wait "$pid"; }
 shot() { if [[ -n ${PREVIEW:-} ]]; then import -window root "$PREVIEW-$1.png"; fi; }
-export -f window leave shot
 gui() {
   # The first control has the focus, the fourth switches the first agent off.
   window tools; xdotool key Tab Tab Tab space; sleep .4; shot tools; leave
   is "$(sql "SELECT value FROM settings WHERE key='agents_off'")" claude
   window tools; xdotool key Tab Tab Tab space; sleep .4; leave
   is "$(sql "SELECT value FROM settings WHERE key='agents_off'")" ""
+  # The panel icon at login: a file in autostart, gone again when switched off.
+  local login=$XDG_CONFIG_HOME/autostart/io.codepick.Tray.desktop
+  window notices; xdotool key Tab space; sleep .3; shot notices; leave
+  grep -qF "Exec=\"$(dirname "$pick")/codepick-tray\"" "$login"
+  desktop-file-validate "$login"
+  window notices; xdotool key Tab space; sleep .3; leave
+  [[ ! -e $login ]]
   # Fourth shortcut: "Open with …". A taken one and a bare letter are refused.
   local key="SELECT value FROM settings WHERE key='key.open-with'"
   window keys; xdotool key Tab Tab Tab space; sleep .2
@@ -178,11 +183,11 @@ PY
   is "$("$pick" --due)" ""
 }
 export agent
-export -f gui notices commit
 export tmp
 tools
 projects
+declare -f > "$tmp/functions" # xvfb-run may use a shell that drops exported functions
 # One after the other: both use the same project and settings.
-dbus-run-session -- xvfb-run -a -n 170 -s '-screen 0 1280x900x24' bash -euo pipefail -c gui
-dbus-run-session -- xvfb-run -a -n 190 -s '-screen 0 1280x900x24' bash -euo pipefail -c notices
+dbus-run-session -- xvfb-run -a -n 170 -s '-screen 0 1280x900x24' bash -euo pipefail -c '. "$tmp/functions"; gui'
+dbus-run-session -- xvfb-run -a -n 190 -s '-screen 0 1280x900x24' bash -euo pipefail -c '. "$tmp/functions"; notices'
 echo 'Settings and notifications OK'

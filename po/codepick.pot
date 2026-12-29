@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: codepick\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 15:23+0100\n"
+"POT-Creation-Date: 2026-12-29 15:46+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -150,7 +150,7 @@ msgstr ""
 msgid "Continue: %s  (%s)"
 msgstr ""
 
-#: src/agent.h:541 src/prefs.h:134
+#: src/agent.h:541 src/prefs.h:135
 msgid "Terminal"
 msgstr ""
 
@@ -285,7 +285,7 @@ msgstr ""
 msgid "Marked as understood"
 msgstr ""
 
-#: src/agent.h:847 src/prefs.h:727
+#: src/agent.h:847 src/prefs.h:652 src/prefs.h:767
 msgid "Saving failed"
 msgstr ""
 
@@ -320,7 +320,7 @@ msgstr ""
 msgid "No agent sessions in this project yet"
 msgstr ""
 
-#: src/agent.h:908 src/keys.h:20 src/prefs.h:291 src/ui.c:426
+#: src/agent.h:908 src/keys.h:20 src/prefs.h:292 src/ui.c:426
 msgid "Agent sessions"
 msgstr ""
 
@@ -353,7 +353,7 @@ msgstr ""
 msgid "Edit project"
 msgstr ""
 
-#: src/details.h:50 src/details.h:148 src/prefs.h:214
+#: src/details.h:50 src/details.h:148 src/prefs.h:215
 msgid "_Cancel"
 msgstr ""
 
@@ -381,7 +381,7 @@ msgstr ""
 msgid "Automatic"
 msgstr ""
 
-#: src/details.h:87 src/prefs.h:82
+#: src/details.h:87 src/prefs.h:83
 #, c-format
 msgid "%s in a terminal"
 msgstr ""
@@ -410,7 +410,7 @@ msgstr ""
 msgid "Add project"
 msgstr ""
 
-#: src/details.h:149 src/prefs.h:215
+#: src/details.h:149 src/prefs.h:216
 msgid "_Add"
 msgstr ""
 
@@ -474,7 +474,7 @@ msgstr ""
 msgid "Actions"
 msgstr ""
 
-#: src/keys.h:30 src/prefs.h:735 src/ui.c:437 src/ui.c:509
+#: src/keys.h:30 src/prefs.h:775 src/ui.c:437 src/ui.c:509
 msgid "Settings"
 msgstr ""
 
@@ -538,282 +538,290 @@ msgstr ""
 msgid "Edit note"
 msgstr ""
 
-#: src/prefs.h:72 src/prefs.h:135
+#: src/prefs.h:73 src/prefs.h:136
 msgid "First one found"
 msgstr ""
 
-#: src/prefs.h:73
+#: src/prefs.h:74
 msgid "Last used editor"
 msgstr ""
 
-#: src/prefs.h:127
+#: src/prefs.h:128
 msgid "Defaults"
 msgstr ""
 
-#: src/prefs.h:131
+#: src/prefs.h:132
 msgid "Enter opens projects in"
 msgstr ""
 
-#: src/prefs.h:132
+#: src/prefs.h:133
 msgid "Single projects can differ, see “Open with …”."
 msgstr ""
 
-#: src/prefs.h:133
+#: src/prefs.h:134
 msgid "Preferred agent"
 msgstr ""
 
-#: src/prefs.h:152
+#: src/prefs.h:153
 msgid "Coding agents"
 msgstr ""
 
-#: src/prefs.h:153
+#: src/prefs.h:154
 msgid "Switched off, an agent is neither offered nor are its sessions read. New ones take part as soon as they are installed."
 msgstr ""
 
-#: src/prefs.h:162
+#: src/prefs.h:163
 msgid "None found (Claude Code, Codex, OpenCode)"
 msgstr ""
 
-#: src/prefs.h:164
+#: src/prefs.h:165
 msgid "Editors"
 msgstr ""
 
-#: src/prefs.h:174
+#: src/prefs.h:175
 msgid "None found"
 msgstr ""
 
-#: src/prefs.h:213
+#: src/prefs.h:214
 msgid "Choose folder"
 msgstr ""
 
-#: src/prefs.h:258
+#: src/prefs.h:259
 msgid "Search folders"
 msgstr ""
 
-#: src/prefs.h:259
+#: src/prefs.h:260
 msgid "Finds Git projects up to three levels deep. Only the folders listed here are searched."
 msgstr ""
 
-#: src/prefs.h:270
+#: src/prefs.h:271
 #, c-format
 msgid "%u Git project"
 msgid_plural "%u Git projects"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/prefs.h:271
+#: src/prefs.h:272
 msgid "Folder not available"
 msgstr ""
 
-#: src/prefs.h:273
+#: src/prefs.h:274
 msgid "Remove"
 msgstr ""
 
-#: src/prefs.h:285
+#: src/prefs.h:286
 msgid "Suggestion, not searched yet"
 msgstr ""
 
-#: src/prefs.h:286
+#: src/prefs.h:287
 msgid "Search here"
 msgstr ""
 
-#: src/prefs.h:288
+#: src/prefs.h:289
 msgid "Choose folder …"
 msgstr ""
 
-#: src/prefs.h:290
+#: src/prefs.h:291
 msgid "Another folder"
 msgstr ""
 
-#: src/prefs.h:295
+#: src/prefs.h:296
 msgid "Add projects your agents worked in"
 msgstr ""
 
-#: src/prefs.h:296
+#: src/prefs.h:297
 msgid "Git projects only, from the sessions of the agents that are switched on"
 msgstr ""
 
-#: src/prefs.h:305
+#: src/prefs.h:306
 msgid "Hidden projects"
 msgstr ""
 
-#: src/prefs.h:310
+#: src/prefs.h:311
 msgid "Show again"
 msgstr ""
 
-#: src/prefs.h:425
+#: src/prefs.h:426
 msgid "None"
 msgstr ""
 
 #. Translators: %s is a second shortcut for the same action.
-#: src/prefs.h:429
+#: src/prefs.h:430
 #, c-format
 msgid "also %s"
 msgstr ""
 
-#: src/prefs.h:463
+#: src/prefs.h:464
 msgid "Press keys …"
 msgstr ""
 
-#: src/prefs.h:464
+#: src/prefs.h:465
 msgid "Esc cancels, Backspace removes the shortcut."
 msgstr ""
 
-#: src/prefs.h:491
+#: src/prefs.h:492
 #, c-format
 msgid "The default is in use by “%s”. Change that first."
 msgstr ""
 
-#: src/prefs.h:506
+#: src/prefs.h:507
 msgid "Please combine it with Ctrl, Alt or Super."
 msgstr ""
 
-#: src/prefs.h:508
+#: src/prefs.h:509
 msgid "These keys are needed for editing text."
 msgstr ""
 
-#: src/prefs.h:511 src/prefs.h:519
+#: src/prefs.h:512 src/prefs.h:520
 #, c-format
 msgid "Already used by “%s”."
 msgstr ""
 
-#: src/prefs.h:514
+#: src/prefs.h:515
 msgid "Please press the combination with a digit from 1 to 9."
 msgstr ""
 
-#: src/prefs.h:562
+#: src/prefs.h:563
 msgid "Set to default"
 msgstr ""
 
-#: src/prefs.h:581
+#: src/prefs.h:582
 msgid "System-wide"
 msgstr ""
 
-#: src/prefs.h:582
+#: src/prefs.h:583
 msgid "Open Codepick"
 msgstr ""
 
-#: src/prefs.h:582
+#: src/prefs.h:583
 msgid "Stored in the GNOME settings"
 msgstr ""
 
-#: src/prefs.h:584
+#: src/prefs.h:585
 msgid "In Codepick"
 msgstr ""
 
-#: src/prefs.h:585
+#: src/prefs.h:586
 msgid "Click a shortcut and press the new keys. Enter, Esc and the arrow keys are fixed."
 msgstr ""
 
-#: src/prefs.h:642
+#: src/prefs.h:676
 msgid "Notifications work"
 msgstr ""
 
-#: src/prefs.h:643
+#: src/prefs.h:677
 msgid "This is how Codepick gets in touch."
 msgstr ""
 
-#: src/prefs.h:647
+#: src/prefs.h:681
 msgid "Sent. If nothing appears, check Do Not Disturb."
 msgstr ""
 
-#: src/prefs.h:649
+#: src/prefs.h:683
 msgid "No notification service found."
 msgstr ""
 
-#: src/prefs.h:653
+#: src/prefs.h:687
 msgid "Start panel icon"
 msgstr ""
 
-#: src/prefs.h:655
+#: src/prefs.h:689
 msgid "The panel icon is not running"
 msgstr ""
 
-#: src/prefs.h:656
+#: src/prefs.h:690
 msgid "Without it there are no notifications."
 msgstr ""
 
-#: src/prefs.h:658 src/prefs.h:698
-msgid "Notifications"
-msgstr ""
-
-#: src/prefs.h:659
-msgid "Codepick checks every ten minutes and tells everything only once, at most three things at a time."
-msgstr ""
-
-#: src/prefs.h:662
-msgid "Show notifications"
-msgstr ""
-
-#: src/prefs.h:666
-msgid "An agent is waiting for you"
-msgstr ""
-
-#: src/prefs.h:667
-msgid "After ten minutes without an answer"
-msgstr ""
-
-#: src/prefs.h:669
-msgid "Much has changed"
-msgstr ""
-
-#: src/prefs.h:670
-msgid "From 5 agent commits or 300 lines you have not confirmed, at most daily"
-msgstr ""
-
-#: src/prefs.h:673
-msgid "A new briefing is ready"
-msgstr ""
-
-#: src/prefs.h:674
-msgid "Unless you were watching while it was written"
-msgstr ""
-
-#: src/prefs.h:676
-msgid "A note may be outdated"
-msgstr ""
-
-#: src/prefs.h:677
-msgid "Older than a week and much has happened since, at most every two weeks"
-msgstr ""
-
-#: src/prefs.h:680
-msgid "Send a test"
-msgstr ""
-
-#: src/prefs.h:682
-msgid "Try it"
-msgstr ""
-
-#: src/prefs.h:683
-msgid "Briefings"
-msgstr ""
-
-#: src/prefs.h:686
-msgid "Update briefings automatically"
-msgstr ""
-
-#: src/prefs.h:687
-msgid "When opening Codepick, for at most two active projects and every 30 minutes. Uses the quota of your agent."
-msgstr ""
-
-#: src/prefs.h:695
-msgid "Tools"
-msgstr ""
-
 #: src/prefs.h:696
-msgid "Projects"
+msgid "Start the panel icon at login"
 msgstr ""
 
 #: src/prefs.h:697
-msgid "Shortcuts"
+msgid "It opens Codepick and sends the notifications."
+msgstr ""
+
+#: src/prefs.h:698 src/prefs.h:738
+msgid "Notifications"
+msgstr ""
+
+#: src/prefs.h:699
+msgid "Codepick checks every ten minutes and tells everything only once, at most three things at a time."
+msgstr ""
+
+#: src/prefs.h:702
+msgid "Show notifications"
+msgstr ""
+
+#: src/prefs.h:706
+msgid "An agent is waiting for you"
+msgstr ""
+
+#: src/prefs.h:707
+msgid "After ten minutes without an answer"
+msgstr ""
+
+#: src/prefs.h:709
+msgid "Much has changed"
+msgstr ""
+
+#: src/prefs.h:710
+msgid "From 5 agent commits or 300 lines you have not confirmed, at most daily"
+msgstr ""
+
+#: src/prefs.h:713
+msgid "A new briefing is ready"
+msgstr ""
+
+#: src/prefs.h:714
+msgid "Unless you were watching while it was written"
+msgstr ""
+
+#: src/prefs.h:716
+msgid "A note may be outdated"
+msgstr ""
+
+#: src/prefs.h:717
+msgid "Older than a week and much has happened since, at most every two weeks"
+msgstr ""
+
+#: src/prefs.h:720
+msgid "Send a test"
+msgstr ""
+
+#: src/prefs.h:722
+msgid "Try it"
+msgstr ""
+
+#: src/prefs.h:723
+msgid "Briefings"
+msgstr ""
+
+#: src/prefs.h:726
+msgid "Update briefings automatically"
 msgstr ""
 
 #: src/prefs.h:727
+msgid "When opening Codepick, for at most two active projects and every 30 minutes. Uses the quota of your agent."
+msgstr ""
+
+#: src/prefs.h:735
+msgid "Tools"
+msgstr ""
+
+#: src/prefs.h:736
+msgid "Projects"
+msgstr ""
+
+#: src/prefs.h:737
+msgid "Shortcuts"
+msgstr ""
+
+#: src/prefs.h:767
 msgid "This page is back to its defaults."
 msgstr ""
 
-#: src/prefs.h:766
+#: src/prefs.h:806
 msgid "Reset this page"
 msgstr ""
 

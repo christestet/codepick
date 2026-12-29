@@ -1,4 +1,5 @@
 // Settings: which tools take part, shortcuts, notifications. Applied at once.
+#include <glib/gstdio.h>
 static GtkWidget *prefs_dialog, *prefs_stack, *prefs_note, *capture_button;
 static int capture_row = -1; // index into keymap, GLOBAL for the desktop's own
 enum { GLOBAL = 1000 };
@@ -617,9 +618,42 @@ static gboolean tray_runs(void) {
     g_variant_get(r, "(b)", &yes);
   return yes;
 }
-static void start_tray(GtkWidget *w, gpointer data) {
+static char *tray_file(void) {
   g_autofree char *dir = g_path_get_dirname(core);
-  g_autofree char *tray = g_build_filename(dir, "codepick-tray", NULL);
+  return g_build_filename(dir, "codepick-tray", NULL);
+}
+static char *login_file(void) {
+  return g_build_filename(g_get_user_config_dir(), "autostart",
+                          "io.codepick.Tray.desktop", NULL);
+}
+static gboolean login_switched(GtkSwitch *w, gboolean on, gpointer data) {
+  g_autofree char *file = login_file(), *dir = g_path_get_dirname(file),
+                  *tray = tray_file();
+  gboolean ok;
+  if (on) {
+    // Desktop entries quote like a shell, but know % as well.
+    g_autoptr(GString) exec = g_string_new("\"");
+    for (const char *c = tray; *c; c++) {
+      if (strchr("\"`$\\", *c))
+        g_string_append(exec, "\\\\");
+      g_string_append_c(exec, *c);
+      if (*c == '%' || *c == '\\')
+        g_string_append_c(exec, *c);
+    }
+    g_autofree char *text = g_strdup_printf(
+        "[Desktop Entry]\nType=Application\nName=Codepick Tray\nExec=%s\"\n"
+        "Icon=io.codepick.Launcher\nTerminal=false\nX-Codepick=true\n",
+        exec->str);
+    ok = !g_mkdir_with_parents(dir, 0755) &&
+         g_file_set_contents(file, text, -1, NULL);
+  } else
+    ok = !g_unlink(file);
+  if (!ok)
+    note_text(_("Saving failed"));
+  return FALSE;
+}
+static void start_tray(GtkWidget *w, gpointer data) {
+  g_autofree char *tray = tray_file();
   char *args[] = {tray, NULL};
   if (g_spawn_async(NULL, args, NULL, 0, NULL, NULL, NULL, NULL))
     gtk_widget_set_sensitive(w, FALSE);
@@ -655,6 +689,12 @@ static void notices_page(GtkWidget *box) {
     pref_row(box, _("The panel icon is not running"),
              _("Without it there are no notifications."), w);
   }
+  g_autofree char *file = login_file();
+  GtkWidget *login = gtk_switch_new();
+  gtk_switch_set_active(GTK_SWITCH(login), g_file_test(file, G_FILE_TEST_EXISTS));
+  g_signal_connect(login, "state-set", G_CALLBACK(login_switched), NULL);
+  pref_row(box, _("Start the panel icon at login"),
+           _("It opens Codepick and sends the notifications."), login);
   add_rule(box, _("Notifications"),
            _("Codepick checks every ten minutes and tells everything only once, "
              "at most three things at a time."));
