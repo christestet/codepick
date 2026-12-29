@@ -1,0 +1,105 @@
+# Codepick
+
+Lokale Projekte für mehrere IDEs aus dem Desktop-Menü und per Tastatur öffnen.
+GTK 3 verwendet das Systemtheme unter Wayland und X11. Die Palette endet nach der Auswahl. Nur das optionale Symbol läuft weiter.
+
+## Installation
+
+Archiv ins Home-Verzeichnis entpacken. Im Ordner codepick ausführen
+
+    python3 install.py --tray
+
+Für GNOME in Extension Manager „AppIndicator and KStatusNotifierItem Support“
+aktivieren. Andere Panels benötigen einen StatusNotifierItem-Host.
+Linksklick öffnet die Palette, Rechtsklick bietet Suche und Beenden an.
+Das Panel entscheidet, ob ein Klick direkt die Suche oder das Menü öffnet.
+--tray aktiviert den XDG-Autostart und startet das Symbol sofort.
+Ohne --tray bleibt eine bestehende Autostart-Einstellung erhalten.
+Zum Abschalten python3 install.py --no-tray ausführen und das laufende Symbol
+über das Kontextmenü beenden. Ohne Symbol genügt python3 install.py.
+
+Das mitgelieferte Build ist für aktuelles Linux x86_64 mit glibc.
+Benötigt GTK 3, JSON-GLib, SQLite, Python 3 und einen Editor im PATH.
+Unter CachyOS bei Bedarf sudo pacman -S --needed git gtk3 json-glib sqlite python xdg-utils librsvg libdbusmenu-glib
+Auf anderen Systemen bei inkompatiblen Bibliotheken lokal neu bauen.
+
+In den Tastatureinstellungen einen eigenen Kurzbefehl für den vom Installer
+ausgegebenen absoluten Pfad anlegen, etwa Super+Alt+O. Das überschreibt keine
+bestehenden Omarchy- oder Toshy-Bindings automatisch. Codepick ist auch über
+die Anwendungssuche und als Favorit im Dock erreichbar.
+
+## Wieder einsteigen
+
+Wähle ein Projekt mit den Pfeiltasten aus. Nach 150 ms zeigt Codepick den
+lokalen Kontext. Kein Konto, kein dauernder Dateiwächter und keine Pflichtnotiz.
+
+- Enter öffnet das Projekt in seiner IDE. Strg+R öffnet die vorgeschlagene Datei.
+- Die Vorschau liest den gespeicherten Verlauf der VS-Code-Familie und, wenn
+  vorhanden, eine Cursorzeile. Das Datum neben der IDE ist der Stand ihrer lokalen
+  Workspace-Datenbank. Nicht gespeicherte Änderungen oder die letzte tatsächlich
+  bearbeitete Zeile sind darin nicht zuverlässig erkennbar.
+- Ohne Editorverlauf kommt die jüngste geänderte Datei aus Git infrage.
+  Bei einer anderen IDE kann eine neuere Git-Datei den Vorschlag ablösen.
+  Bei „Geändert“ ist das Dateidatum gemeint. Git zeigt Branch, Zahl der
+  Status-Einträge und letzten Commit im Projektordner. Kein automatischer Commit.
+  Einträge in neuen Unterverzeichnissen, große, entfernte oder verschobene
+  Projekte und Multi-Root-Workspaces können unvollständig sein.
+- Strg+D fügt einen Ordner hinzu. Strg+E wählt je Projekt ein Programm aus
+  dem PATH oder eine eigene ausführbare Datei ohne zusätzliche Argumente.
+  Für Vim und Neovim wird Ghostty oder xdg-terminal-exec verwendet.
+  Zeilensprünge werden für die Code-Familie, Vim, Neovim, Zed und Sublime
+  über passende Startargumente angefragt. Andere Editoren erhalten den Pfad.
+  Neue Fenster hängen von der jeweiligen CLI ab.
+- Strg+M speichert bei Bedarf eine kurze Notiz und einen Status. Die Suche
+  berücksichtigt beides und die IDE. Die SQLite-Datei unter
+  ~/.local/share/codepick/projects.sqlite3 enthält auch Pfade und Öffnungszeiten.
+  Sie bleibt lokal und ist nicht verschlüsselt. Bei XDG_DATA_HOME liegt sie dort.
+
+## Direkte Treffer in der Systemsuche
+
+    python3 install.py --index
+    python3 install.py --clear-index
+
+Der optionale Index veröffentlicht den aktuellen lokalen Katalog
+als einzelne .desktop-Starter im eigenen Anwendungsmenü. Namen und Pfade sind
+dadurch für lokale Suchdienste sichtbar. Bei Änderungen --index erneut ausführen.
+--clear-index entfernt die erzeugten Projektstarter. Der Launcher selbst lädt
+den Verlauf bei jedem Start frisch. Für eigene Suchintegrationen gibt
+codepick --search "term" passende Pfade zeilenweise aus.
+
+## Tasten
+
+- Strg+K oder Rechtsklick öffnet die Aktionen. Strg+L markiert die Suche.
+- Strg+C kopiert den Pfad, wenn kein Suchtext markiert ist.
+
+- Tippen sucht in Namen und Pfaden. Mehrere Wörter und Kürzel wie vsc funktionieren.
+- ↑ ↓ auswählen, Enter im vorhandenen Fenster öffnen, Umschalt+Enter neues Fenster.
+- Alt+1 bis Alt+9 öffnen den entsprechenden Treffer. Esc schließt.
+- Strg+P pinnt oder löst, Strg+O öffnet den Ordner, Strg+T startet Ghostty
+  oder xdg-terminal-exec im Projektverzeichnis.
+
+## Umzug
+
+Codepick liest den aktuellen lokalen Verlauf von Code, Code Insiders, Code OSS
+und VSCodium. Remote-URIs werden ausgeblendet. Die Pins werden mit dem
+ursprünglichen Plugin unter ~/.config/omarchy/vscode-projects.json geteilt.
+Für den Umzug diese Datei und ~/.local/share/codepick/ separat sichern.
+Für die Cursorpositionen auch ~/.config/Code/User/workspaceStorage/ sichern. Es ist keine Omarchy-Installation erforderlich.
+Fehlende Ordner erscheinen erst, wenn die Pfade wieder stimmen. Ein frischer
+Verlauf entsteht, sobald du die Projektordner im Editor öffnest.
+
+## Entwicklung
+
+make baut die Blood-Suche (0.0.25), das GTK-Frontend (C) und den übernommenen
+MIT-lizenzierten Rust-Helfer aus christestet/omarchy-vscode-projects 0.6.0.
+Benötigt pkg-config, GTK3- und JSON-GLib-Header, SQLite, C-Compiler, Rust ab
+1.98, Blood, libdbusmenu-glib, Python mit PyGObject und librsvg. make check benötigt zusätzlich Xvfb, xauth, xdotool, Python 3
+und desktop-file-utils. tests.sh arbeitet mit einem temporären Home.
+build/dark.png und build/light.png zeigen fiktive Testdaten.
+
+Zur Deinstallation das Symbol beenden und zuerst python3 install.py --no-tray sowie python3 install.py --clear-index ausführen, anschließend
+~/.local/bin/codepick, ~/.local/lib/codepick und den Starter
+io.codepick.Launcher.desktop unter XDG_DATA_HOME/applications entfernen.
+
+
+

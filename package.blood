@@ -1,0 +1,1 @@
+Package { name: "codepick", ffi: Ffi { symbols: ["cp_score"] } }

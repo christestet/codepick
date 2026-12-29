@@ -1,0 +1,45 @@
+@define-color ink @theme_fg_color;
+@define-color dim alpha(@ink, .68);
+@define-color accent mix(#7575ff,@ink,.26);
+@define-color line alpha(@ink,.12);
+window.codepick { background-color: @theme_base_color; color: @ink; }
+.codepick .head {padding: 12px 20px; border-bottom: 1px solid @line;}
+.codepick entry, .codepick entry:focus {
+ background: transparent; color:@ink; border:none; box-shadow:none;
+ caret-color:@accent; padding: 3px 4px; font-size: 15pt; min-height: 36px;
+}
+.codepick entry image {color:@dim;}
+.codepick list { background:transparent; padding:0; }
+.codepick row {border-radius:11px; padding:9px 14px; color:@ink; transition:background-color 90ms ease;}
+.codepick row:hover {background:alpha(@ink,.06);}
+.codepick row:selected {background:alpha(#7878f8,.17); box-shadow:inset 0 0 0 1px alpha(#8283ff,.26);}
+.codepick row:selected label { color:@ink; }
+.codepick .project {font-size:11pt; font-weight:600;}
+.codepick .detail, .codepick row:selected .detail {color:@dim;font-size:9.5pt;}
+.codepick .heading {padding:12px 14px 6px; font-size:9.5pt; font-weight:600;color:@dim;}
+.codepick .key, .codepick row:selected .key {
+ font-size:9pt; font-weight:500; color:@dim; background:alpha(@ink,.045);
+ border:1px solid alpha(@ink,.13); border-bottom-width:2px; border-radius:5px;
+ padding:1px 5px; min-width:10px; min-height:16px;
+}
+.codepick .badge {border-radius:9px;min-width:36px;min-height:36px;}
+.codepick .gold {color:mix(#f5a629,@ink,.22); background:alpha(#eba535,.17);}
+.codepick .blue {color:@accent; background:alpha(#7e7cff,.15);}
+.codepick .foot {padding:9px 16px; border-top:1px solid @line; background:alpha(@ink,.025);}
+.codepick button.flat {background:transparent; border:none; box-shadow:none; padding:4px 8px; color:@ink; font-size:10pt;}
+.codepick button.flat:hover {background:alpha(@ink,.075);}
+.codepick .brand {color:@dim; font-weight:600; font-size:10pt;}
+.codepick .split {background:@line; min-width:1px; margin:6px 5px;}
+.codepick .notice {font-size:9pt;color:@accent;}
+.codepick .head {background-image:none; background-color:@theme_base_color; box-shadow:none; padding:9px 16px;}
+.codepick .placeholder {font-size:14pt; padding-left:8px; color:@dim;}
+.codepick .head button.flat {padding:0;}
+
+
+.codepick .memo,.codepick row:selected .memo {color:@accent; font-size:9.5pt;}
+.codepick .resume {padding:12px 20px; border-top:1px solid @line; background:alpha(#7777ef,.055);}
+.editor .caption {font-weight:600; margin-top:10px;}
+.editor .project {font-size:14pt;font-weight:bold;}
+.editor .detail {color:@dim;}
+.editor entry {padding:6px 10px;}
+

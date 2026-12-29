@@ -1,0 +1,609 @@
+#include <gtk/gtk.h>
+#include <json-glib/json-glib.h>
+#include <stdint.h>
+#include <string.h>
+#include <unistd.h>
+
+extern uint64_t cp_score(const char *, size_t, const char *, size_t,
+                         const char *, size_t, uint64_t);
+typedef struct {
+  const char *name, *path, *editor, *kind;
+  char *title, *location;
+  guint order;
+  uint64_t score;
+  gboolean pin;
+  char *ide, *note, *own_path, *own_name;
+  int state;
+  gint64 updated, opened;
+} Project;
+static GtkWidget *count_label, *window, *entry, *list, *footer, *scroll;
+static GPtrArray *all, *hits;
+static JsonParser *parser;
+static char *helper;
+
+static char *fold(const char *s) {
+  g_autofree char *f = g_utf8_casefold(s, -1);
+  return g_utf8_normalize(f, -1, G_NORMALIZE_ALL_COMPOSE);
+}
+#include "catalog.h"
+static void release(gpointer data) {
+  Project *p = data;
+  g_free(p->ide);
+  g_free(p->note);
+  g_free(p->own_name);
+  g_free(p->own_path);
+  g_free(p->title);
+  g_free(p->location);
+  g_free(p);
+}
+static gboolean load(void) {
+  char *args[] = {helper, "list", "--limit", "100", NULL};
+  g_autofree char *out = NULL;
+  int status;
+  if (!g_spawn_sync(NULL, args, NULL, 0, NULL, NULL, &out, NULL, &status,
+                    NULL) ||
+      status != 0)
+    return FALSE;
+  g_ptr_array_set_size(all, 0);
+  if (!json_parser_load_from_data(parser, out, -1, NULL))
+    return FALSE;
+  JsonObject *root = json_node_get_object(json_parser_get_root(parser));
+  for (int k = 0; k < 2; k++) {
+    JsonArray *a = json_object_get_array_member(root, k ? "recent" : "pinned");
+    for (guint i = 0; i < json_array_get_length(a); i++) {
+      JsonObject *o = json_array_get_object_element(a, i);
+      const char *path =
+          json_object_get_string_member_with_default(o, "path", "");
+      if (!g_path_is_absolute(path) || !g_file_test(path, G_FILE_TEST_EXISTS))
+        continue;
+      Project *p = g_new0(Project, 1);
+      p->path = path;
+      p->name = json_object_get_string_member(o, "name");
+      p->editor = json_object_get_string_member(o, "editor");
+      p->kind = json_object_get_string_member(o, "kind");
+      p->title = fold(p->name);
+
+      p->pin = k == 0;
+      p->order = all->len;
+      g_ptr_array_add(all, p);
+    }
+  }
+  if (!metadata())
+    g_warning("Keine lokalen Metadaten");
+  for (guint i = 0; i < all->len; i++) {
+    Project *p = all->pdata[i];
+    g_autofree char *index = g_strjoin(" ", p->path, ide_name(default_cmd(p)),
+                                       p->state ? states[p->state] : "",
+                                       p->note ? p->note : "", NULL);
+    p->location = fold(index);
+  }
+  return TRUE;
+}
+static gint compare(gconstpointer x, gconstpointer y) {
+  const Project *a = *(Project *const *)x, *b = *(Project *const *)y;
+  if (a->score != b->score)
+    return a->score > b->score ? -1 : 1;
+  if (!a->pin && !b->pin && a->opened != b->opened)
+    return a->opened > b->opened ? -1 : 1;
+  return (int)a->order - (int)b->order;
+}
+static void search(const char *text) {
+  g_autofree char *q = fold(text);
+  g_ptr_array_set_size(hits, 0);
+  for (guint i = 0; i < all->len; i++) {
+    Project *p = all->pdata[i];
+    p->score = cp_score(p->title, strlen(p->title), p->location,
+                        strlen(p->location), q, strlen(q), p->pin);
+    if (p->score)
+      g_ptr_array_add(hits, p);
+  }
+  g_ptr_array_sort(hits, compare);
+}
+static GtkWidget *label(const char *text, const char *css) {
+  GtkWidget *w = gtk_label_new(text);
+  gtk_label_set_xalign(GTK_LABEL(w), 0);
+  gtk_label_set_single_line_mode(GTK_LABEL(w), TRUE);
+  gtk_label_set_ellipsize(GTK_LABEL(w), PANGO_ELLIPSIZE_MIDDLE);
+  gtk_style_context_add_class(gtk_widget_get_style_context(w), css);
+  return w;
+}
+static void pack(GtkWidget *box, GtkWidget *child, gboolean expand) {
+  gtk_box_pack_start(GTK_BOX(box), child, expand, TRUE, 0);
+}
+static void destroy_row(GtkWidget *row, gpointer data) {
+  gtk_widget_destroy(row);
+}
+static GtkWidget *placeholder, *empty, *open_btn, *actions_btn;
+static int selected(void) {
+  GtkListBoxRow *r = gtk_list_box_get_selected_row(GTK_LIST_BOX(list));
+  return r ? gtk_list_box_row_get_index(r) : -1;
+}
+static void style(GtkWidget *w, const char *name) {
+  gtk_style_context_add_class(gtk_widget_get_style_context(w), name);
+}
+static GtkWidget *keycap(const char *s) {
+  GtkWidget *cap = label(s, "key");
+  gtk_widget_set_valign(cap, GTK_ALIGN_CENTER);
+  gtk_label_set_xalign(GTK_LABEL(cap), .5);
+  return cap;
+}
+static void select_at(int i) {
+  GtkListBoxRow *r = gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), i);
+  if (!r)
+    return;
+  gtk_list_box_select_row(GTK_LIST_BOX(list), r);
+  GtkAllocation a;
+  gtk_widget_get_allocation(GTK_WIDGET(r), &a);
+  gtk_adjustment_clamp_page(
+      gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)), a.y,
+      a.y + a.height);
+}
+#include "resume.h"
+static GtkWidget *new_row(guint i) {
+  GtkWidget *row = gtk_list_box_row_new(),
+            *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 13);
+  GtkWidget *v = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+  GtkWidget *icon = gtk_image_new();
+  gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
+  style(icon, "badge");
+  pack(box, icon, FALSE);
+  GtkWidget *name = label("", "project"), *path = label("", "detail");
+  pack(v, name, FALSE);
+  pack(v, path, FALSE);
+  GtkWidget *note = label("", "memo"), *ide = label("", "detail");
+  gtk_label_set_max_width_chars(GTK_LABEL(ide), 16);
+  gtk_label_set_ellipsize(GTK_LABEL(note), PANGO_ELLIPSIZE_END);
+  pack(v, note, FALSE);
+  g_object_set_data(G_OBJECT(row), "memo", note);
+  g_object_set_data(G_OBJECT(row), "ide", ide);
+  pack(box, v, TRUE);
+  pack(box, ide, FALSE);
+  if (i < 9) {
+    char n[8];
+    g_snprintf(n, sizeof n, "%u", i + 1);
+    GtkWidget *keys = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    pack(keys, keycap("Alt"), FALSE);
+    pack(keys, keycap(n), FALSE);
+    pack(box, keys, FALSE);
+  }
+  gtk_container_add(GTK_CONTAINER(row), box);
+  g_object_set_data(G_OBJECT(row), "name", name);
+  g_object_set_data(G_OBJECT(row), "path", path);
+  g_object_set_data(G_OBJECT(row), "icon", icon);
+  gtk_container_add(GTK_CONTAINER(list), row);
+  gtk_widget_show_all(row);
+  return row;
+}
+static void render(void) {
+  const char *q = gtk_entry_get_text(GTK_ENTRY(entry));
+  gtk_widget_set_visible(placeholder, !*q);
+  search(q);
+  g_autofree char *count = g_strdup_printf(
+      "%u %s", hits->len, hits->len == 1 ? "Projekt" : "Projekte");
+  gtk_label_set_text(GTK_LABEL(count_label), count);
+  gtk_label_set_text(GTK_LABEL(footer), "");
+  gtk_label_set_text(
+      GTK_LABEL(empty),
+      all->len ? "Keine Treffer\nProbiere einen kürzeren Namen oder "
+                 "einen Teil des Pfads."
+               : "Noch keine Projekte\nFüge über + einen Ordner hinzu.");
+  gtk_widget_set_sensitive(edit_btn, hits->len > 0);
+  gtk_widget_set_sensitive(open_btn, hits->len > 0);
+  gtk_widget_set_sensitive(actions_btn, hits->len > 0);
+  for (guint i = 0; i < all->len; i++) {
+    GtkListBoxRow *r = gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), i);
+    if (i >= hits->len) {
+      if (!r)
+        break;
+      gtk_widget_hide(GTK_WIDGET(r));
+      continue;
+    }
+    if (!r)
+      r = GTK_LIST_BOX_ROW(new_row(i));
+    Project *p = hits->pdata[i];
+    GtkWidget *icon = g_object_get_data(G_OBJECT(r), "icon");
+    gtk_style_context_remove_class(gtk_widget_get_style_context(icon),
+                                   p->pin ? "blue" : "gold");
+    style(icon, p->pin ? "gold" : "blue");
+    gtk_image_set_from_icon_name(GTK_IMAGE(icon),
+                                 p->pin ? "starred-symbolic"
+                                 : g_str_has_suffix(p->path, ".code-workspace")
+                                     ? "text-x-generic-symbolic"
+                                     : "folder-symbolic",
+                                 GTK_ICON_SIZE_BUTTON);
+    gtk_label_set_text(g_object_get_data(G_OBJECT(r), "name"), p->name);
+    const char *home = g_get_home_dir();
+    g_autofree char *s =
+        g_str_has_prefix(p->path, home) && p->path[strlen(home)] == '/'
+            ? g_strconcat("~", p->path + strlen(home), NULL)
+            : g_strdup(p->path);
+    gtk_label_set_text(g_object_get_data(G_OBJECT(r), "path"), s);
+
+    gtk_label_set_text(g_object_get_data(G_OBJECT(r), "ide"),
+                       ide_name(default_cmd(p)));
+    GtkWidget *memo = g_object_get_data(G_OBJECT(r), "memo");
+    g_autofree char *text =
+        g_strconcat(p->state ? states[p->state] : "",
+                    p->state && p->note && *p->note ? "  ·  " : "",
+                    p->note ? p->note : "", NULL);
+    gtk_label_set_text(GTK_LABEL(memo), text);
+    gtk_widget_set_visible(memo, *text);
+    gtk_widget_show(GTK_WIDGET(r));
+  }
+  gtk_list_box_invalidate_headers(GTK_LIST_BOX(list));
+  gtk_list_box_select_row(
+      GTK_LIST_BOX(list),
+      hits->len ? gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), 0) : NULL);
+  selection(GTK_LIST_BOX(list),
+            gtk_list_box_get_selected_row(GTK_LIST_BOX(list)), NULL);
+  gtk_adjustment_set_value(
+      gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)), 0);
+}
+static void header(GtkListBoxRow *r, GtkListBoxRow *before, gpointer data) {
+  int i = gtk_list_box_row_get_index(r);
+  if (i < 0 || (guint)i >= hits->len)
+    return;
+  Project *p = hits->pdata[i];
+  gboolean query = *gtk_entry_get_text(GTK_ENTRY(entry)) != 0;
+  const char *title = NULL;
+  if (query) {
+    if (!i)
+      title = "Suchergebnisse";
+  } else if (!i || p->pin != ((Project *)hits->pdata[i - 1])->pin)
+    title = p->pin ? "Angeheftet" : "Zuletzt geöffnet";
+  GtkWidget *old = gtk_list_box_row_get_header(r);
+  if (old && title)
+    gtk_label_set_text(GTK_LABEL(old), title);
+  else if (title || old)
+    gtk_list_box_row_set_header(r, title ? label(title, "heading") : NULL);
+}
+static void changed(GtkEditable *e, gpointer data) { render(); }
+#include "details.h"
+static void action(int idx, int key) {
+  if (idx < 0 || (guint)idx >= hits->len)
+    return;
+  Project *p = hits->pdata[idx];
+  g_autofree char *dir = g_file_test(p->path, G_FILE_TEST_IS_DIR)
+                             ? g_strdup(p->path)
+                             : g_path_get_dirname(p->path);
+  char *path = (char *)p->path, *editor = (char *)p->editor;
+  if (key == 'e' || key == 'm') {
+    details(p, key == 'e');
+    return;
+  }
+  if (key == 'r' && !resume_path)
+    return;
+  if (key == 'c') {
+    GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+    gtk_clipboard_set_text(cb, path, -1);
+    gtk_label_set_text(GTK_LABEL(footer), "Pfad kopiert");
+    return;
+  }
+  if (key == 'p') {
+    g_autofree char *saved_path = g_strdup(path);
+    char *args[] = {
+        helper,   p->pin ? "unpin" : "pin", "--path", path, "--editor", editor,
+        "--kind", (char *)p->kind,          NULL};
+    int status;
+    if (!g_spawn_sync(NULL, args, NULL, 0, NULL, NULL, NULL, NULL, &status,
+                      NULL) ||
+        status != 0) {
+      gtk_label_set_text(GTK_LABEL(footer),
+                         "Pins konnten nicht gespeichert werden.");
+      return;
+    }
+    gtk_container_foreach(GTK_CONTAINER(list), destroy_row, NULL);
+    if (!load()) {
+      gtk_main_quit();
+      return;
+    }
+    render();
+    for (guint j = 0; j < hits->len; j++)
+      if (!strcmp(((Project *)hits->pdata[j])->path, saved_path))
+        select_at(j);
+    return;
+  }
+  if (key != 't' && key != 'o') {
+    g_autoptr(GError) problem = NULL;
+    if (launch_project(p, key == 'n', key == 'r' ? resume_path : NULL,
+                       resume_line, &problem))
+      gtk_main_quit();
+    else {
+      gtk_label_set_text(GTK_LABEL(footer), problem->message);
+      gtk_widget_set_tooltip_text(footer, problem->message);
+    }
+    return;
+  }
+  char *files[] = {"xdg-open", dir, NULL};
+  char *terminal[] = {"ghostty", NULL};
+  g_autofree char *exe = g_find_program_in_path("ghostty");
+  if (!exe)
+    terminal[0] = "xdg-terminal-exec";
+  g_autoptr(GError) err = NULL;
+  if (g_spawn_async(dir, key == 't' ? terminal : files, NULL,
+                    G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err))
+    gtk_main_quit();
+  else
+    gtk_label_set_text(GTK_LABEL(footer), err->message);
+}
+static void activate(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
+  action(gtk_list_box_row_get_index(row), 0);
+}
+static void run_action(GtkWidget *w, gpointer value) {
+  action(selected(), GPOINTER_TO_INT(value));
+}
+static void show_actions(GdkEvent *trigger) {
+  int i = selected();
+  if (i < 0 || (guint)i >= hits->len)
+    return;
+  Project *p = hits->pdata[i];
+  GtkWidget *menu = gtk_menu_new();
+  const char *names[] = {"Öffnen",
+                         "In neuem Fenster öffnen",
+                         p->pin ? "Von Favoriten lösen" : "Anheften",
+                         "Terminal öffnen",
+                         "Im Dateimanager zeigen",
+                         "Pfad kopieren",
+                         "Notiz und Status bearbeiten",
+                         "IDE wählen",
+                         "Datei fortsetzen"};
+  const guint keys[] = {
+      GDK_KEY_Return, GDK_KEY_Return, 'p', 't', 'o', 'c', 'm', 'e', 'r'};
+  const int acts[] = {0, 'n', 'p', 't', 'o', 'c', 'm', 'e', 'r'};
+  for (guint j = 0; j < G_N_ELEMENTS(names); j++) {
+    GtkWidget *item = gtk_menu_item_new_with_label(names[j]);
+    gtk_accel_label_set_accel(GTK_ACCEL_LABEL(gtk_bin_get_child(GTK_BIN(item))),
+                              keys[j],
+                              j == 0   ? 0
+                              : j == 1 ? GDK_SHIFT_MASK
+                                       : GDK_CONTROL_MASK);
+    g_signal_connect(item, "activate", G_CALLBACK(run_action),
+                     GINT_TO_POINTER(acts[j]));
+    if (acts[j] == 'r')
+      gtk_widget_set_sensitive(item, resume_path != NULL);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+  }
+  gtk_menu_attach_to_widget(GTK_MENU(menu), window, NULL);
+  g_signal_connect_swapped(menu, "selection-done",
+                           G_CALLBACK(gtk_widget_destroy), menu);
+  gtk_widget_show_all(menu);
+  if (trigger && trigger->type == GDK_BUTTON_PRESS)
+    gtk_menu_popup_at_pointer(GTK_MENU(menu), trigger);
+  else
+    gtk_menu_popup_at_widget(GTK_MENU(menu), actions_btn,
+                             GDK_GRAVITY_NORTH_EAST, GDK_GRAVITY_SOUTH_EAST,
+                             trigger);
+}
+static void menu_click(GtkButton *b, gpointer data) {
+  GdkEvent *ev = gtk_get_current_event();
+  show_actions(ev);
+  if (ev)
+    gdk_event_free(ev);
+}
+static gboolean context(GtkWidget *w, GdkEventButton *e, gpointer data) {
+  if (e->button != 3)
+    return FALSE;
+  GtkListBoxRow *row = gtk_list_box_get_row_at_y(GTK_LIST_BOX(list), e->y);
+  if (!row)
+    return FALSE;
+  gtk_list_box_select_row(GTK_LIST_BOX(list), row);
+  show_actions((GdkEvent *)e);
+  return TRUE;
+}
+static GtkWidget *button(const char *text, const char *a, const char *b) {
+  GtkWidget *btn = gtk_button_new(),
+            *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+  style(btn, "flat");
+  gtk_container_add(GTK_CONTAINER(btn), inner);
+  pack(inner, label(text, "command"), FALSE);
+  pack(inner, keycap(a), FALSE);
+  if (b)
+    pack(inner, keycap(b), FALSE);
+  return btn;
+}
+static gboolean keys(GtkWidget *w, GdkEventKey *ev, gpointer data) {
+  int sel_start, sel_end;
+  guint k = gdk_keyval_to_lower(ev->keyval);
+  GtkListBoxRow *r = gtk_list_box_get_selected_row(GTK_LIST_BOX(list));
+  int i = r ? gtk_list_box_row_get_index(r) : 0;
+  if ((ev->state & GDK_CONTROL_MASK) && k == 'd')
+    add_folder(NULL, NULL);
+  else if ((ev->state & GDK_CONTROL_MASK) && (k == 'e' || k == 'm' || k == 'r'))
+    action(i, k);
+  else if (k == GDK_KEY_Escape)
+    gtk_main_quit();
+  else if ((ev->state & GDK_CONTROL_MASK) && k == 'k')
+    show_actions((GdkEvent *)ev);
+  else if ((ev->state & GDK_CONTROL_MASK) && k == 'c' &&
+           !gtk_editable_get_selection_bounds(GTK_EDITABLE(entry), &sel_start,
+                                              &sel_end))
+    action(i, 'c');
+  else if ((ev->state & GDK_CONTROL_MASK) && k == 'l') {
+    gtk_widget_grab_focus(entry);
+    gtk_editable_select_region(GTK_EDITABLE(entry), 0, -1);
+  } else if (k == GDK_KEY_Up || k == GDK_KEY_Down) {
+    if (hits->len)
+      select_at((i + (int)hits->len + (k == GDK_KEY_Up ? -1 : 1)) %
+                (int)hits->len);
+  } else if (k == GDK_KEY_Return || k == GDK_KEY_KP_Enter)
+    action(i, ev->state & GDK_SHIFT_MASK ? 'n' : 0);
+  else if ((ev->state & GDK_MOD1_MASK) && k >= '1' && k <= '9')
+    action(k - '1', 0);
+  else if ((ev->state & GDK_CONTROL_MASK) && (k == 'p' || k == 't' || k == 'o'))
+    action(i, k);
+  else
+    return FALSE;
+  return TRUE;
+}
+static void present(GApplication *app, gpointer data) {
+  if (window) {
+    gtk_window_present(GTK_WINDOW(window));
+    gtk_widget_grab_focus(entry);
+  }
+}
+int main(int argc, char **argv) {
+  g_autofree char *self = g_file_read_link("/proc/self/exe", NULL);
+  if (!self)
+    return 1;
+  g_autofree char *base = g_path_get_dirname(self);
+  helper = g_build_filename(base, "vsc-recent-projects", NULL);
+  all = g_ptr_array_new_with_free_func(release);
+  hits = g_ptr_array_new();
+  parser = json_parser_new();
+  if (!load()) {
+    g_printerr("Cannot read project history via %s\n", helper);
+    return 1;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--search")) {
+    search(argc > 2 ? argv[2] : "");
+    for (guint i = 0; i < hits->len; i++) {
+      Project *p = hits->pdata[i];
+      g_print("%s\n", p->path);
+    }
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "--catalog")) {
+    for (guint i = 0; i < all->len; i++) {
+      Project *p = all->pdata[i];
+      fwrite(p->path, 1, strlen(p->path) + 1, stdout);
+    }
+    return 0;
+  }
+  if (argc == 3 && !strcmp(argv[1], "--open")) {
+    for (guint i = 0; i < all->len; i++) {
+      Project *p = all->pdata[i];
+      if (!strcmp(p->path, argv[2])) {
+        if (launch_project(p, FALSE, NULL, 0, NULL))
+          return 0;
+        break;
+      }
+    }
+    argc = 1;
+  }
+  resume_script = g_build_filename(base, "resume.py", NULL);
+  gtk_init(NULL, NULL);
+  g_autoptr(GApplication) app =
+      g_application_new("io.codepick.Palette", G_APPLICATION_DEFAULT_FLAGS);
+  g_signal_connect(app, "activate", G_CALLBACK(present), NULL);
+  if (argc == 1 && g_application_register(app, NULL, NULL) &&
+      g_application_get_is_remote(app)) {
+    g_application_activate(app);
+    return 0;
+  }
+  g_autofree char *icon_path = g_build_filename(base, "codepick.svg", NULL);
+  g_autofree char *stylesheet = g_build_filename(base, "style.css", NULL);
+  window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+  style(window, "codepick");
+  gtk_window_set_title(GTK_WINDOW(window), "Codepick");
+  gtk_window_set_icon_from_file(GTK_WINDOW(window), icon_path, NULL);
+  gboolean mixed = all->len && ((Project *)all->pdata[0])->pin &&
+                   !((Project *)all->pdata[all->len - 1])->pin;
+  gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
+  gtk_window_set_type_hint(GTK_WINDOW(window), GDK_WINDOW_TYPE_HINT_DIALOG);
+  gtk_window_set_default_size(GTK_WINDOW(window), 680,
+                              185 + 60 * MIN(6u, MAX(2u, all->len)) +
+                                  (mixed ? 34 : 0));
+  gtk_window_set_position(GTK_WINDOW(window), GTK_WIN_POS_CENTER);
+  g_signal_connect(window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
+  g_signal_connect(window, "key-press-event", G_CALLBACK(keys), NULL);
+  GtkCssProvider *css = gtk_css_provider_new();
+  g_autoptr(GError) err = NULL;
+  if (!gtk_css_provider_load_from_path(css, stylesheet, &err))
+    g_warning("%s", err->message);
+  gtk_style_context_add_provider_for_screen(
+      gdk_screen_get_default(), GTK_STYLE_PROVIDER(css),
+      GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_container_add(GTK_CONTAINER(window), box);
+  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+  style(bar, "head");
+  pack(bar,
+       gtk_image_new_from_icon_name("system-search-symbolic",
+                                    GTK_ICON_SIZE_LARGE_TOOLBAR),
+       FALSE);
+  entry = gtk_entry_new();
+  atk_object_set_name(gtk_widget_get_accessible(entry),
+                      "Projekt oder Pfad suchen");
+  gtk_entry_set_max_length(GTK_ENTRY(entry), 256);
+  GtkWidget *overlay = gtk_overlay_new();
+  gtk_container_add(GTK_CONTAINER(overlay), entry);
+  placeholder = label("Projekt, Pfad oder Notiz suchen …", "placeholder");
+  gtk_overlay_add_overlay(GTK_OVERLAY(overlay), placeholder);
+  gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(overlay), placeholder, TRUE);
+  pack(bar, overlay, TRUE);
+  count_label = label("", "detail");
+  pack(bar, count_label, FALSE);
+  GtkWidget *plus =
+      gtk_button_new_from_icon_name("list-add-symbolic", GTK_ICON_SIZE_BUTTON);
+  style(plus, "flat");
+  gtk_widget_set_tooltip_text(plus, "Projekt hinzufügen · Strg+D");
+  g_signal_connect(plus, "clicked", G_CALLBACK(add_folder), NULL);
+  pack(bar, plus, FALSE);
+  GtkWidget *dismiss = gtk_button_new();
+  gtk_container_add(GTK_CONTAINER(dismiss), keycap("Esc"));
+  gtk_widget_set_tooltip_text(dismiss, "Schließen");
+  style(dismiss, "flat");
+  g_signal_connect_swapped(dismiss, "clicked", G_CALLBACK(gtk_widget_destroy),
+                           window);
+  pack(bar, dismiss, FALSE);
+  gtk_window_set_titlebar(GTK_WINDOW(window), bar);
+  scroll = gtk_scrolled_window_new(NULL, NULL);
+  gtk_container_set_border_width(GTK_CONTAINER(scroll), 9);
+  pack(box, scroll, TRUE);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER,
+                                 GTK_POLICY_AUTOMATIC);
+  list = gtk_list_box_new();
+  gtk_container_add(GTK_CONTAINER(scroll), list);
+  empty = gtk_label_new("");
+  gtk_label_set_justify(GTK_LABEL(empty), GTK_JUSTIFY_CENTER);
+  gtk_widget_show(empty);
+  gtk_list_box_set_placeholder(GTK_LIST_BOX(list), empty);
+  gtk_list_box_set_header_func(GTK_LIST_BOX(list), header, NULL, NULL);
+  GtkWidget *resume = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12),
+            *summary = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+  style(resume, "resume");
+  resume_title = label("", "project");
+  resume_summary = label("", "detail");
+  pack(summary, resume_title, FALSE);
+  pack(summary, resume_summary, FALSE);
+  pack(resume, summary, TRUE);
+  resume_btn = button("Zur Datei", "Strg", "R");
+  g_signal_connect(resume_btn, "clicked", G_CALLBACK(run_action),
+                   GINT_TO_POINTER('r'));
+  pack(resume, resume_btn, FALSE);
+  pack(box, resume, FALSE);
+  g_signal_connect(list, "row-selected", G_CALLBACK(selection), NULL);
+  GtkWidget *bottom = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+  style(bottom, "foot");
+  g_autoptr(GdkPixbuf) badge =
+      gdk_pixbuf_new_from_file_at_scale(icon_path, 24, 24, TRUE, NULL);
+  pack(bottom, gtk_image_new_from_pixbuf(badge), FALSE);
+  pack(bottom, label("Codepick", "brand"), FALSE);
+  footer = label("", "notice");
+  pack(bottom, footer, TRUE);
+  edit_btn = button("Notiz", "Strg", "M");
+  g_signal_connect(edit_btn, "clicked", G_CALLBACK(run_action),
+                   GINT_TO_POINTER('m'));
+  pack(bottom, edit_btn, FALSE);
+  open_btn = button("Öffnen", "↵", NULL);
+  pack(bottom, open_btn, FALSE);
+  GtkWidget *divider = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
+  style(divider, "split");
+  pack(bottom, divider, FALSE);
+  actions_btn = button("Aktionen", "Strg", "K");
+  pack(bottom, actions_btn, FALSE);
+  pack(box, bottom, FALSE);
+  g_signal_connect(open_btn, "clicked", G_CALLBACK(run_action), NULL);
+  g_signal_connect(actions_btn, "clicked", G_CALLBACK(menu_click), NULL);
+  g_signal_connect(entry, "changed", G_CALLBACK(changed), NULL);
+  g_signal_connect(list, "row-activated", G_CALLBACK(activate), NULL);
+  g_signal_connect(list, "button-press-event", G_CALLBACK(context), NULL);
+  gtk_widget_show_all(bar);
+  if (argc > 1)
+    gtk_entry_set_text(GTK_ENTRY(entry), argv[1]);
+  gtk_widget_show_all(window);
+  render();
+  gtk_widget_grab_focus(entry);
+  gtk_main();
+  return 0;
+}
