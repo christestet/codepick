@@ -68,6 +68,35 @@ Claude runs without tools, Codex in its read-only sandbox.
 - Terminals: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal, Konsole,
   XTerm and xdg-terminal-exec. The shell stays open after the agent quits.
 
+## Settings
+
+Open them with the gear in the palette, Ctrl+comma, the menu of the panel icon or
+`codepick --settings`. Changes apply at once; every page can be reset.
+
+- **Tools**: which agents and editors take part, what Enter opens, which agent and
+  terminal are preferred. Everything found is on at first, and newly installed tools
+  join by themselves. For Zed without any agent, switch all agents off and choose Zed.
+  An agent that is off is not offered and its sessions are not read.
+- **Shortcuts**: click one, press the new keys. Esc cancels, Backspace removes it, the
+  arrow next to it restores the default. On GNOME the system-wide shortcut that opens
+  Codepick can be set here too; it is stored in the GNOME settings.
+- **Notifications**: see below.
+
+## Notifications
+
+The panel icon checks every ten minutes and reports, each kind switchable:
+
+| Notification | When | A click opens |
+|---|---|---|
+| An agent is waiting for you | its last answer was a question, for ten minutes | the session |
+| Much has changed | 5 agent commits or 300 lines since “Understood”, at most daily | the briefing |
+| A new briefing is ready | written while you were not watching | the briefing |
+| A note may be outdated | older than a week, then 5 commits or agent work a week later; at most every two weeks | the note |
+
+Everything is told once, at most one thing per project and three per check. The very first
+check only takes stock. Without the panel icon there are no notifications. Only the
+40 projects at the top of the list are checked.
+
 ## Language
 
 Codepick follows the system language. German and English are available; everything
@@ -75,6 +104,8 @@ else falls back to English. To try one: `LANGUAGE=de codepick`. ARCHITECTURE.md
 explains how to add a language.
 
 ## Keys
+
+These are the defaults, the settings change them.
 
 | Key | Action |
 |---|---|
@@ -87,7 +118,7 @@ explains how to add a language.
 | Ctrl+E, Ctrl+M | choose the editor, edit note and status |
 | Ctrl+D, Ctrl+P | add a folder, pin |
 | Ctrl+O, Ctrl+T, Ctrl+C | file manager, terminal, copy path |
-| Ctrl+K, Ctrl+L, Esc | actions, focus search, close |
+| Ctrl+K, Ctrl+L, Ctrl+comma, Esc | actions, focus search, settings, close |
 | In the briefing: Ctrl+R, Ctrl+U, Ctrl+S | summarize, understood, all sessions |
 | In the sessions: ↑ ↓, Enter | choose, continue |
 

@@ -97,7 +97,7 @@ assert old["asks"]==["Lege das Projekt an","Danke, weiter mit der Suche"] and ol
 if "$core" plan "$app" --agent unknown >/dev/null; then exit 1; fi
 test "$(build/codepick --version)" = "Codepick $(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)"
 python3 install.py >/dev/null
-NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory GDK_BACKEND=x11 G_DEBUG=fatal-criticals dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" bash -eu <<'UI'
+NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory GDK_BACKEND=x11 G_DEBUG=fatal-criticals dbus-run-session -- xvfb-run -a -n 130 -s "-screen 0 1280x900x24" bash -eu <<'UI'
 app=$HOME/Atlas
 palette() {
   "$HOME/.local/bin/codepick" &

@@ -57,8 +57,8 @@ static void details(Project *p, gboolean ide_focus) {
       field(body, _("Enter opens the project in"), gtk_combo_box_text_new());
   gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), "auto", _("Automatic"));
   for (guint i = 0; i < G_N_ELEMENTS(choices); i++) {
-    g_autofree char *exe = g_find_program_in_path(choices[i].cmd);
-    if (exe)
+    if (installed[i] &&
+        (allowed(choices[i].cmd) || !g_strcmp0(p->ide, choices[i].cmd)))
       gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), choices[i].cmd,
                                 choices[i].name);
   }
@@ -70,6 +70,9 @@ static void details(Project *p, gboolean ide_focus) {
         g_strdup_printf(_("%s in a terminal"), text_of(o, "name"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), id, name);
   }
+  // An agent that is switched off stays the choice of this project.
+  if (p->ide && g_str_has_prefix(p->ide, "agent:") && !allowed(p->ide))
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), p->ide, p->ide + 6);
   gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ide), "other",
                             _("Custom command …"));
   const char *pref = p->ide && *p->ide ? p->ide : "auto";

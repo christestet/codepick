@@ -67,3 +67,7 @@ window.codepick.csd decoration {border-radius:13px;}
 window.codepick.csd .foot {border-radius:0 0 13px 13px;}
 .editor.csd {border-radius:0 0 13px 13px;}
 .editor.csd decoration {border-radius:13px;}
+.editor .hint {color:@dim; font-size:9.5pt;}
+.editor .pref {padding:6px 0; min-height:34px;}
+.editor .prefs-foot {padding:10px 18px; border-top:1px solid @line;}
+.editor .keys {font-weight:500;}

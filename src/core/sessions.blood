@@ -307,7 +307,8 @@ priv fn opencode_rows(sql: str, params: Vec<bsqlite.OwnedVal>) -> Option<bsqlite
 
 /// Finds every session once; the transcripts follow only for the projects that need them.
 pub fn sources(max: u64) -> Sources needs { std.sys.Fs, std.sys.Env } {
-    let src = Sources { codex: codex_index(max), opencode: [], folders: [] }
+    let src = Sources { codex: if enabled("codex") { codex_index(max) } else { [] }, opencode: [], folders: [] }
+    if !enabled("opencode") { return src }
     let sql = "SELECT id, title, directory, time_created, time_updated FROM session_v2 WHERE parent_id IS NULL ORDER BY time_updated DESC LIMIT ?1"
     let .Some(rows) = opencode_rows(sql, [bsqlite.OwnedVal.Int(max.to_i64())]) else { return src }
     for i in 0..rows.len() {
@@ -352,7 +353,7 @@ priv fn opencode_sessions(src: Sources, project: str, max: u64) -> Vec<Session> 
 /// Conversations of every known agent, newest first. `whole` reads complete transcripts
 /// instead of their recent end.
 pub fn sessions(src: Sources, project: str, max: u64, whole: bool) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
-    let out = claude_sessions(project, max, whole)
+    let out: Vec<Session> = if enabled("claude") { claude_sessions(project, max, whole) } else { [] }
     for s in codex_sessions(src.codex, project, max, whole) { out.push(s.clone()) }
     for s in opencode_sessions(src, project, max) { out.push(s.clone()) }
     out.sort_by({ a, b => std.Ord.cmp(b.at, a.at) })

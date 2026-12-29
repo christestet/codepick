@@ -28,7 +28,40 @@ static const Ide choices[] = {{"code", "VS Code"},
                               {"kate", "Kate"},
                               {"nvim", "Neovim"},
                               {"vim", "Vim"},
-                              {"emacs", "Emacs"}};
+                              {"emacs", "Emacs"},
+                              {"hx", "Helix"},
+                              {"micro", "micro"},
+                              {"nano", "nano"},
+                              {"kiro", "Kiro"},
+                              {"antigravity", "Antigravity"},
+                              {"studio", "Android Studio"}};
+static gboolean installed[G_N_ELEMENTS(choices)];
+static char *ides_off, *ide_default;
+// Off lists name what the user switched off, so new tools are on by themselves.
+static gboolean has_id(const char *ids, const char *id) {
+  g_auto(GStrv) parts = g_strsplit(ids ? ids : "", ",", -1);
+  return g_strv_contains((const char *const *)parts, id);
+}
+static void load_choices(void) {
+  g_free(ides_off);
+  g_free(ide_default);
+  ides_off = setting("ides_off");
+  ide_default = setting("ide");
+  g_autofree char *without = setting("agents_off");
+  g_setenv("CODEPICK_WITHOUT", without, TRUE);
+  for (guint i = 0; i < G_N_ELEMENTS(choices); i++) {
+    g_autofree char *exe = g_find_program_in_path(choices[i].cmd);
+    installed[i] = exe != NULL;
+  }
+}
+static gboolean allowed(const char *cmd) {
+  return g_str_has_prefix(cmd, "agent:") ? tool_name("agents", cmd + 6) != NULL
+                                         : !has_id(ides_off, cmd);
+}
+static gboolean in_terminal(const char *name) {
+  return !strcmp(name, "nvim") || !strcmp(name, "vim") || !strcmp(name, "hx") ||
+         !strcmp(name, "micro") || !strcmp(name, "nano");
+}
 static const char *ide_name(const char *cmd) {
   if (g_str_has_prefix(cmd, "agent:")) {
     const char *agent = tool_name("agents", cmd + 6);
@@ -40,13 +73,29 @@ static const char *ide_name(const char *cmd) {
   const char *base = strrchr(cmd, '/');
   return base ? base + 1 : cmd;
 }
-static const char *default_cmd(Project *p) {
-  if (p->ide && *p->ide)
-    return p->ide;
-  for (guint i = 0; i < 4; i++)
+// The editor for a single file: never an agent.
+static const char *editor_cmd(Project *p) {
+  if (*ide_default && !g_str_has_prefix(ide_default, "agent:") &&
+      allowed(ide_default))
+    return ide_default;
+  const char *first = NULL;
+  for (guint i = 0; i < G_N_ELEMENTS(choices); i++) {
+    if (!installed[i] || !allowed(choices[i].cmd))
+      continue;
     if (!strcmp(p->editor, choices[i].cmd))
       return p->editor;
-  return "code";
+    if (!first)
+      first = choices[i].cmd;
+  }
+  return first ? first : "code";
+}
+// The project's own choice, then the general one, then the editor it came from.
+static const char *default_cmd(Project *p) {
+  if (p->ide && *p->ide && allowed(p->ide))
+    return p->ide;
+  if (*ide_default && allowed(ide_default))
+    return ide_default;
+  return editor_cmd(p);
 }
 static gboolean database(void) {
   if (db)
@@ -75,7 +124,9 @@ static gboolean database(void) {
         "CREATE TABLE IF NOT EXISTS facts(path TEXT PRIMARY KEY, seen TEXT NOT "
         "NULL DEFAULT '', tried INTEGER NOT NULL DEFAULT 0, level TEXT NOT "
         "NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', headline TEXT NOT "
-        "NULL DEFAULT '')",
+        "NULL DEFAULT '');"
+        "CREATE TABLE IF NOT EXISTS notices(path TEXT NOT NULL, kind TEXT NOT "
+        "NULL, mark TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(path,kind))",
         NULL, NULL, NULL);
   }
   if (rc == SQLITE_OK)
@@ -180,27 +231,22 @@ static gboolean launch_project(Project *p, gboolean fresh, const char *file,
   if (g_str_has_prefix(cmd, "agent:")) {
     if (!file)
       return launch_terminal(p->path, cmd + 6, "", err);
-    cmd = p->editor; // A single file still opens in the editor.
+    cmd = editor_cmd(p); // A single file still opens in the editor.
   }
   g_autofree char *dir = g_file_test(p->path, G_FILE_TEST_IS_DIR)
                              ? g_strdup(p->path)
                              : g_path_get_dirname(p->path);
   g_autofree char *binary = g_find_program_in_path(cmd);
   if (!binary || !g_path_is_absolute(binary)) {
-    g_set_error(err, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _("%s is missing · Ctrl+E"),
-                ide_name(cmd));
+    g_autofree char *what = g_strdup_printf(_("%s is missing"), ide_name(cmd));
+    g_autofree char *hint = with_keys(what, 'e');
+    g_set_error_literal(err, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, hint);
     return FALSE;
   }
   char *args[7] = {NULL};
   int n = 0;
   const char *name = strrchr(cmd, '/');
   name = name ? name + 1 : cmd;
-  if (!strcmp(name, "nvim") || !strcmp(name, "vim")) {
-    g_autofree char *ghost = g_find_program_in_path("ghostty");
-    args[n++] = ghost ? "ghostty" : "xdg-terminal-exec";
-    if (ghost)
-      args[n++] = "-e";
-  }
   args[n++] = binary;
   for (guint i = 0; i < 6; i++)
     if (!strcmp(name, choices[i].cmd))
@@ -209,7 +255,7 @@ static gboolean launch_project(Project *p, gboolean fresh, const char *file,
                 !strcmp(name, "subl")))
     args[n++] = "-n";
   g_autofree char *where = NULL;
-  if (file && line > 0 && (!strcmp(name, "nvim") || !strcmp(name, "vim"))) {
+  if (file && line > 0 && in_terminal(name) && strcmp(name, "hx")) {
     where = g_strdup_printf("+%d", line);
     args[n++] = where;
   } else if (file && line > 0) {
@@ -222,14 +268,16 @@ static gboolean launch_project(Project *p, gboolean fresh, const char *file,
       where = g_strdup_printf("%s:%d", file, line);
       file = where;
     } else if (!strcmp(name, "zed") || !strcmp(name, "zeditor") ||
-               !strcmp(name, "subl")) {
+               !strcmp(name, "subl") || !strcmp(name, "hx")) {
       where = g_strdup_printf("%s:%d", file, line);
       file = where;
     }
   }
   args[n++] = (char *)(file ? file : p->path);
-  if (!g_spawn_async(dir, args, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL,
-                     err))
+  if (!(in_terminal(name)
+            ? launch_program(p->path, args, err)
+            : g_spawn_async(dir, args, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+                            NULL, err)))
     return FALSE;
   if (!store_details(p->path, NULL, NULL, 0, TRUE))
     g_warning("Could not save last launch");

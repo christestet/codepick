@@ -54,7 +54,7 @@ desktop-file-validate "$XDG_DATA_HOME"/applications/*.desktop
 test "$(find "$XDG_DATA_HOME/applications" -name '*Project*' | wc -l)" = 5
 python3 install.py --clear-index
 test "$(find "$XDG_DATA_HOME/applications" -name '*Project*' | wc -l)" = 0
-NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory GDK_BACKEND=x11 G_DEBUG=fatal-criticals dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" bash -eu <<'UI'
+NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory GDK_BACKEND=x11 G_DEBUG=fatal-criticals dbus-run-session -- xvfb-run -a -n 110 -s "-screen 0 1280x800x24" bash -eu <<'UI'
 "$HOME/.local/bin/codepick" &
 pid=$!
 win=$(timeout 8 xdotool search --sync --onlyvisible --name '^Codepick$' | head -1)
@@ -117,7 +117,7 @@ cp "$tmp/bin/code" "$tmp/bin/zed"
 build/codepick --open "$tmp/Codepick"
 sleep .2
 test "$(cat "$tmp/opened")" = "$tmp/Codepick"
-NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a bash -eu <<'UI'
+NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a -n 110 bash -eu <<'UI'
 want=$("$HOME/.local/bin/codepick" --search '' | sed -n 2p)
 "$HOME/.local/bin/codepick" &
 pid=$!

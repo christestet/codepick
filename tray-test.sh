@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export LC_ALL=C.UTF-8 GIO_USE_VFS=local GSETTINGS_BACKEND=memory GDK_BACKEND=x11 NO_AT_BRIDGE=1
-dbus-run-session -- xvfb-run -a bash -eu <<'SH'
+dbus-run-session -- xvfb-run -a -n 150 bash -eu <<'SH'
 build/codepick-tray &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT

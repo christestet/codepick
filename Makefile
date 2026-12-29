@@ -1,4 +1,4 @@
-.PHONY: all po-update check check-po check-core check-backend check-gui check-agent check-tray
+.PHONY: all po-update check check-po check-core check-backend check-gui check-agent check-tray check-settings
 
 VERSION := $(shell sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
 
@@ -32,7 +32,7 @@ po-update:
 
 # The parts are independent; each GUI part has its own display, bus and home.
 check:
-	$(MAKE) -j6 --output-sync=target check-core check-backend check-gui check-agent check-tray check-po
+	$(MAKE) -j6 --output-sync=target check-core check-backend check-gui check-agent check-tray check-settings check-po
 check-core:
 	blood test
 	blood check
@@ -45,5 +45,7 @@ check-agent:
 	bash agent-test.sh
 check-tray:
 	bash tray-test.sh
+check-settings:
+	bash settings-test.sh
 check-po:
 	bash po/check.sh

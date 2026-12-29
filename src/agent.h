@@ -83,12 +83,7 @@ static char *default_agent(gboolean briefing) {
   return g_strdup("");
 }
 // agent "" opens a plain shell, session "" starts fresh, "last" continues.
-static gboolean launch_terminal(const char *path, const char *agent,
-                                const char *session, GError **err) {
-  g_autofree char *terminal = setting("terminal");
-  char *args[] = {core,       "plan",   (char *)path, "--agent",
-                  (char *)agent, "--terminal", terminal,     "--session",
-                  (char *)session, NULL};
+static gboolean run_plan(const char *path, char **args, GError **err) {
   g_autofree char *out = NULL;
   if (!g_spawn_sync(NULL, args, NULL, 0, NULL, NULL, &out, NULL, NULL, err))
     return FALSE;
@@ -112,6 +107,33 @@ static gboolean launch_terminal(const char *path, const char *agent,
   if (!store_details(path, NULL, NULL, 0, TRUE))
     g_warning("Could not save last launch");
   return TRUE;
+}
+static gboolean launch_terminal(const char *path, const char *agent,
+                                const char *session, GError **err) {
+  g_autofree char *terminal = setting("terminal");
+  char *args[] = {core,       "plan",   (char *)path, "--agent",
+                  (char *)agent, "--terminal", terminal,     "--session",
+                  (char *)session, NULL};
+  return run_plan(path, args, err);
+}
+// A terminal editor with its arguments, in the chosen terminal.
+static gboolean launch_program(const char *path, char **program, GError **err) {
+  g_autofree char *terminal = setting("terminal");
+  g_autoptr(GPtrArray) args = g_ptr_array_new();
+  char *start[] = {core,     "plan",      (char *)path, "--terminal",
+                   terminal, "--program", program[0]};
+  for (guint i = 0; i < G_N_ELEMENTS(start); i++)
+    g_ptr_array_add(args, start[i]);
+  for (guint i = 1; program[i]; i++) {
+    g_ptr_array_add(args, "--with");
+    g_ptr_array_add(args, program[i]);
+  }
+  g_ptr_array_add(args, NULL);
+  return run_plan(path, (char **)args->pdata, err);
+}
+static gboolean any_agent(void) {
+  JsonArray *a = tool_list("agents");
+  return a && json_array_get_length(a);
 }
 
 // --- Wording of the core's facts --------------------------------------------
@@ -319,18 +341,22 @@ static void state_line(GObject *source, GAsyncResult *result, gpointer child) {
     apply_state(root_of(json));
   g_data_input_stream_read_line_async(in, 0, NULL, state_line, child);
 }
-static void start_overview(void) {
-  if (overview) {
-    g_subprocess_force_exit(overview);
-    g_clear_object(&overview);
-  }
-  g_autoptr(GString) paths = g_string_new(NULL);
+static GString *project_lines(void) {
+  GString *paths = g_string_new(NULL);
   for (guint i = 0; i < all->len && i < 40; i++) {
     Project *p = all->pdata[i];
     if (!strpbrk(p->path, "\n\r\t"))
       g_string_append_printf(paths, "%s\t%s\n", p->seen ? p->seen : "",
                              p->path);
   }
+  return paths;
+}
+static void start_overview(void) {
+  if (overview) {
+    g_subprocess_force_exit(overview);
+    g_clear_object(&overview);
+  }
+  g_autoptr(GString) paths = project_lines();
   overview = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE |
                                   G_SUBPROCESS_FLAGS_STDOUT_PIPE |
                                   G_SUBPROCESS_FLAGS_STDERR_SILENCE,
@@ -436,7 +462,7 @@ static void start_agent(Project *p) {
   g_autofree char *agent = default_agent(FALSE);
   g_autoptr(GError) err = NULL;
   if (!*agent) {
-    gtk_label_set_text(GTK_LABEL(footer), _("No coding agent installed"));
+    gtk_label_set_text(GTK_LABEL(footer), _("No coding agent available, see the settings"));
     return;
   }
   gboolean ok = launch_terminal(p->path, agent, "", &err);
@@ -489,7 +515,7 @@ static void show_agents(Project *p, GtkWidget *anchor) {
   }
   if (!a || !json_array_get_length(a)) {
     GtkWidget *none = gtk_menu_item_new_with_label(
-        _("No agent found (Claude Code, Codex, OpenCode)"));
+        _("No coding agent available, see the settings"));
     gtk_widget_set_sensitive(none, FALSE);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), none);
   }
@@ -537,6 +563,7 @@ static void show_agents(Project *p, GtkWidget *anchor) {
                            GDK_GRAVITY_SOUTH_EAST, ev);
 }
 
+#include "notices.h"
 // --- Briefing ----------------------------------------------------------------
 enum { MAKE = 1, UNDERSTOOD, CONTINUE, SESSIONS };
 static void show_sessions(Project *p);
@@ -546,39 +573,34 @@ static void recommend(GtkWidget *dialog, int response) {
   style(gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog), response),
         "suggested-action");
 }
-// Alt+letter types special characters on Mac-like layouts, so the dialogs
-// answer to Ctrl as well.
 static const struct {
-  guint key;
-  GdkModifierType mods;
-  int response;
-} shortcuts[] = {{'r', GDK_CONTROL_MASK, MAKE},
-                 {'u', GDK_CONTROL_MASK, UNDERSTOOD},
-                 {'s', GDK_CONTROL_MASK, SESSIONS},
-                 {GDK_KEY_Return, GDK_CONTROL_MASK | GDK_SHIFT_MASK, CONTINUE},
-                 {GDK_KEY_Return, GDK_MOD1_MASK | GDK_SHIFT_MASK, CONTINUE}};
+  int act, response;
+} answers[] = {{SUMMARIZE, MAKE},
+               {CONFIRM, UNDERSTOOD},
+               {'s', SESSIONS},
+               {'w', CONTINUE}};
 static gboolean dialog_keys(GtkWidget *dialog, GdkEventKey *ev, gpointer data) {
-  guint mods = ev->state & gtk_accelerator_get_default_mod_mask();
-  for (guint i = 0; i < G_N_ELEMENTS(shortcuts); i++) {
+  int act = action_of(ev, IN_BRIEFING);
+  for (guint i = 0; act && i < G_N_ELEMENTS(answers); i++) {
     GtkWidget *b = gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog),
-                                                      shortcuts[i].response);
-    if (b && gtk_widget_get_sensitive(b) && mods == shortcuts[i].mods &&
-        gdk_keyval_to_lower(ev->keyval) == shortcuts[i].key) {
-      gtk_dialog_response(GTK_DIALOG(dialog), shortcuts[i].response);
+                                                      answers[i].response);
+    if (b && gtk_widget_get_sensitive(b) && answers[i].act == act) {
+      gtk_dialog_response(GTK_DIALOG(dialog), answers[i].response);
       return TRUE;
     }
   }
   return FALSE;
 }
 static void add_shortcuts(GtkWidget *dialog) {
-  for (guint i = 0; i < G_N_ELEMENTS(shortcuts); i++) {
+  for (guint i = 0; i < G_N_ELEMENTS(answers); i++) {
     GtkWidget *b = gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog),
-                                                      shortcuts[i].response);
-    g_autofree char *keys =
-        gtk_accelerator_get_label(shortcuts[i].key, shortcuts[i].mods);
+                                                      answers[i].response);
+    g_autofree char *keys = keys_label(answers[i].act);
     if (b)
       gtk_widget_set_tooltip_text(b, keys);
   }
+  // Nothing typed here can get lost, so a newer start may close it.
+  g_object_set_data(G_OBJECT(dialog), "expendable", dialog);
   g_signal_connect(dialog, "key-press-event", G_CALLBACK(dialog_keys), NULL);
 }
 static GtkWidget *wrapped(const char *text, const char *css) {
@@ -616,6 +638,7 @@ static void bullets(const char *caption, JsonArray *a) {
          json_array_get_string_element(a, i));
 }
 static void fill_brief(JsonObject *o) {
+  brief_shown(o);
   gtk_container_foreach(GTK_CONTAINER(page), destroy_row, NULL);
   JsonObject *repo = json_object_get_object_member(o, "repo");
   JsonNode *bn = json_object_get_member(o, "brief");

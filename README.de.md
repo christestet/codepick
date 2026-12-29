@@ -13,7 +13,7 @@ Archiv ins Home-Verzeichnis entpacken. Im Ordner codepick ausführen
 
 Für GNOME in Extension Manager „AppIndicator and KStatusNotifierItem Support“
 aktivieren. Andere Panels benötigen einen StatusNotifierItem-Host.
-Linksklick öffnet die Palette, Rechtsklick bietet Suche und Beenden an.
+Linksklick öffnet die Palette, Rechtsklick bietet Suche, Einstellungen und Beenden an.
 Das Panel entscheidet, ob ein Klick direkt die Suche oder das Menü öffnet.
 --tray aktiviert den XDG-Autostart und startet das Symbol sofort.
 Ohne --tray bleibt eine bestehende Autostart-Einstellung erhalten.
@@ -92,7 +92,7 @@ Claude läuft dabei ohne Werkzeuge, Codex in der Nur-Lesen-Sandbox.
   Projekte und Multi-Root-Workspaces können unvollständig sein.
 - Strg+D fügt einen Ordner hinzu. Strg+E wählt je Projekt ein Programm aus
   dem PATH oder eine eigene ausführbare Datei ohne zusätzliche Argumente.
-  Für Vim und Neovim wird Ghostty oder xdg-terminal-exec verwendet.
+  Vim, Neovim, Helix, micro und nano starten im gewählten Terminal.
   Zeilensprünge werden für die Code-Familie, Vim, Neovim, Zed und Sublime
   über passende Startargumente angefragt. Andere Editoren erhalten den Pfad.
   Neue Fenster hängen von der jeweiligen CLI ab.
@@ -100,6 +100,36 @@ Claude läuft dabei ohne Werkzeuge, Codex in der Nur-Lesen-Sandbox.
   berücksichtigt beides und die IDE. Die SQLite-Datei unter
   ~/.local/share/codepick/projects.sqlite3 enthält auch Pfade und Öffnungszeiten.
   Sie bleibt lokal und ist nicht verschlüsselt. Bei XDG_DATA_HOME liegt sie dort.
+
+## Einstellungen
+
+Zu öffnen über das Zahnrad in der Palette, Strg+Komma, das Menü des Panel-Symbols oder
+codepick --settings. Änderungen gelten sofort, jede Seite lässt sich zurücksetzen.
+
+- **Werkzeuge**: welche Agenten und Editoren mitmachen, womit Enter öffnet, welcher
+  Agent und welches Terminal bevorzugt werden. Anfangs ist alles Gefundene an, neu
+  Installiertes kommt von selbst dazu. Für Zed ganz ohne Agent: alle Agenten ausschalten
+  und Zed wählen. Ein ausgeschalteter Agent wird nicht angeboten, seine Sitzungen
+  werden nicht gelesen.
+- **Tastenkürzel**: anklicken, neue Tasten drücken. Esc bricht ab, die Rücktaste entfernt
+  das Kürzel, der Pfeil daneben stellt den Standard wieder her. Unter GNOME lässt sich
+  hier auch das systemweite Kürzel zum Öffnen setzen; es liegt in den GNOME-Einstellungen.
+- **Benachrichtigungen**: siehe unten.
+
+## Benachrichtigungen
+
+Das Panel-Symbol prüft alle zehn Minuten und meldet, jede Art einzeln abschaltbar:
+
+| Meldung | Wann | Ein Klick öffnet |
+|---|---|---|
+| Ein Agent wartet auf dich | seine letzte Antwort war eine Frage, seit zehn Minuten | die Sitzung |
+| Es hat sich viel getan | 5 Agenten-Commits oder 300 Zeilen seit „Verstanden“, höchstens täglich | das Briefing |
+| Ein neues Briefing ist fertig | entstanden, ohne dass du zugesehen hast | das Briefing |
+| Eine Notiz ist vielleicht veraltet | älter als eine Woche, danach 5 Commits oder eine Woche später noch Agenten-Arbeit; höchstens alle zwei Wochen | die Notiz |
+
+Alles wird nur einmal gemeldet, höchstens eine Sache je Projekt und drei je Prüfung. Die
+allererste Prüfung ist nur eine Bestandsaufnahme. Ohne Panel-Symbol gibt es keine
+Benachrichtigungen. Geprüft werden die obersten 40 Projekte der Liste.
 
 ## Sprache
 
@@ -119,6 +149,8 @@ den Verlauf bei jedem Start frisch. Für eigene Suchintegrationen gibt
 codepick --search "term" passende Pfade zeilenweise aus.
 
 ## Tasten
+
+Das sind die Standards, ändern lassen sie sich in den Einstellungen.
 
 - Strg+K oder Rechtsklick öffnet die Aktionen. Strg+L markiert die Suche.
 - Strg+C kopiert den Pfad, wenn kein Suchtext markiert ist.

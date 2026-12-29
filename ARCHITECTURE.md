@@ -18,6 +18,19 @@ SQLite-Datei über das Blood-Paket `bsqlite`. Die Formate sind nicht als Schnitt
 zugesagt; Unlesbares wird übersprungen. Commits werden über die Zeit zugeordnet
 (Beginn der Sitzung bis 15 Minuten nach ihrem Ende). Das ist eine Näherung.
 
+## Einstellungen und Benachrichtigungen
+
+Einstellungen liegen in der Tabelle `settings`. Gespeichert wird, was ausgeschaltet ist
+(`agents_off`, `ides_off`), damit neue Werkzeuge von selbst mitmachen. Der Kern bekommt
+abgeschaltete Agenten über `CODEPICK_WITHOUT`. Kürzel stehen in einer Tabelle in
+`src/keys.h`; Tastendruck, Tastenkappen, Menüs und Einstellungen lesen alle dieselbe.
+Eine Abweichung ist `key.<id>`, `-` heißt abgeschaltet.
+
+`codepick --due` entscheidet, was gemeldet wird, merkt es in `notices` vor und gibt es als
+GVariant-Text `a(sssss)` aus: Titel, Text, Aufruf, Pfad, Knopf. Das Panel-Symbol
+startet das regelmäßig, schickt die Meldung und öffnet beim Klick
+`codepick --briefing|--sessions|--edit PFAD`. So braucht es selbst keine Datenbank.
+
 ## Sprachen
 
 Quelltexte sind Englisch, Übersetzungen liegen als GNU-gettext-Kataloge in `po/`.

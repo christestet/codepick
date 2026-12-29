@@ -64,6 +64,13 @@ pub struct Plan {
     pub detail: str = "",
 }
 
+/// Agents the user switched off, as comma separated ids. Nothing of theirs is read or offered.
+pub fn enabled(agent: str) -> bool needs { std.sys.Env } {
+    let off = std.sys.Env.var("CODEPICK_WITHOUT") ?? ""
+    for id in std.text.split(off, ",") { if id.trim() == agent { return false } }
+    true
+}
+
 /// PATH first, then the usual per-user folders: desktop launchers often start with a short PATH.
 pub fn locate(id: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     if std.sys.which(id, std.sys.WhichMode.BinaryOnly) is .Some(p) { return .Some(p) }
@@ -82,6 +89,7 @@ pub fn locate(id: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
 pub fn detect() -> Tools needs { std.sys.Env, std.sys.Fs } {
     let t = Tools { agents: [], terminals: [] }
     for a in agents() {
+        if !enabled(a.id) { continue }
         if locate(a.id) is .Some(p) { t.agents.push(Tool { id: a.id.clone(), name: a.name.clone(), path: p }) }
     }
     for x in terminals() {
@@ -109,6 +117,9 @@ pub struct Start {
     pub agent: str,
     pub terminal: str,
     pub session: str,
+    /// A terminal program such as Vim with its arguments, instead of an agent.
+    pub program: str = "",
+    pub with: Vec<str> = [],
 }
 
 /// `session` is empty for a fresh start, `last` for the newest conversation, else an id.
@@ -136,6 +147,15 @@ pub fn plan(dir: str, start: Start) -> Plan needs { std.sys.Env, std.sys.Fs } {
     for wanted in [true, false] {
         for t in terminals() {
             if wanted && t.id != terminal { continue }
+            if locate(t.id) is .Some(p) {
+                if !start.program.is_empty() {
+                    let argv = arrange(t, p, dir, "", [])
+                    for a in t.run { argv.push(a.clone()) }
+                    argv.push(start.program.clone())
+                    for a in start.with { argv.push(a.clone()) }
+                    return Plan { argv: argv, cwd: dir.clone() }
+                }
+            }
             if locate(t.id) is .Some(p) { return Plan { argv: arrange(t, p, dir, bin, args), cwd: dir.clone() } }
         }
     }

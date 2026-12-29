@@ -66,7 +66,7 @@ if not args.clear_index:
     if not link.exists():
         link.symlink_to(dest / "codepick")
     desktop(apps / "io.codepick.Launcher.desktop", "Codepick", quote(str(link)),
-            "Comment=Open projects and see where they stand\nComment[de]=Projekte öffnen und ihren Stand sehen\n")
+            "Comment=Open projects and see where they stand\nComment[de]=Projekte öffnen und ihren Stand sehen\nX-GNOME-UsesNotifications=true\n")
     print(link)
     autostart = Path(os.getenv("XDG_CONFIG_HOME") or home / ".config") / "autostart/io.codepick.Tray.desktop"
     if args.no_tray:

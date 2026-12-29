@@ -10,6 +10,9 @@ priv const USAGE: str = "codepick-core: project state as JSON, independent of an
                                            let an agent write a briefing, then print the state
   material PATH [--seen SHA]               exactly what the agent would receive
   plan PATH [--agent ID] [--terminal ID] [--session last|ID]
+  plan PATH --program BINARY [--with ARG]... [--terminal ID]
+
+CODEPICK_WITHOUT=codex,opencode leaves agents out everywhere.
 "
 
 @derive(std.Json)
@@ -21,6 +24,14 @@ pub fn option(args: Vec<str>, name: str) -> str {
         if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() }
     }
     ""
+}
+
+priv fn every(args: Vec<str>, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..args.len() {
+        if args[i] == name && i + 1 < args.len() { out.push(args[i + 1].clone()) }
+    }
+    out
 }
 
 priv fn folder(path: str) -> str needs { std.sys.Fs } {
@@ -55,7 +66,7 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, s
     if !known || path.is_empty() { std.sys.Stdio.eprintln(USAGE); return 2 }
     let dir = folder(path)
     if verb == "plan" {
-        let p = plan(dir, Start { agent: option(args, "--agent"), terminal: option(args, "--terminal"), session: option(args, "--session") })
+        let p = plan(dir, Start { agent: option(args, "--agent"), terminal: option(args, "--terminal"), session: option(args, "--session"), program: option(args, "--program"), with: every(args, "--with") })
         std.sys.Stdio.write_out("${std.json.encode(p)}\n")?
         return if p.error.is_empty() { 0 } else { 1 }
     }
