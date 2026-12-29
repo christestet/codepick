@@ -34,13 +34,15 @@ git -C "$app" add a
 commit $'feat: Suche\n\nWeil die Liste zu lang wurde.\n\nCo-Authored-By: Claude <noreply@anthropic.com>'
 python3 - "$app" <<'PY'
 import json,re,sys
-from datetime import datetime,timezone
+from datetime import datetime,timedelta,timezone
 from pathlib import Path
 app=sys.argv[1]
-now=datetime.now(timezone.utc).isoformat().replace("+00:00","Z")
+def stamp(t): return t.isoformat().replace("+00:00","Z")
+now=stamp(datetime.now(timezone.utc))
+begin=stamp(datetime.now(timezone.utc)-timedelta(minutes=5)) # the commits above belong to this session
 folder=Path.home()/".claude/projects"/re.sub("[^A-Za-z0-9]","-",app)
 folder.mkdir(parents=True)
-rows=[{"type":"user","cwd":app,"timestamp":now,"message":{"role":"user","content":"Baue die Suche, Schlüssel sk-geheim1234567890"}},
+rows=[{"type":"user","cwd":app,"timestamp":begin,"message":{"role":"user","content":"Baue die Suche, Schlüssel sk-geheim1234567890"}},
  {"type":"assistant","cwd":app,"timestamp":now,"message":{"role":"assistant","content":[{"type":"text","text":"Fertig.\nSoll ich die Randfälle testen?"}]}},
  {"type":"ai-title","aiTitle":"Suche mit Rangfolge"}]
 (folder/"11111111-2222-3333-4444-555555555555.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
