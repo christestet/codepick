@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 (2026-12-29)
+
+### Added
+
+- settings for tools, shortcuts and notifications
+
 ## 0.4.0 (2026-12-29)
 
 ### Added
