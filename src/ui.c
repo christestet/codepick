@@ -461,6 +461,11 @@ static void present(GApplication *app, gpointer data) {
     gtk_widget_grab_focus(entry);
   }
 }
+// A newer start took over. An open dialog finishes first, so no note is lost.
+static gboolean replaced(GApplication *app, gpointer data) {
+  gtk_main_quit();
+  return TRUE;
+}
 int main(int argc, char **argv) {
   if (argc == 2 && !strcmp(argv[1], "--version")) {
     g_print("Codepick %s\n", CODEPICK_VERSION);
@@ -508,7 +513,11 @@ int main(int argc, char **argv) {
   resume_script = g_build_filename(base, "resume.py", NULL);
   gtk_init(NULL, NULL);
   g_autoptr(GApplication) app =
-      g_application_new("io.codepick.Palette", G_APPLICATION_DEFAULT_FLAGS);
+      g_application_new("io.codepick.Palette",
+                        G_APPLICATION_ALLOW_REPLACEMENT | G_APPLICATION_REPLACE);
+  // Wayland does not let an old window raise itself, and after an update it
+  // would still run the old program. So the newest start always wins.
+  g_signal_connect(app, "name-lost", G_CALLBACK(replaced), NULL);
   g_signal_connect(app, "activate", G_CALLBACK(present), NULL);
   if (argc == 1 && g_application_register(app, NULL, NULL) &&
       g_application_get_is_remote(app)) {

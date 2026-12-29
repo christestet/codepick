@@ -13,8 +13,12 @@ tray_call org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierItem IconPix
 tray_call org.kde.StatusNotifierItem.Activate 0 0
 win=$(timeout 6 xdotool search --sync --onlyvisible --name '^Codepick$' |head -1)
 tray_call org.kde.StatusNotifierItem.Activate 0 0
-sleep .5
+sleep 1
 test "$(xdotool search --onlyvisible --name '^Codepick$'|wc -l)" = 1
+# The second click opened a fresh window in place of the first.
+new=$(xdotool search --onlyvisible --name '^Codepick$')
+test "$new" != "$win"
+win=$new
 xdotool windowfocus "$win" key Escape
 sleep .4
 if xdotool search --onlyvisible --name '^Codepick$'; then exit 1;fi

@@ -88,6 +88,17 @@ xdotool key ctrl+shift+Return
 wait "$pid"
 sleep .2
 palette
+old=$pid
+# A second start replaces the first window instead of vanishing behind it.
+"$HOME/.local/bin/codepick" &
+pid=$!
+for _ in {1..40}; do kill -0 "$old" 2>/dev/null || break; sleep .1; done
+if kill -0 "$old" 2>/dev/null; then echo 'old window still running'; exit 1; fi
+wait "$old"
+kill -0 "$pid"
+win=$(timeout 8 xdotool search --sync --onlyvisible --name '^Codepick$' | head -1)
+xdotool windowfocus "$win"
+sleep .7
 xdotool key ctrl+g
 sleep .4
 shot root menu
