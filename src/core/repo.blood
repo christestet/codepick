@@ -122,6 +122,12 @@ priv fn hex(s: str) -> bool {
     true
 }
 
+/// Commits since a point in time, for matching them with sessions.
+pub fn since(dir: str, at: i64) -> Vec<Commit> needs { std.sys.Process, std.sys.Env } {
+    let args: Vec<str> = ["log", "-n", "1000", "--no-merges", "--since=@${at}", "--format=%x1e%H%x1f%ct%x1f%an%x1f%s%x1f%x1f", "--", "."]
+    parse_log(git(dir, args) ?? "")
+}
+
 /// `seen` is the commit the user last confirmed; without one the last two weeks count.
 pub fn inspect(dir: str, seen: str) -> Repo needs { std.sys.Process, std.sys.Env } {
     let r = Repo {}

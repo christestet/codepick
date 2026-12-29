@@ -5,11 +5,18 @@ namespace codepick
 pub struct Session {
     pub agent: str,
     pub id: str,
-    pub title: str,
-    pub ask: str,
-    pub reply: str,
-    pub at: i64,
-    pub question: bool,
+    pub title: str = "",
+    pub started: i64 = 0,
+    pub at: i64 = 0,
+    /// What the user asked for, oldest first: the trail of intent behind the code.
+    pub asks: Vec<str> = [],
+    pub turns: u64 = 0,
+    pub ask: str = "",
+    pub reply: str = "",
+    /// Files the agent edited with its own tools. Edits through a shell are not recorded.
+    pub files: Vec<str> = [],
+    pub commits: Vec<str> = [],
+    pub question: bool = false,
 }
 
 /// A Codex transcript and the folder it ran in.
@@ -20,13 +27,24 @@ pub struct Rollout {
     pub at: i64,
 }
 
+/// What has to be looked up only once per run, however many projects follow.
+pub struct Sources {
+    pub codex: Vec<Rollout>,
+    pub opencode: Vec<Session>,
+    /// The folder of each entry in `opencode`.
+    pub folders: Vec<str>,
+}
+
 priv struct Found {
     path: str,
     id: str,
     at: i64,
 }
 
+/// Enough for the latest exchange; `WHOLE` bounds a complete read.
 priv const TAIL: u64 = 786432
+priv const WHOLE: u64 = 67108864
+priv const KEEP: u64 = 60
 
 pub fn home() -> str needs { std.sys.Env } {
     std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? ""
@@ -54,7 +72,7 @@ priv fn seconds(stamp: str, fallback: i64) -> i64 {
     if t.ns == 0 { fallback } else { t.ns / 1000000000 }
 }
 
-/// Joins the text blocks of a message, whichever of the two agents wrote it.
+/// Joins the text blocks of a message, whichever agent wrote it.
 priv fn message_text(content: std.json.Cursor) -> str fails { std.json.Bad } {
     if content.kind()? is .Str { return content.as_str()? }
     let out = ""
@@ -69,28 +87,64 @@ priv fn message_text(content: std.json.Cursor) -> str fails { std.json.Bad } {
     out
 }
 
-priv fn claude_line(line: str, project: str, mut s: Session, mut foreign: bool) fails { std.json.Bad } {
+/// Records a request typed by the user; injected context and repeats are not requests.
+pub fn note_ask(mut s: Session, text: str) {
+    let t = text.trim()
+    if t.is_empty() || t.starts_with("<") || t.starts_with("# AGENTS.md") || t.starts_with("[Request interrupted") { return }
+    s.question = false
+    s.turns += 1
+    s.ask = t.clone()
+    if s.asks.len() < KEEP { s.asks.push(clip_raw(t, 1200)) }
+}
+
+priv fn note_reply(mut s: Session, text: str) {
+    if text.trim().is_empty() { return }
+    s.reply = text.clone()
+    s.question = asks(text)
+}
+
+pub fn note_file(mut s: Session, path: str, project: str) {
+    if path.is_empty() || s.files.len() >= KEEP { return }
+    let name = if under(path, project) && path.len() > project.len() { path[project.len() + 1..path.len()].clone() } else { path.clone() }
+    if !s.files.contains(name) { s.files.push(name) }
+}
+
+priv fn finish(s: Session) -> Session {
+    let done = s.clone()
+    done.title = if s.title.trim().is_empty() { clip(if s.asks.len() > 0 { s.asks[0].clone() } else { s.ask.clone() }, 90) } else { clip(s.title, 120) }
+    done.ask = clip(s.ask, 600)
+    done.reply = clip_raw(s.reply, 4000)
+    if done.started == 0 { done.started = done.at }
+    done
+}
+
+priv fn claude_line(line: str, project: str, mut s: Session, mut last: str, mut foreign: bool) fails { std.json.Bad } {
     let c = std.json.Cursor.new(std.bytes.of_str(line))
     let kind = c.str_or("type", "")?
     if kind == "ai-title" { s.title = c.str_or("aiTitle", "")?; return }
     if kind == "custom-title" { s.title = c.str_or("customTitle", "")?; return }
-    if kind == "last-prompt" { s.ask = c.str_or("lastPrompt", "")?; return }
+    if kind == "last-prompt" { last = c.str_or("lastPrompt", "")?; return }
     if kind != "user" && kind != "assistant" { return }
-    if c.bool_or("isSidechain", false)? { return }
+    if c.bool_or("isSidechain", false)? || c.bool_or("isMeta", false)? || c.bool_or("isCompactSummary", false)? { return }
     let cwd = c.str_or("cwd", "")?
     if !cwd.is_empty() && !under(cwd, project) { foreign = true; return }
     s.at = seconds(c.str_or("timestamp", "")?, s.at)
-    let text = message_text(c.field("message")?.field("content")?)?
-    if text.trim().is_empty() { return }
-    if kind == "assistant" { s.reply = text; s.question = asks(s.reply) }
-    else if !text.starts_with("<") {
-        s.question = false
-        if s.ask.is_empty() { s.ask = text }
+    if s.started == 0 { s.started = s.at }
+    let content = c.field("message")?.field("content")?
+    if kind == "user" { note_ask(mut s, message_text(content)?); return }
+    note_reply(mut s, message_text(content)?)
+    if content.kind()? is .Str { return }
+    let items = content
+    while items.next_elem()? is .Some(item) {
+        if item.str_or("type", "")? != "tool_use" { continue }
+        let tool = item.str_or("name", "")?
+        if tool == "Edit" || tool == "Write" || tool == "MultiEdit" { note_file(mut s, item.field("input")?.str_or("file_path", "")?, project) }
+        if tool == "NotebookEdit" { note_file(mut s, item.field("input")?.str_or("notebook_path", "")?, project) }
     }
 }
 
 /// The newest Claude Code conversations of `project`, newest first.
-pub fn claude_sessions(project: str, max: u64) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
+priv fn claude_sessions(project: str, max: u64, whole: bool) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
     let base = std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? std.path.join(home(), ".claude")
     let dir = std.path.join(std.path.join(base, "projects"), claude_slug(project))
     let files: Vec<Found> = []
@@ -105,23 +159,20 @@ pub fn claude_sessions(project: str, max: u64) -> Vec<Session> needs { std.sys.F
     let out: Vec<Session> = []
     for f in files {
         if out.len() >= max { break }
-        let s = Session { agent: "claude", id: f.id.clone(), title: "", ask: "", reply: "", at: f.at, question: false }
+        let s = Session { agent: "claude", id: f.id.clone(), at: f.at }
         let foreign = false
-        for line in part(f.path, TAIL, true).lines() {
+        let last = ""
+        for line in part(f.path, if whole { WHOLE } else { TAIL }, true).lines() {
             if !line.starts_with("{") { continue }
-            // The tail may start or end mid-write; such lines are skipped.
-            let read = try { claude_line(line, project, mut s, mut foreign)?; true } catch { std.json.Bad { .. } => false }
+            // The read may start or end mid-write; such lines are skipped.
+            let read = try { claude_line(line, project, mut s, mut last, mut foreign)?; true } catch { std.json.Bad { .. } => false }
             if !read { continue }
         }
+        if s.ask.is_empty() { s.ask = last }
         if foreign || (s.ask.is_empty() && s.reply.is_empty()) { continue }
-        out.push(finish(move s))
+        out.push(finish(s))
     }
     out
-}
-
-priv fn finish(move s: Session) -> Session {
-    let title = if s.title.is_empty() { clip(s.ask, 90) } else { clip(s.title, 120) }
-    Session { agent: s.agent.clone(), id: s.id.clone(), title: title, ask: clip(s.ask, 600), reply: clip_raw(s.reply, 1800), at: s.at, question: s.question }
 }
 
 /// Reads a string field out of a possibly truncated JSON line.
@@ -133,11 +184,14 @@ priv fn peek(head: str, key: str) -> str {
     std.json.get_str(std.bytes.of_str(head), mut from) ?? ""
 }
 
+priv fn codex_home() -> str needs { std.sys.Env } {
+    std.sys.Env.var("CODEX_HOME") ?? std.path.join(home(), ".codex")
+}
+
 /// Indexes the newest `max` Codex transcripts by folder.
-pub fn codex_index(max: u64) -> Vec<Rollout> needs { std.sys.Fs, std.sys.Env } {
-    let base = std.path.join(std.sys.Env.var("CODEX_HOME") ?? std.path.join(home(), ".codex"), "sessions")
+priv fn codex_index(max: u64) -> Vec<Rollout> needs { std.sys.Fs, std.sys.Env } {
     let out: Vec<Rollout> = []
-    for year in newest(base) {
+    for year in newest(std.path.join(codex_home(), "sessions")) {
         for month in newest(year) {
             for day in newest(month) {
                 for path in newest(day) {
@@ -163,51 +217,154 @@ priv fn newest(dir: str) -> Vec<str> needs { std.sys.Fs } {
     names
 }
 
-priv fn codex_line(line: str, mut s: Session) fails { std.json.Bad } {
+/// File names from an `apply_patch` call, however deeply its text is escaped.
+pub fn patched(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for mark in ["*** Update File: ", "*** Add File: ", "*** Delete File: "] {
+        let from: u64 = 0
+        while true {
+            let found: Option<u64> = try { line.find_from(mark, from)? }
+            let .Some(at) = found else { break }
+            let start = at + mark.len()
+            let end = start
+            while end < line.len() && line.byte(end) != '\\' && line.byte(end) != '"' && line.byte(end) != '\n' { end += 1 }
+            out.push(line[start..end].trim())
+            from = end
+        }
+    }
+    out
+}
+
+priv fn codex_line(line: str, project: str, mut s: Session) fails { std.json.Bad } {
     let c = std.json.Cursor.new(std.bytes.of_str(line))
     if c.str_or("type", "")? != "response_item" { return }
     let p = c.field("payload")?
-    if p.str_or("type", "")? != "message" { return }
+    let kind = p.str_or("type", "")?
+    if kind == "custom_tool_call" || kind == "function_call" {
+        for f in patched(line) { note_file(mut s, f, project) }
+        return
+    }
+    if kind != "message" { return }
     let role = p.str_or("role", "")?
     if role != "user" && role != "assistant" { return }
-    let text = message_text(p.field("content")?)?
-    if text.trim().is_empty() || text.starts_with("<") || text.starts_with("# AGENTS.md") { return }
     s.at = seconds(c.str_or("timestamp", "")?, s.at)
-    if role == "user" { s.ask = text; s.question = false } else { s.reply = text; s.question = asks(s.reply) }
+    if s.started == 0 { s.started = s.at }
+    let text = message_text(p.field("content")?)?
+    if role == "user" { note_ask(mut s, text) } else { note_reply(mut s, text) }
 }
 
-priv fn codex_title(id: str) -> str needs { std.sys.Fs, std.sys.Env } {
-    let base = std.sys.Env.var("CODEX_HOME") ?? std.path.join(home(), ".codex")
-    let title = ""
-    for line in part(std.path.join(base, "session_index.jsonl"), TAIL, true).lines() {
-        if line.contains(id) { title = peek(line, "thread_name") }
-    }
-    title
+/// Whether a session in `cwd` belongs to `project`. Everything lies below the home folder,
+/// so there only exact matches count.
+priv fn belongs(cwd: str, project: str) -> bool needs { std.sys.Env } {
+    cwd == project || (project != home() && under(cwd, project))
 }
 
-pub fn codex_sessions(index: Vec<Rollout>, project: str, max: u64) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
+priv fn codex_sessions(index: Vec<Rollout>, project: str, max: u64, whole: bool) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
     let out: Vec<Session> = []
+    let names = ""
     for r in index {
         if out.len() >= max { break }
-        // Everything lies below the home folder, so there only exact matches count.
-        if r.id.is_empty() || !(r.cwd == project || (project != home() && under(r.cwd, project))) { continue }
-        let s = Session { agent: "codex", id: r.id.clone(), title: codex_title(r.id), ask: "", reply: "", at: r.at, question: false }
-        for line in part(r.path, TAIL, true).lines() {
+        if r.id.is_empty() || !belongs(r.cwd, project) { continue }
+        if names.is_empty() { names = part(std.path.join(codex_home(), "session_index.jsonl"), TAIL, true) }
+        let s = Session { agent: "codex", id: r.id.clone(), at: r.at }
+        for line in names.lines() {
+            if line.contains(r.id) { s.title = peek(line, "thread_name") }
+        }
+        for line in part(r.path, if whole { WHOLE } else { TAIL }, true).lines() {
             if !line.starts_with("{") { continue }
-            let read = try { codex_line(line, mut s)?; true } catch { std.json.Bad { .. } => false }
+            let read = try { codex_line(line, project, mut s)?; true } catch { std.json.Bad { .. } => false }
             if !read { continue }
         }
         if s.ask.is_empty() && s.reply.is_empty() { continue }
-        out.push(finish(move s))
+        out.push(finish(s))
     }
     out
 }
 
-/// Conversations of every readable agent, newest first.
-pub fn sessions(index: Vec<Rollout>, project: str, max: u64) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
-    let out = claude_sessions(project, max)
-    for s in codex_sessions(index, project, max) { out.push(s.clone()) }
+priv fn text_at(rows: bsqlite.RowSet, row: u64, column: u64) -> str {
+    let .Some(cell) = rows.cell(row, column) else { return "" }
+    let .Some(text) = cell.as_str() else { return "" }
+    text.clone()
+}
+
+priv fn time_at(rows: bsqlite.RowSet, row: u64, column: u64) -> i64 {
+    let .Some(cell) = rows.cell(row, column) else { return 0 }
+    (cell.as_i64() ?? 0) / 1000
+}
+
+/// Reads OpenCode's database without writing. A missing file, an older layout or a busy
+/// database means no rows, never a failure of the whole overview.
+priv fn opencode_rows(sql: str, params: Vec<bsqlite.OwnedVal>) -> Option<bsqlite.RowSet> needs { std.sys.Fs, std.sys.Env } {
+    let base = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? std.path.join(home(), ".local/share")
+    let file = std.path.join(base, "opencode/opencode.db")
+    if !(std.sys.Fs.exists(file) ?? false) { return .None }
+    try {
+        let db: bsqlite.Database = bsqlite.Database.open(file)?
+        defer bsqlite.Database.close(move db)
+        db.query_params(sql, params.view_of())?
+    }
+}
+
+/// Finds every session once; the transcripts follow only for the projects that need them.
+pub fn sources(max: u64) -> Sources needs { std.sys.Fs, std.sys.Env } {
+    let src = Sources { codex: codex_index(max), opencode: [], folders: [] }
+    let sql = "SELECT id, title, directory, time_created, time_updated FROM session_v2 WHERE parent_id IS NULL ORDER BY time_updated DESC LIMIT ?1"
+    let .Some(rows) = opencode_rows(sql, [bsqlite.OwnedVal.Int(max.to_i64())]) else { return src }
+    for i in 0..rows.len() {
+        src.opencode.push(Session { agent: "opencode", id: text_at(rows, i, 0), title: text_at(rows, i, 1), started: time_at(rows, i, 3), at: time_at(rows, i, 4) })
+        src.folders.push(text_at(rows, i, 2))
+    }
+    src
+}
+
+priv fn opencode_message(kind: str, data: str, project: str, mut s: Session) fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(data))
+    if kind == "user" { note_ask(mut s, c.str_or("text", "")?); return }
+    let .Some(snapshot) = c.opt_field("snapshot")? else { return }
+    let .Some(files) = snapshot.opt_field("files")? else { return }
+    let items = files
+    while items.next_elem()? is .Some(f) { note_file(mut s, f.as_str()?, project) }
+}
+
+priv fn opencode_sessions(src: Sources, project: str, max: u64) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Session> = []
+    for i in 0..src.opencode.len() {
+        if out.len() >= max { break }
+        if !belongs(src.folders[i], project) { continue }
+        let s = src.opencode[i].clone()
+        let sql = "SELECT type, data FROM session_message WHERE session_id = ?1 AND type IN ('user', 'assistant') ORDER BY seq"
+        if opencode_rows(sql, [bsqlite.OwnedVal.text(s.id)]) is .Some(rows) {
+            for k in 0..rows.len() {
+                let read = try { opencode_message(text_at(rows, k, 0), text_at(rows, k, 1), project, mut s)?; true } catch { std.json.Bad { .. } => false }
+                if !read { continue }
+            }
+        }
+        let last = "SELECT data FROM session_part WHERE session_id = ?1 AND type = 'text' ORDER BY time_created DESC, ordinal DESC LIMIT 1"
+        if opencode_rows(last, [bsqlite.OwnedVal.text(s.id)]) is .Some(rows) {
+            if rows.len() > 0 { note_reply(mut s, peek(text_at(rows, 0, 0), "text")) }
+        }
+        if s.ask.is_empty() && s.reply.is_empty() { continue }
+        out.push(finish(s))
+    }
+    out
+}
+
+/// Conversations of every known agent, newest first. `whole` reads complete transcripts
+/// instead of their recent end.
+pub fn sessions(src: Sources, project: str, max: u64, whole: bool) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
+    let out = claude_sessions(project, max, whole)
+    for s in codex_sessions(src.codex, project, max, whole) { out.push(s.clone()) }
+    for s in opencode_sessions(src, project, max) { out.push(s.clone()) }
     out.sort_by({ a, b => std.Ord.cmp(b.at, a.at) })
     while out.len() > max { let _ = out.pop() ?? break }
     out
+}
+
+/// Commits made while a session ran, or within a quarter of an hour after it.
+pub fn attach_commits(mut ss: Vec<Session>, log: Vec<Commit>) {
+    for i in 0..ss.len() {
+        for c in log {
+            if c.at >= ss[i].started && c.at <= ss[i].at + 900 && ss[i].commits.len() < KEEP { ss[i].commits.push(c.subject.clone()) }
+        }
+    }
 }

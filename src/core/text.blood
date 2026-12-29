@@ -49,15 +49,6 @@ pub fn redact(s: str) -> str {
     text
 }
 
-/// "vor 5 Min", "vor 3 Std", "vor 2 Tagen".
-pub fn ago(now: i64, then: i64) -> str {
-    let s = if now > then { now - then } else { 0 }
-    if s < 90 { return "gerade eben" }
-    if s < 5400 { return "vor ${(s + 30) / 60} Min" }
-    if s < 129600 { return "vor ${(s + 1800) / 3600} Std" }
-    "vor ${(s + 43200) / 86400} Tagen"
-}
-
 /// Stable file name for a project path (FNV-1a).
 @overflow(wrap)
 pub fn path_key(path: str) -> str {

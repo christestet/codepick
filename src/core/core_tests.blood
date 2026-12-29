@@ -29,13 +29,6 @@ test "folder containment respects separators" {
     assert !under("/a/bc", "/a/b")
 }
 
-test "relative times" {
-    assert ago(1000, 990) == "gerade eben"
-    assert ago(10000, 6400) == "vor 60 Min"
-    assert ago(864000, 0) == "vor 10 Tagen"
-    assert ago(0, 500) == "gerade eben"
-}
-
 test "status counts renames once and reads the branch" {
     let r = Repo {}
     parse_status("## feature/x...origin/feature/x [ahead 12, behind 1]\0 M a.txt\0R  new\0old\0?? dir/\0", mut r)
@@ -61,15 +54,15 @@ test "log separates agent and human commits" {
 }
 
 test "state is derived by urgency" {
-    let s = Session { agent: "codex", id: "1", title: "Suche", ask: "Baue Suche", reply: "Welche?", at: 1000, question: true }
+    let s = Session { agent: "codex", id: "1", title: "Search", ask: "Build search", reply: "Which?", at: 1000, question: true }
     let r = Repo { present: true, head: "abc", branch: "main", dirty: 2, last: "feat: a", last_at: 900 }
-    let c = assess("/p", 1060, r, [s], .None)
+    let c = assess("/p", 1060, r, [s.clone()], .None)
     assert c.level == "question"
-    assert c.label.starts_with("Codex wartet auf Antwort")
-    assert c.headline == "Suche"
+    assert c.waiting == "codex"
+    assert c.headline == "Search"
     assert assess("/p", 1060, r, [], .None).level == "dirty"
     assert assess("/p", 1060, Repo {}, [], .None).level == "none"
-    assert assess("/p", 1060, Repo {}, [], .None).label == ""
+    assert assess("/p", 1000 + 1209600, r, [s], .None).level == "dirty"
 }
 
 test "answers survive fences and reject junk" {
@@ -101,4 +94,39 @@ test "start plans keep every argument separate" {
         assert argv[argv.len() - 4] == "/opt/bin"
         assert arrange(t, "/usr/bin/x", "/tmp", "", []).len() == 1 + t.open.len()
     }
+}
+
+test "requests keep their order and skip injected text" {
+    let s = Session { agent: "claude", id: "1" }
+    note_ask(mut s, "Build search")
+    note_ask(mut s, "<system-reminder>x</system-reminder>")
+    note_ask(mut s, "[Request interrupted by user]")
+    note_ask(mut s, " Now test it ")
+    assert s.turns == 2
+    assert s.asks.len() == 2
+    assert s.asks[0] == "Build search"
+    assert s.ask == "Now test it"
+}
+
+test "edited files are relative and unique" {
+    let s = Session { agent: "claude", id: "1" }
+    note_file(mut s, "/p/src/a.c", "/p")
+    note_file(mut s, "/p/src/a.c", "/p")
+    note_file(mut s, "src/b.c", "/p")
+    note_file(mut s, "/other/c.c", "/p")
+    assert std.text.join(s.files, ",") == "src/a.c,src/b.c,/other/c.c"
+}
+
+test "patch headers survive JSON escaping" {
+    let files = patched("{\"input\":\"*** Begin Patch\\n*** Update File: src/a b.c\\n@@\\n*** Add File: new.md\\n+x\"}")
+    assert std.text.join(files, ",") == "src/a b.c,new.md"
+    assert patched("nothing").is_empty()
+}
+
+test "commits belong to the session that was running" {
+    let ss: Vec<Session> = [Session { agent: "codex", id: "1", started: 100, at: 200 }]
+    let one = Commit { sha: "a", at: 150, subject: "feat: in", why: "", agent: false, added: 0, removed: 0 }
+    let late = Commit { sha: "b", at: 5000, subject: "feat: late", why: "", agent: false, added: 0, removed: 0 }
+    attach_commits(mut ss, [one, late])
+    assert std.text.join(ss[0].commits, ",") == "feat: in"
 }

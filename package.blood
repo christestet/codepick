@@ -3,4 +3,7 @@ Package {
     version: "0.2.1"
     entry: "codepick.main"
     ffi: Ffi { symbols: ["cp_score"] }
+    deps: [
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+    ]
 }

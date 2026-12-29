@@ -1,17 +1,19 @@
 namespace codepick
 
-priv const USAGE: str = "codepick-core: Projektstand als JSON, unabhängig von der Oberfläche
+priv const USAGE: str = "codepick-core: project state as JSON, independent of any front end
 
-  tools                                        installierte Agenten und Terminals
-  context PFAD [--seen SHA]                    Stand eines Projekts
-  overview                                     je Zeile SHA<TAB>PFAD von stdin, je Zeile ein Stand
-  brief PFAD --agent ID [--seen SHA]           Briefing mit KI erstellen, danach Stand ausgeben
-  material PFAD [--seen SHA]                   zeigt genau, was die KI bekäme
-  plan PFAD [--agent ID] [--terminal ID] [--session last|ID]
+  tools                                    installed agents and terminals
+  context PATH [--seen SHA]                state of one project
+  overview                                 reads SHA<TAB>PATH lines, writes one state per line
+  sessions PATH [--limit N]                past agent sessions with requests, files and commits
+  brief PATH --agent ID [--language NAME] [--seen SHA]
+                                           let an agent write a briefing, then print the state
+  material PATH [--seen SHA]               exactly what the agent would receive
+  plan PATH [--agent ID] [--terminal ID] [--session last|ID]
 "
 
 @derive(std.Json)
-priv struct Failure { error: str }
+priv struct Past { sessions: Vec<Session> }
 
 /// One option value, `""` when absent.
 pub fn option(args: Vec<str>, name: str) -> str {
@@ -34,12 +36,12 @@ priv fn read_all() -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 priv fn overview() needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    let index = codex_index(80)
+    let src = sources(120)
     for line in read_all()?.lines() {
         let tab = line.find("\t") ?? line.len()
         if tab >= line.len() { continue }
         let path = line[tab + 1..line.len()].clone()
-        let c = gather(path, folder(path), line[0..tab], seconds_now(), index, 1)
+        let c = gather(path, folder(path), line[0..tab], seconds_now(), src, 1, false)
         std.sys.Stdio.write_out("${std.json.encode(c)}\n")?
     }
 }
@@ -49,7 +51,7 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, s
     if verb == "tools" { std.sys.Stdio.write_out("${std.json.encode(detect())}\n")?; return 0 }
     if verb == "overview" { overview()?; return 0 }
     let path = args.get_cloned(1) ?? ""
-    let known = verb == "context" || verb == "brief" || verb == "material" || verb == "plan"
+    let known = verb == "context" || verb == "brief" || verb == "material" || verb == "plan" || verb == "sessions"
     if !known || path.is_empty() { std.sys.Stdio.eprintln(USAGE); return 2 }
     let dir = folder(path)
     if verb == "plan" {
@@ -57,13 +59,24 @@ priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, s
         std.sys.Stdio.write_out("${std.json.encode(p)}\n")?
         return if p.error.is_empty() { 0 } else { 1 }
     }
+    if verb == "sessions" {
+        let limit = std.num.min(std.num.parse_u64(option(args, "--limit")) ?? 20, 100)
+        let ss = sessions(sources(400), dir, limit, true)
+        if ss.len() > 0 {
+            let first = ss[0].started
+            for s in ss { if s.started < first { first = s.started } }
+            attach_commits(mut ss, since(dir, first))
+        }
+        std.sys.Stdio.write_out("${std.json.encode(Past { sessions: ss })}\n")?
+        return 0
+    }
     let seen = option(args, "--seen")
-    let c = gather(path, dir, seen, seconds_now(), codex_index(200), 3)
+    let c = gather(path, dir, seen, seconds_now(), sources(200), 3, verb != "context")
     if verb == "material" { std.sys.Stdio.write_out(material(c))?; return 0 }
     if verb == "brief" {
-        let problem = make_brief(c, option(args, "--agent"), seconds_now())?
-        if !problem.is_empty() { std.sys.Stdio.write_out("${std.json.encode(Failure { error: problem })}\n")?; return 1 }
-        c = gather(path, dir, seen, seconds_now(), codex_index(200), 3)
+        let problem = make_brief(c, option(args, "--agent"), option(args, "--language"), seconds_now())?
+        if !problem.error.is_empty() { std.sys.Stdio.write_out("${std.json.encode(problem)}\n")?; return 1 }
+        c = gather(path, dir, seen, seconds_now(), sources(200), 3, false)
     }
     std.sys.Stdio.write_out("${std.json.encode(c)}\n")?
     0

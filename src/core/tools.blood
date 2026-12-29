@@ -37,7 +37,7 @@ pub fn terminals() -> Vec<Terminal> {
         Terminal { id: "ptyxis", name: "Ptyxis", open: ["--new-window", "--working-directory={}"], run: ["--"] },
         Terminal { id: "gnome-terminal", name: "GNOME Terminal", open: ["--working-directory={}"], run: ["--"] },
         Terminal { id: "konsole", name: "Konsole", open: ["--workdir", "{}"], run: ["-e"] },
-        Terminal { id: "xdg-terminal-exec", name: "Systemstandard", open: [], run: [] },
+        Terminal { id: "xdg-terminal-exec", name: "xdg-terminal-exec", open: [], run: [] },
         Terminal { id: "xterm", name: "XTerm", open: [], run: ["-e"] },
     ]
 }
@@ -59,7 +59,9 @@ pub struct Tools {
 pub struct Plan {
     pub argv: Vec<str>,
     pub cwd: str,
-    pub error: str,
+    /// `agent_missing`, `agent_unknown` or `no_terminal`, else empty.
+    pub error: str = "",
+    pub detail: str = "",
 }
 
 /// PATH first, then the usual per-user folders: desktop launchers often start with a short PATH.
@@ -114,7 +116,7 @@ pub fn plan(dir: str, start: Start) -> Plan needs { std.sys.Env, std.sys.Fs } {
     let agent = start.agent.clone()
     let terminal = start.terminal.clone()
     let session = start.session.clone()
-    let bad = Plan { argv: [], cwd: dir.clone(), error: "" }
+    let bad = Plan { argv: [], cwd: dir.clone() }
     let bin = ""
     let args: Vec<str> = []
     if !agent.is_empty() {
@@ -126,17 +128,17 @@ pub fn plan(dir: str, start: Start) -> Plan needs { std.sys.Env, std.sys.Fs } {
             for x in extra { args.push(x.clone()) }
             if !session.is_empty() && session != "last" { args.push(session.clone()) }
             bin = locate(a.id) ?? ""
-            if bin.is_empty() { bad.error = "${a.name} ist nicht installiert." }
+            if bin.is_empty() { bad.error = "agent_missing"; bad.detail = a.name.clone() }
         }
-        if !known { bad.error = "Unbekannter Agent: ${agent}" }
+        if !known { bad.error = "agent_unknown"; bad.detail = agent.clone() }
         if !bad.error.is_empty() { return bad }
     }
     for wanted in [true, false] {
         for t in terminals() {
             if wanted && t.id != terminal { continue }
-            if locate(t.id) is .Some(p) { return Plan { argv: arrange(t, p, dir, bin, args), cwd: dir.clone(), error: "" } }
+            if locate(t.id) is .Some(p) { return Plan { argv: arrange(t, p, dir, bin, args), cwd: dir.clone() } }
         }
     }
-    bad.error = "Kein unterstütztes Terminal gefunden."
+    bad.error = "no_terminal"
     bad
 }
