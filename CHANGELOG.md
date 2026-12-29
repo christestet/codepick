@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 (2026-12-29)
+
+### Added
+
+- find projects in chosen folders and agent sessions
+
 ## 0.5.0 (2026-12-29)
 
 ### Added
