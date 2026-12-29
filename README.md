@@ -84,25 +84,33 @@ editors, terminal, search folders, shortcuts and notifications are all in the se
 
 ## Installation
 
-There are no ready-made packages yet, so Codepick is built from source. On Arch or CachyOS:
+For Linux on x86_64 with glibc 2.36 or newer, such as Debian 12, Ubuntu 24.04, current Fedora
+or Arch.
 
-    sudo pacman -S --needed base-devel git gtk3 json-glib sqlite python python-gobject \
-      librsvg libdbusmenu-glib xdg-utils gettext rust
+**Any distribution**, into your home folder and without root:
 
-You also need [Blood 0.0.26](https://github.com/anomalyco/blood/releases) in PATH and
-Rust 1.98 or later. Then:
+    curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh
 
-    git clone https://github.com/christestet/codepick.git
-    cd codepick
-    make
-    python3 install.py --tray
+Run the same line again to update. The script checks the download against its checksum,
+tells you if a library is missing and sets up the panel icon (`sh -s -- --no-tray` leaves it
+out). You can [read it first](install.sh).
 
-Everything goes into your home folder, no root needed. `--tray` adds the panel icon, which
-also sends the notifications. GNOME shows it with the extension “AppIndicator and
+**As a package** from the [latest release](https://github.com/christestet/codepick/releases/latest):
+
+| System | Install |
+|---|---|
+| Debian, Ubuntu | `sudo apt install ./codepick_*_amd64.deb` |
+| Fedora | `sudo dnf install ./codepick-*.x86_64.rpm` |
+| Arch, CachyOS | `sudo pacman -U codepick-*-x86_64.pkg.tar.zst` |
+
+With a package, switch the panel icon on under Settings → Notifications. It opens Codepick and
+sends the notifications. GNOME shows it with the extension “AppIndicator and
 KStatusNotifierItem Support”.
 
 Then open **Codepick**, press **Ctrl+comma** and set a system-wide shortcut under
-“Shortcuts”. Outside GNOME, bind a key to `~/.local/bin/codepick` in your desktop.
+“Shortcuts”. Outside GNOME, bind a key to `codepick` in your desktop.
+
+To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test).
 
 ## First steps
 
@@ -140,6 +148,6 @@ report security problems as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE). The helper in `backend/` comes from
-the earlier project omarchy-vscode-projects, also MIT.
+[MIT](LICENSE). The helper in `backend/` comes from omarchy-vscode-projects, the
+predecessor of Codepick, which is no longer online.
 Product names belong to their owners; Codepick is not affiliated with them.

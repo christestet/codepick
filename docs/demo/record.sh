@@ -76,7 +76,6 @@ kill $app 2>/dev/null || true
 "$pick" --briefing "$HOME/Work/atlas-studio" & app=$!
 sleep 2; shot briefing
 kill $app 2>/dev/null || true
-for page in tools; do
-  "$pick" --settings $page & app=$!
-  sleep 1.6; shot "settings-$page"; kill $app 2>/dev/null || true
-done
+page=tools
+"$pick" --settings $page & app=$!
+sleep 1.6; shot "settings-$page"; kill $app 2>/dev/null || true

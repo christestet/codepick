@@ -117,12 +117,14 @@ original plugin in ~/.config/omarchy/vscode-projects.json. Back up both to move 
 The suggested file comes from the stored history of the VS Code family or the newest
 change in Git; unsaved changes are not visible there.
 
-`python3 install.py --index` publishes projects as desktop entries for the system
+`python3 ~/.local/lib/codepick/install.py --index` publishes projects as desktop entries for the system
 search, `--clear-index` removes them. `codepick --search "term"` prints matching paths.
 
 ## Removing Codepick
 
-Quit the panel icon, run `python3 install.py --no-tray` and
-`python3 install.py --clear-index`, then remove ~/.local/bin/codepick,
-~/.local/lib/codepick and io.codepick.Launcher.desktop in ~/.local/share/applications.
-Your notes and settings stay in ~/.local/share/codepick until you delete them.
+Installed with the script:
+
+    python3 ~/.local/lib/codepick/install.py --uninstall
+
+Installed as a package: remove `codepick` with your package manager. Your notes and settings
+stay in ~/.local/share/codepick until you delete them.

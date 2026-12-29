@@ -82,26 +82,33 @@ Editoren, Terminal, Suchordner, Kürzel und Benachrichtigungen stehen in den Ein
 
 ## Installation
 
-Fertige Pakete gibt es noch nicht, Codepick wird aus dem Quelltext gebaut. Unter Arch oder
-CachyOS:
+Für Linux auf x86_64 mit glibc ab 2.36, etwa Debian 12, Ubuntu 24.04, aktuelles Fedora oder
+Arch.
 
-    sudo pacman -S --needed base-devel git gtk3 json-glib sqlite python python-gobject \
-      librsvg libdbusmenu-glib xdg-utils gettext rust
+**Jede Distribution**, in deinen Home-Ordner und ohne Root:
 
-Dazu [Blood 0.0.26](https://github.com/anomalyco/blood/releases) im PATH und Rust ab 1.98.
-Dann:
+    curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh
 
-    git clone https://github.com/christestet/codepick.git
-    cd codepick
-    make
-    python3 install.py --tray
+Dieselbe Zeile aktualisiert auch. Das Skript prüft den Download gegen seine Prüfsumme,
+meldet fehlende Bibliotheken und richtet das Panel-Symbol ein (`sh -s -- --no-tray` lässt es
+weg). Du kannst es [vorher lesen](install.sh).
 
-Alles landet in deinem Home-Ordner, Root-Rechte sind nicht nötig. `--tray` richtet das
-Panel-Symbol ein, das auch die Benachrichtigungen schickt. GNOME zeigt es mit der
-Erweiterung „AppIndicator and KStatusNotifierItem Support“.
+**Als Paket** aus der [neuesten Version](https://github.com/christestet/codepick/releases/latest):
+
+| System | Installieren |
+|---|---|
+| Debian, Ubuntu | `sudo apt install ./codepick_*_amd64.deb` |
+| Fedora | `sudo dnf install ./codepick-*.x86_64.rpm` |
+| Arch, CachyOS | `sudo pacman -U codepick-*-x86_64.pkg.tar.zst` |
+
+Beim Paket schaltest du das Panel-Symbol unter Einstellungen → Benachrichtigungen ein. Es
+öffnet Codepick und schickt die Benachrichtigungen. GNOME zeigt es mit der Erweiterung
+„AppIndicator and KStatusNotifierItem Support“.
 
 Danach **Codepick** öffnen, **Strg+Komma** drücken und unter „Tastenkürzel“ ein systemweites
-Kürzel setzen. Außerhalb von GNOME eine Taste mit `~/.local/bin/codepick` belegen.
+Kürzel setzen. Außerhalb von GNOME eine Taste mit `codepick` belegen.
+
+Selbst bauen: siehe [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test) (Englisch).
 
 ## Erste Schritte
 
@@ -139,6 +146,6 @@ das Melden von Sicherheitslücken (beides Englisch).
 
 ## Lizenz
 
-[MIT](LICENSE). Der Helfer in `backend/` stammt aus
-dem früheren Projekt omarchy-vscode-projects, ebenfalls MIT.
+[MIT](LICENSE). Der Helfer in `backend/` stammt aus omarchy-vscode-projects, dem
+Vorläufer von Codepick, der nicht mehr online ist.
 Produktnamen gehören ihren Inhabern, Codepick steht in keiner Verbindung zu ihnen.

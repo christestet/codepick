@@ -43,7 +43,7 @@ core needs another way there.
 - [ ] Qt for KDE Plasma
 - [ ] GTK 4 with libadwaita
 - [ ] A terminal interface, also useful over SSH
-- [ ] Packages such as AUR, Flatpak or AppImage
+- [ ] Builds for ARM, and a package in the AUR
 
 Whether each platform gets its own front end or several share one toolkit is still open.
 It will be decided with small prototypes: start time, keyboard handling and how native it

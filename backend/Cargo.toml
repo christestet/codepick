@@ -4,8 +4,8 @@ version = "0.6.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
-description = "Fast, bounded VS Code project discovery for the Omarchy shell plugin"
-repository = "https://github.com/christestet/omarchy-vscode-projects"
+description = "Fast, bounded VS Code project discovery for Codepick"
+repository = "https://github.com/christestet/codepick"
 readme = "README.md"
 publish = false
 

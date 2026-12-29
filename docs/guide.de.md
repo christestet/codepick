@@ -135,8 +135,8 @@ erscheint auf Englisch. Zum Ausprobieren: LANGUAGE=en codepick
 
 ## Direkte Treffer in der Systemsuche
 
-    python3 install.py --index
-    python3 install.py --clear-index
+    python3 ~/.local/lib/codepick/install.py --index
+    python3 ~/.local/lib/codepick/install.py --clear-index
 
 Der optionale Index veröffentlicht den aktuellen lokalen Katalog
 als einzelne .desktop-Starter im eigenen Anwendungsmenü. Namen und Pfade sind
@@ -157,7 +157,9 @@ Verlauf entsteht, sobald du die Projektordner im Editor öffnest.
 
 ## Codepick entfernen
 
-Das Panel-Symbol beenden, `python3 install.py --no-tray` und
-`python3 install.py --clear-index` ausführen, dann ~/.local/bin/codepick,
-~/.local/lib/codepick und io.codepick.Launcher.desktop in ~/.local/share/applications
-löschen. Notizen und Einstellungen bleiben in ~/.local/share/codepick, bis du sie löschst.
+Mit dem Skript installiert:
+
+    python3 ~/.local/lib/codepick/install.py --uninstall
+
+Als Paket installiert: `codepick` mit der Paketverwaltung entfernen. Notizen und
+Einstellungen bleiben in ~/.local/share/codepick, bis du sie löschst.

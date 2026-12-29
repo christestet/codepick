@@ -4,14 +4,27 @@ Issues and ideas are welcome. For larger changes, please open an issue first.
 
 ## Build and test
 
-The [README](README.md#installation) lists what the build needs. `make` builds everything
-into `build/`; `build/codepick` runs from there without installing.
+The easy way needs only Docker. It builds, tests and packs everything into `dist/`, exactly
+as GitHub does:
 
-    make check
+    packaging/build.sh
+    packaging/try.sh debian:12          # installs the result in a fresh system
 
-runs all tests in temporary home folders and on invisible displays. It also needs Xvfb,
-xauth, xdotool and desktop-file-utils. Your own projects and settings are not touched.
-There is no automatic check on GitHub yet, so please run it before a pull request.
+To work on the code, install the tools. On Arch or CachyOS:
+
+    sudo pacman -S --needed base-devel git clang lld gtk3 json-glib sqlite python python-gobject \
+      librsvg libdbusmenu-glib xdg-utils gettext rust \
+      xorg-server-xvfb xorg-xauth xdotool desktop-file-utils
+
+plus [Blood 0.0.26](https://github.com/anomalyco/blood/releases) in PATH and Rust 1.98 or
+later. For other systems, `packaging/Dockerfile` lists the Debian packages.
+
+    make                         # builds into build/, run build/codepick from there
+    make check                   # all tests
+    python3 install.py --tray    # installs your build into your home folder
+
+Tests use temporary home folders and invisible displays. Your own projects and settings are
+not touched. GitHub runs the same checks for every pull request.
 
 ## Commits and versions
 
@@ -23,6 +36,9 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org), vers
     python3 release.py                     # version, CHANGELOG.md, commit and tag
 
 Before 1.0, `feat` and breaking changes raise the minor number, everything else the patch.
+
+Pushing the tag is the release: `git push --follow-tags`. GitHub builds, tests, installs
+the packages in fresh systems and only then publishes them.
 
 ## Texts and translations
 
