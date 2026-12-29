@@ -1,0 +1,79 @@
+namespace codepick
+
+priv const USAGE: str = "codepick-core: Projektstand als JSON, unabhängig von der Oberfläche
+
+  tools                                        installierte Agenten und Terminals
+  context PFAD [--seen SHA]                    Stand eines Projekts
+  overview                                     je Zeile SHA<TAB>PFAD von stdin, je Zeile ein Stand
+  brief PFAD --agent ID [--seen SHA]           Briefing mit KI erstellen, danach Stand ausgeben
+  material PFAD [--seen SHA]                   zeigt genau, was die KI bekäme
+  plan PFAD [--agent ID] [--terminal ID] [--session last|ID]
+"
+
+@derive(std.Json)
+priv struct Failure { error: str }
+
+/// One option value, `""` when absent.
+pub fn option(args: Vec<str>, name: str) -> str {
+    for i in 0..args.len() {
+        if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() }
+    }
+    ""
+}
+
+priv fn folder(path: str) -> str needs { std.sys.Fs } {
+    let real = std.sys.Fs.resolve(path) ?? path.clone()
+    let file = try { std.sys.Fs.stat(real)?.kind is .File } catch { std.sys.IoError { .. } => false }
+    if file { std.path.parent(real) ?? real } else { real }
+}
+
+priv fn seconds_now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
+
+priv fn read_all() -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(1048576)?)
+}
+
+priv fn overview() needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let index = codex_index(80)
+    for line in read_all()?.lines() {
+        let tab = line.find("\t") ?? line.len()
+        if tab >= line.len() { continue }
+        let path = line[tab + 1..line.len()].clone()
+        let c = gather(path, folder(path), line[0..tab], seconds_now(), index, 1)
+        std.sys.Stdio.write_out("${std.json.encode(c)}\n")?
+    }
+}
+
+priv fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let verb = args.get_cloned(0) ?? ""
+    if verb == "tools" { std.sys.Stdio.write_out("${std.json.encode(detect())}\n")?; return 0 }
+    if verb == "overview" { overview()?; return 0 }
+    let path = args.get_cloned(1) ?? ""
+    let known = verb == "context" || verb == "brief" || verb == "material" || verb == "plan"
+    if !known || path.is_empty() { std.sys.Stdio.eprintln(USAGE); return 2 }
+    let dir = folder(path)
+    if verb == "plan" {
+        let p = plan(dir, option(args, "--agent"), option(args, "--terminal"), option(args, "--session"))
+        std.sys.Stdio.write_out("${std.json.encode(p)}\n")?
+        return if p.error.is_empty() { 0 } else { 1 }
+    }
+    let seen = option(args, "--seen")
+    let c = gather(path, dir, seen, seconds_now(), codex_index(200), 3)
+    if verb == "material" { std.sys.Stdio.write_out(material(c))?; return 0 }
+    if verb == "brief" {
+        let problem = make_brief(c, option(args, "--agent"), seconds_now())?
+        if !problem.is_empty() { std.sys.Stdio.write_out("${std.json.encode(Failure { error: problem })}\n")?; return 1 }
+        c = gather(path, dir, seen, seconds_now(), codex_index(200), 3)
+    }
+    std.sys.Stdio.write_out("${std.json.encode(c)}\n")?
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    try { dispatch(std.os.args())? } catch {
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("codepick-core: ${path}: ${std.sys.IoKind.message(kind)}")
+            1
+        },
+    }
+}

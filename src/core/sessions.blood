@@ -1,0 +1,210 @@
+namespace codepick
+
+/// One conversation a coding agent stored for a project.
+@derive(std.Json)
+pub struct Session {
+    pub agent: str,
+    pub id: str,
+    pub title: str,
+    pub ask: str,
+    pub reply: str,
+    pub at: i64,
+    pub question: bool,
+}
+
+/// A Codex transcript and the folder it ran in.
+pub struct Rollout {
+    pub cwd: str,
+    pub id: str,
+    pub path: str,
+    pub at: i64,
+}
+
+priv struct Found {
+    path: str,
+    id: str,
+    at: i64,
+}
+
+priv const TAIL: u64 = 786432
+
+pub fn home() -> str needs { std.sys.Env } {
+    std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? ""
+}
+
+priv fn listing(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+}
+
+/// `len` bytes from the start, or from the end when `tail` is set.
+priv fn part(path: str, len: u64, tail: bool) -> str needs { std.sys.Fs } {
+    let into = std.bytes.Bytes.new()
+    try {
+        let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let size = std.sys.Fs.size(fd)?
+        let at = if tail && size > len { size - len } else { 0 }
+        let _ = std.sys.Fs.read_at(fd, at, len, mut into)?
+    } catch { std.sys.IoError { .. } => into.clear() }
+    std.text.from_utf8_lossy(into.view_of())
+}
+
+priv fn seconds(stamp: str, fallback: i64) -> i64 {
+    let t = std.time.parse_rfc3339(stamp) ?? std.time.Timestamp { ns: 0 }
+    if t.ns == 0 { fallback } else { t.ns / 1000000000 }
+}
+
+/// Joins the text blocks of a message, whichever of the two agents wrote it.
+priv fn message_text(content: std.json.Cursor) -> str fails { std.json.Bad } {
+    if content.kind()? is .Str { return content.as_str()? }
+    let out = ""
+    let items = content
+    while items.next_elem()? is .Some(item) {
+        let kind = item.str_or("type", "")?
+        if kind == "text" || kind == "input_text" || kind == "output_text" {
+            if !out.is_empty() { out.push("\n") }
+            out.push(item.str_or("text", "")?)
+        }
+    }
+    out
+}
+
+priv fn claude_line(line: str, project: str, mut s: Session, mut foreign: bool) fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(line))
+    let kind = c.str_or("type", "")?
+    if kind == "ai-title" { s.title = c.str_or("aiTitle", "")?; return }
+    if kind == "custom-title" { s.title = c.str_or("customTitle", "")?; return }
+    if kind == "last-prompt" { s.ask = c.str_or("lastPrompt", "")?; return }
+    if kind != "user" && kind != "assistant" { return }
+    if c.bool_or("isSidechain", false)? { return }
+    let cwd = c.str_or("cwd", "")?
+    if !cwd.is_empty() && !under(cwd, project) { foreign = true; return }
+    s.at = seconds(c.str_or("timestamp", "")?, s.at)
+    let text = message_text(c.field("message")?.field("content")?)?
+    if text.trim().is_empty() { return }
+    if kind == "assistant" { s.reply = text; s.question = asks(s.reply) }
+    else if !text.starts_with("<") {
+        s.question = false
+        if s.ask.is_empty() { s.ask = text }
+    }
+}
+
+/// The newest Claude Code conversations of `project`, newest first.
+pub fn claude_sessions(project: str, max: u64) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
+    let base = std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? std.path.join(home(), ".claude")
+    let dir = std.path.join(std.path.join(base, "projects"), claude_slug(project))
+    let files: Vec<Found> = []
+    for e in listing(dir) {
+        if !e.name.ends_with(".jsonl") { continue }
+        let path = std.path.join(dir, e.name)
+        let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(path)? }
+        let .Some(st) = stat else { continue }
+        files.push(Found { path: path, id: e.name[0..e.name.len() - 6].clone(), at: st.modified.ns / 1000000000 })
+    }
+    files.sort_by({ a, b => std.Ord.cmp(b.at, a.at) })
+    let out: Vec<Session> = []
+    for f in files {
+        if out.len() >= max { break }
+        let s = Session { agent: "claude", id: f.id.clone(), title: "", ask: "", reply: "", at: f.at, question: false }
+        let foreign = false
+        for line in part(f.path, TAIL, true).lines() {
+            if !line.starts_with("{") { continue }
+            try { claude_line(line, project, mut s, mut foreign)? } catch { std.json.Bad { .. } => {} }
+        }
+        if foreign || (s.ask.is_empty() && s.reply.is_empty()) { continue }
+        out.push(finish(move s))
+    }
+    out
+}
+
+priv fn finish(move s: Session) -> Session {
+    let title = if s.title.is_empty() { clip(s.ask, 90) } else { clip(s.title, 120) }
+    Session { agent: s.agent.clone(), id: s.id.clone(), title: title, ask: clip(s.ask, 600), reply: clip_raw(s.reply, 1800), at: s.at, question: s.question }
+}
+
+/// Reads a string field out of a possibly truncated JSON line.
+priv fn peek(head: str, key: str) -> str {
+    let mark = "\"${key}\":"
+    let at = head.find(mark) ?? head.len()
+    if at == head.len() { return "" }
+    let from = at + mark.len()
+    std.json.get_str(std.bytes.of_str(head), mut from) ?? ""
+}
+
+/// Indexes the newest `max` Codex transcripts by folder.
+pub fn codex_index(max: u64) -> Vec<Rollout> needs { std.sys.Fs, std.sys.Env } {
+    let base = std.path.join(std.sys.Env.var("CODEX_HOME") ?? std.path.join(home(), ".codex"), "sessions")
+    let out: Vec<Rollout> = []
+    for year in newest(base) {
+        for month in newest(year) {
+            for day in newest(month) {
+                for path in newest(day) {
+                    if !path.ends_with(".jsonl") { continue }
+                    if out.len() >= max { return out }
+                    let head = part(path, 8192, false)
+                    let source = peek(head, "thread_source")
+                    if !source.is_empty() && source != "user" { continue }
+                    let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(path)? }
+                    let .Some(st) = stat else { continue }
+                    out.push(Rollout { cwd: peek(head, "cwd"), id: peek(head, "id"), path: path.clone(), at: st.modified.ns / 1000000000 })
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn newest(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for e in listing(dir) { names.push(std.path.join(dir, e.name)) }
+    names.sort_by({ a, b => std.Ord.cmp(b, a) })
+    names
+}
+
+priv fn codex_line(line: str, mut s: Session) fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(line))
+    if c.str_or("type", "")? != "response_item" { return }
+    let p = c.field("payload")?
+    if p.str_or("type", "")? != "message" { return }
+    let role = p.str_or("role", "")?
+    if role != "user" && role != "assistant" { return }
+    let text = message_text(p.field("content")?)?
+    if text.trim().is_empty() || text.starts_with("<") || text.starts_with("# AGENTS.md") { return }
+    s.at = seconds(c.str_or("timestamp", "")?, s.at)
+    if role == "user" { s.ask = text; s.question = false } else { s.reply = text; s.question = asks(s.reply) }
+}
+
+priv fn codex_title(id: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let base = std.sys.Env.var("CODEX_HOME") ?? std.path.join(home(), ".codex")
+    let title = ""
+    for line in part(std.path.join(base, "session_index.jsonl"), TAIL, true).lines() {
+        if line.contains(id) { title = peek(line, "thread_name") }
+    }
+    title
+}
+
+pub fn codex_sessions(index: Vec<Rollout>, project: str, max: u64) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Session> = []
+    for r in index {
+        if out.len() >= max { break }
+        // Everything lies below the home folder, so there only exact matches count.
+        if r.id.is_empty() || !(r.cwd == project || (project != home() && under(r.cwd, project))) { continue }
+        let s = Session { agent: "codex", id: r.id.clone(), title: codex_title(r.id), ask: "", reply: "", at: r.at, question: false }
+        for line in part(r.path, TAIL, true).lines() {
+            if !line.starts_with("{") { continue }
+            try { codex_line(line, mut s)? } catch { std.json.Bad { .. } => {} }
+        }
+        if s.ask.is_empty() && s.reply.is_empty() { continue }
+        out.push(finish(move s))
+    }
+    out
+}
+
+/// Conversations of every readable agent, newest first.
+pub fn sessions(index: Vec<Rollout>, project: str, max: u64) -> Vec<Session> needs { std.sys.Fs, std.sys.Env } {
+    let out = claude_sessions(project, max)
+    for s in codex_sessions(index, project, max) { out.push(s.clone()) }
+    out.sort_by({ a, b => std.Ord.cmp(b.at, a.at) })
+    while out.len() > max { let _ = out.pop() ?? break }
+    out
+}

@@ -1,1 +1,6 @@
-Package { name: "codepick", ffi: Ffi { symbols: ["cp_score"] } }
+Package {
+    name: "codepick"
+    version: "0.1.0"
+    entry: "codepick.main"
+    ffi: Ffi { symbols: ["cp_score"] }
+}

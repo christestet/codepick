@@ -1,0 +1,104 @@
+namespace codepick
+
+test "clip keeps characters whole" {
+    assert clip("a\n b\t c", 20) == "a b c"
+    assert clip("ääää", 3) == "ä…"
+    assert clip("", 5) == ""
+}
+
+test "redact hides credentials and keeps prose" {
+    assert redact("nimm sk-abcdefgh12345 dafür") == "nimm sk-*** dafür"
+    assert redact("API_KEY=abcdefgh1234\nok") == "API_KEY=***\nok"
+    assert redact("task-list und sk-kurz") == "task-list und sk-kurz"
+    assert !redact("sk-aaaaaaaaaa sk-bbbbbbbbbb").contains("bbbb")
+}
+
+test "claude folder names" {
+    assert claude_slug("/home/me/My.App_ü") == "-home-me-My-App--"
+}
+
+test "questions hand the turn back" {
+    assert asks("Fertig.\n\nSoll ich pushen?\n")
+    assert !asks("Warum? Darum.\nFertig.")
+    assert !asks("")
+}
+
+test "folder containment respects separators" {
+    assert under("/a/b", "/a/b")
+    assert under("/a/b/c", "/a/b")
+    assert !under("/a/bc", "/a/b")
+}
+
+test "relative times" {
+    assert ago(1000, 990) == "gerade eben"
+    assert ago(10000, 6400) == "vor 60 Min"
+    assert ago(864000, 0) == "vor 10 Tagen"
+    assert ago(0, 500) == "gerade eben"
+}
+
+test "status counts renames once and reads the branch" {
+    let r = Repo {}
+    parse_status("## feature/x...origin/feature/x [ahead 12, behind 1]\0 M a.txt\0R  new\0old\0?? dir/\0", mut r)
+    assert r.branch == "feature/x"
+    assert r.ahead == 12
+    assert r.dirty == 3
+    let fresh = Repo {}
+    parse_status("## No commits yet on main\0", mut fresh)
+    assert fresh.branch == "main"
+    assert fresh.dirty == 0
+}
+
+test "log separates agent and human commits" {
+    let us = "\x1f"
+    let raw = "\x1eaaa1111${us}100${us}Ada <a@b.c> Claude <noreply@anthropic.com>${us}feat: x${us}Weil es schneller ist.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n${us}\n\n3\t1\tsrc/a\n-\t-\tbild.png\n\x1ebbb2222${us}90${us}Claude Monet <cm@example.org> ${us}fix: y${us}${us}\n\n1\t0\tb\n"
+    let log = parse_log(raw)
+    assert log.len() == 2
+    assert log[0].agent
+    assert log[0].added == 3
+    assert log[0].removed == 1
+    assert log[0].why == "Weil es schneller ist."
+    assert !log[1].agent
+}
+
+test "state is derived by urgency" {
+    let s = Session { agent: "codex", id: "1", title: "Suche", ask: "Baue Suche", reply: "Welche?", at: 1000, question: true }
+    let r = Repo { present: true, head: "abc", branch: "main", dirty: 2, last: "feat: a", last_at: 900 }
+    let c = assess("/p", 1060, r, [s], .None)
+    assert c.level == "question"
+    assert c.label.starts_with("Codex wartet auf Antwort")
+    assert c.headline == "Suche"
+    assert assess("/p", 1060, r, [], .None).level == "dirty"
+    assert assess("/p", 1060, Repo {}, [], .None).level == "none"
+    assert assess("/p", 1060, Repo {}, [], .None).label == ""
+}
+
+test "answers survive fences and reject junk" {
+    let raw = "Hier:\n```json\n{\"goal\":\"g\",\"state\":\"s\",\"changed\":[\"a\"],\"why\":\"w\",\"open\":[],\"next\":\"Teste\",\"check\":[\"q\"]}\n```"
+    let b = parse_answer(raw, "/p", "m", "claude", 5)
+    assert b.is_some()
+    if b is .Some(x) { assert x.next == "Teste"; assert x.mark == "m" }
+    assert parse_answer("kein json", "/p", "m", "claude", 5).is_none()
+    assert parse_answer("} {", "/p", "m", "claude", 5).is_none()
+}
+
+test "a changed state makes the briefing stale" {
+    let r = Repo { present: true, head: "abc" }
+    let b = Brief { path: "/p", mark: fingerprint(r, []), at: 1, by: "claude", goal: "", state: "", changed: [], why: "", open: [], next: "Weiter", check: [] }
+    let fresh = assess("/p", 10, r, [], .Some(b.clone()))
+    assert !fresh.stale
+    assert fresh.headline == "Weiter"
+    let moved = Repo { present: true, head: "def", last: "feat: neu" }
+    let old = assess("/p", 10, moved, [], .Some(b))
+    assert old.stale
+    assert old.headline == "feat: neu"
+}
+
+test "start plans keep every argument separate" {
+    for t in terminals() {
+        let argv = arrange(t, "/usr/bin/${t.id}", "/tmp/a b; $$x", "/opt/bin/claude", ["--resume", "id"])
+        assert argv[argv.len() - 1] == "id"
+        assert argv[argv.len() - 3] == "/opt/bin/claude"
+        assert argv[argv.len() - 4] == "/opt/bin"
+        assert arrange(t, "/usr/bin/x", "/tmp", "", []).len() == 1 + t.open.len()
+    }
+}

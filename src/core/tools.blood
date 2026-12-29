@@ -1,0 +1,132 @@
+namespace codepick
+
+/// A coding agent that runs in a terminal. Adding one is one line in [[agents]].
+pub struct Agent {
+    pub id: str,
+    pub name: str,
+    /// Arguments that reopen the newest conversation in the folder.
+    pub again: Vec<str>,
+    /// Arguments before a conversation id; empty when ids are not supported.
+    pub resume: Vec<str>,
+}
+
+pub fn agents() -> Vec<Agent> {
+    [
+        Agent { id: "claude", name: "Claude Code", again: ["--continue"], resume: ["--resume"] },
+        Agent { id: "codex", name: "Codex", again: ["resume", "--last"], resume: ["resume"] },
+        Agent { id: "opencode", name: "OpenCode", again: ["--continue"], resume: ["--session"] },
+    ]
+}
+
+/// A terminal and the arguments before the folder and before the command.
+pub struct Terminal {
+    pub id: str,
+    pub name: str,
+    /// `{}` stands for the folder.
+    pub open: Vec<str>,
+    pub run: Vec<str>,
+}
+
+pub fn terminals() -> Vec<Terminal> {
+    [
+        Terminal { id: "ghostty", name: "Ghostty", open: ["--working-directory={}"], run: ["-e"] },
+        Terminal { id: "kitty", name: "kitty", open: ["--directory", "{}"], run: [] },
+        Terminal { id: "alacritty", name: "Alacritty", open: ["--working-directory", "{}"], run: ["-e"] },
+        Terminal { id: "wezterm", name: "WezTerm", open: ["start", "--cwd", "{}"], run: ["--"] },
+        Terminal { id: "foot", name: "foot", open: ["--working-directory={}"], run: [] },
+        Terminal { id: "ptyxis", name: "Ptyxis", open: ["--new-window", "--working-directory={}"], run: ["--"] },
+        Terminal { id: "gnome-terminal", name: "GNOME Terminal", open: ["--working-directory={}"], run: ["--"] },
+        Terminal { id: "konsole", name: "Konsole", open: ["--workdir", "{}"], run: ["-e"] },
+        Terminal { id: "xdg-terminal-exec", name: "Systemstandard", open: [], run: [] },
+        Terminal { id: "xterm", name: "XTerm", open: [], run: ["-e"] },
+    ]
+}
+
+@derive(std.Json)
+pub struct Tool {
+    pub id: str,
+    pub name: str,
+    pub path: str,
+}
+
+@derive(std.Json)
+pub struct Tools {
+    pub agents: Vec<Tool>,
+    pub terminals: Vec<Tool>,
+}
+
+@derive(std.Json)
+pub struct Plan {
+    pub argv: Vec<str>,
+    pub cwd: str,
+    pub error: str,
+}
+
+/// PATH first, then the usual per-user folders: desktop launchers often start with a short PATH.
+pub fn locate(id: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.which(id, std.sys.WhichMode.BinaryOnly) is .Some(p) { return .Some(p) }
+    let h = home()
+    if h.is_empty() { return .None }
+    for dir in [".local/bin", ".opencode/bin", ".bun/bin", ".npm-global/bin", ".cargo/bin", ".local/share/mise/shims", ".volta/bin"] {
+        let p = std.path.join(std.path.join(h, dir), id)
+        if std.sys.which(p, std.sys.WhichMode.BinaryOnly) is .Some(hit) { return .Some(hit) }
+    }
+    for dir in ["/usr/local/bin", "/opt/homebrew/bin"] {
+        if std.sys.which(std.path.join(dir, id), std.sys.WhichMode.BinaryOnly) is .Some(hit) { return .Some(hit) }
+    }
+    .None
+}
+
+pub fn detect() -> Tools needs { std.sys.Env, std.sys.Fs } {
+    let t = Tools { agents: [], terminals: [] }
+    for a in agents() {
+        if locate(a.id) is .Some(p) { t.agents.push(Tool { id: a.id.clone(), name: a.name.clone(), path: p }) }
+    }
+    for x in terminals() {
+        if locate(x.id) is .Some(p) { t.terminals.push(Tool { id: x.id.clone(), name: x.name.clone(), path: p }) }
+    }
+    t
+}
+
+/// Keeps the window usable after the agent exits and puts the agent's folder on PATH.
+priv const WRAP: str = "PATH=\"$$1:$$PATH\"; export PATH; shift; \"$$@\"; exec \"$${SHELL:-sh}\""
+
+/// The arguments for one start. Pure, so every front end and platform can test it.
+pub fn arrange(t: Terminal, terminal: str, dir: str, agent: str, args: Vec<str>) -> Vec<str> {
+    let argv: Vec<str> = [terminal.clone()]
+    for a in t.open { argv.push(a.replace("{}", dir)) }
+    if agent.is_empty() { return argv }
+    for a in t.run { argv.push(a.clone()) }
+    for a in ["sh", "-c", WRAP, "codepick", std.path.parent(agent) ?? "/usr/bin", agent.clone()] { argv.push(a.clone()) }
+    for a in args { argv.push(a.clone()) }
+    argv
+}
+
+/// `session` is empty for a fresh start, `last` for the newest conversation, else an id.
+pub fn plan(dir: str, agent: str, terminal: str, session: str) -> Plan needs { std.sys.Env, std.sys.Fs } {
+    let bad = Plan { argv: [], cwd: dir.clone(), error: "" }
+    let bin = ""
+    let args: Vec<str> = []
+    if !agent.is_empty() {
+        let known = false
+        for a in agents() {
+            if a.id != agent { continue }
+            known = true
+            let extra = if session.is_empty() { [] } else if session == "last" { a.again.clone() } else { a.resume.clone() }
+            for x in extra { args.push(x.clone()) }
+            if !session.is_empty() && session != "last" { args.push(session.clone()) }
+            bin = locate(a.id) ?? ""
+            if bin.is_empty() { bad.error = "${a.name} ist nicht installiert." }
+        }
+        if !known { bad.error = "Unbekannter Agent: ${agent}" }
+        if !bad.error.is_empty() { return bad }
+    }
+    for wanted in [true, false] {
+        for t in terminals() {
+            if wanted && t.id != terminal { continue }
+            if locate(t.id) is .Some(p) { return Plan { argv: arrange(t, p, dir, bin, args), cwd: dir.clone(), error: "" } }
+        }
+    }
+    bad.error = "Kein unterstütztes Terminal gefunden."
+    bad
+}
