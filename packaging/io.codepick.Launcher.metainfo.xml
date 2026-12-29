@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.codepick.Launcher</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Codepick</name>
+  <summary>Open projects and see where they stand</summary>
+  <summary xml:lang="de">Projekte öffnen und ihren Stand sehen</summary>
+  <description>
+    <p>Codepick opens any local project from the keyboard and shows where you left off: Git state, briefings and past sessions of coding agents such as Claude Code, Codex and OpenCode.</p>
+    <p xml:lang="de">Codepick öffnet jedes lokale Projekt per Tastatur und zeigt, wo du stehst: Git-Stand, Briefings und vergangene Sitzungen von Coding-Agenten wie Claude Code, Codex und OpenCode.</p>
+  </description>
+  <launchable type="desktop-id">io.codepick.Launcher.desktop</launchable>
+  <developer id="io.github.christestet"><name>christestet</name></developer>
+  <url type="homepage">https://github.com/christestet/codepick</url>
+  <url type="bugtracker">https://github.com/christestet/codepick/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

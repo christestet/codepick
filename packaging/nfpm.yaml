@@ -1,0 +1,51 @@
+# Turns the tree of `make install` into packages. Called by packaging/package.sh.
+name: codepick
+arch: amd64
+platform: linux
+version: ${VERSION}
+maintainer: christestet <25032451+christestet@users.noreply.github.com>
+description: Open projects from the keyboard and see where they stand
+homepage: https://github.com/christestet/codepick
+license: MIT
+section: devel
+contents:
+  - src: ${STAGE}
+    dst: /
+    type: tree
+    expand: true
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.36)
+      - libgtk-3-0t64 | libgtk-3-0
+      - libjson-glib-1.0-0
+      - libsqlite3-0
+      - libdbusmenu-glib4
+      - python3
+      - git
+    recommends:
+      - adwaita-icon-theme
+      - xdg-utils
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_2.36)(64bit)
+      - libgtk-3.so.0()(64bit)
+      - libjson-glib-1.0.so.0()(64bit)
+      - libsqlite3.so.0()(64bit)
+      - libdbusmenu-glib.so.4()(64bit)
+      - python3
+      - git
+    recommends:
+      - adwaita-icon-theme
+      - xdg-utils
+  archlinux:
+    depends:
+      - glibc
+      - gtk3
+      - json-glib
+      - sqlite
+      - libdbusmenu-glib
+      - python
+      - git
+      - adwaita-icon-theme
+      - xdg-utils
