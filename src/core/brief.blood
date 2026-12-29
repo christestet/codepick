@@ -72,7 +72,7 @@ pub fn assess(path: str, now: i64, r: Repo, ss: Vec<Session>, b: Option<Brief>) 
         }
     }
     let more = if r.commits.len() >= COMMIT_LIMIT { "+" } else { "" }
-    if unseen > 0 { parts.push("${if unseen == 1 { "1 neuer Agent-Commit" } else { "${unseen}${more} neue Agent-Commits" }} (${lines} Zeilen)") }
+    if unseen > 0 { parts.push("${if unseen == 1 { "1 neuer Agent-Commit" } else { "${unseen}${more} neue Agent-Commits" }} (${plural(lines, "Zeile", "Zeilen")})") }
     if r.dirty > 0 { parts.push(plural(r.dirty, "offene Änderung", "offene Änderungen")) }
     if r.ahead > 0 { parts.push("${r.ahead} nicht gepusht") }
     if parts.is_empty() && r.present && at > 0 { parts.push("Alles committet") }
@@ -106,8 +106,9 @@ priv fn brief_file(path: str) -> str needs { std.sys.Env } {
 }
 
 pub fn read_brief(path: str) -> Option<Brief> needs { std.sys.Env, std.sys.Fs } {
-    let text = try { std.sys.Fs.read_text(brief_file(path))? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
-    if text.is_empty() { return .None }
+    let raw: Option<Vec<u8>> = try { std.sys.Fs.read(brief_file(path))? }
+    let .Some(bytes) = raw else { return .None }
+    let text = std.text.from_utf8_lossy(bytes)
     let b: Option<Brief> = try { std.json.decode<Brief>(text)? }
     let .Some(x) = b else { return .None }
     if x.path == path { .Some(x) } else { .None }
