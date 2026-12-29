@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 (2026-12-29)
+
+### Added
+
+- **install:** packages for Debian, Fedora and Arch, install script and uninstall
+- **settings:** start the panel icon at login
+
 ## 0.6.0 (2026-12-29)
 
 ### Added
