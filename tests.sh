@@ -24,6 +24,8 @@ git add src/search.rs
 git -c user.email=test@example.invalid -c user.name=Tests commit -qm 'Treffer nach Relevanz sortiert'
 printf '// test\n' >> src/search.rs
 cd - >/dev/null
+git -C "$tmp/Work/Signal" init -q -b "a-very-long-branch-name-that-would-otherwise-stretch-the-window-far-beyond-its-width"
+touch "$tmp/Work/Signal/new"
 python3 - <<'PY'
 from pathlib import Path
 import sqlite3,json,os
@@ -59,6 +61,10 @@ win=$(timeout 8 xdotool search --sync --onlyvisible --name '^Codepick$' | head -
 xdotool windowfocus "$win"
 xdotool mousemove 10 10
 if [[ -n ${PREVIEW:-} ]]; then sleep .4; import -window "$win" "$PREVIEW"; fi
+# Selecting a project must not resize the window. Five steps lead back to the first.
+for _ in 1 2 3 4 5; do xdotool key Down; sleep .3; xdotool getwindowgeometry "$win" | grep Geometry; done | sort -u > "$HOME/sizes"
+test "$(wc -l < "$HOME/sizes")" = 1
+xdotool key ctrl+l
 xdotool key ctrl+m
 sleep .35
 dialog=$(timeout 3 xdotool search --onlyvisible --name '^Edit project$' |head -1)
@@ -111,6 +117,18 @@ cp "$tmp/bin/code" "$tmp/bin/zed"
 build/codepick --open "$tmp/Codepick"
 sleep .2
 test "$(cat "$tmp/opened")" = "$tmp/Codepick"
+NO_AT_BRIDGE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a bash -eu <<'UI'
+want=$("$HOME/.local/bin/codepick" --search '' | sed -n 2p)
+"$HOME/.local/bin/codepick" &
+pid=$!
+win=$(timeout 8 xdotool search --sync --onlyvisible --name '^Codepick$' | head -1)
+xdotool windowfocus "$win"
+sleep .3
+xdotool key ctrl+2
+wait "$pid"
+sleep .2
+test "$(tail -1 "$HOME/opened")" = "$want"
+UI
 echo "Resume, note search and IDE selection OK"
 echo 'GUI and index OK'
 

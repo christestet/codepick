@@ -115,19 +115,30 @@ static GtkWidget *label(const char *text, const char *css) {
   gtk_style_context_add_class(gtk_widget_get_style_context(w), css);
   return w;
 }
+static char *short_path(const char *path) {
+  const char *home = g_get_home_dir();
+  return g_str_has_prefix(path, home) && path[strlen(home)] == '/'
+             ? g_strconcat("~", path + strlen(home), NULL)
+             : g_strdup(path);
+}
 static void pack(GtkWidget *box, GtkWidget *child, gboolean expand) {
   gtk_box_pack_start(GTK_BOX(box), child, expand, TRUE, 0);
 }
 static void destroy_row(GtkWidget *row, gpointer data) {
   gtk_widget_destroy(row);
 }
-static GtkWidget *placeholder, *empty, *open_btn, *actions_btn;
+static GtkWidget *placeholder, *empty_title, *empty_hint, *story, *open_btn, *actions_btn;
 static int selected(void) {
   GtkListBoxRow *r = gtk_list_box_get_selected_row(GTK_LIST_BOX(list));
   return r ? gtk_list_box_row_get_index(r) : -1;
 }
 static void style(GtkWidget *w, const char *name) {
   gtk_style_context_add_class(gtk_widget_get_style_context(w), name);
+}
+// Long text must not widen the window: ask for nothing, take what is there.
+static void yield(GtkWidget *w) {
+  gtk_label_set_ellipsize(GTK_LABEL(w), PANGO_ELLIPSIZE_END);
+  gtk_label_set_max_width_chars(GTK_LABEL(w), 1);
 }
 static GtkWidget *keycap(const char *s) {
   GtkWidget *cap = label(s, "key");
@@ -143,7 +154,8 @@ static void select_at(int i) {
   GtkAllocation a;
   gtk_widget_get_allocation(GTK_WIDGET(r), &a);
   gtk_adjustment_clamp_page(
-      gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)), a.y,
+      gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)),
+      i ? a.y : 0, // with the heading above the first row
       a.y + a.height);
 }
 #include "agent.h"
@@ -156,12 +168,23 @@ static GtkWidget *new_row(guint i) {
   gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
   style(icon, "badge");
   pack(box, icon, FALSE);
-  GtkWidget *name = label("", "project"), *path = label("", "detail");
-  pack(v, name, FALSE);
-  pack(v, path, FALSE);
-  GtkWidget *note = label("", "memo"), *ide = label("", "detail");
+  GtkWidget *name = label("", "project"), *path = label("", "detail"),
+            *ide = label("", "detail"),
+            *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
   gtk_label_set_max_width_chars(GTK_LABEL(ide), 16);
-  gtk_label_set_ellipsize(GTK_LABEL(note), PANGO_ELLIPSIZE_END);
+  gtk_widget_set_valign(ide, GTK_ALIGN_CENTER);
+  gtk_widget_set_valign(v, GTK_ALIGN_CENTER);
+  gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_END);
+  // The name keeps its width; the path gives way first.
+  gtk_label_set_max_width_chars(GTK_LABEL(name), 34);
+  yield(path);
+  gtk_widget_set_valign(path, GTK_ALIGN_BASELINE);
+  gtk_widget_set_valign(name, GTK_ALIGN_BASELINE);
+  pack(top, name, FALSE);
+  pack(top, path, TRUE);
+  pack(v, top, FALSE);
+  GtkWidget *note = label("", "memo");
+  yield(note);
   pack(v, note, FALSE);
   g_object_set_data(G_OBJECT(row), "memo", note);
   g_object_set_data(G_OBJECT(row), "ide", ide);
@@ -171,7 +194,8 @@ static GtkWidget *new_row(guint i) {
     char n[8];
     g_snprintf(n, sizeof n, "%u", i + 1);
     GtkWidget *keys = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    pack(keys, keycap(_("Alt")), FALSE);
+    gtk_widget_set_valign(keys, GTK_ALIGN_CENTER);
+    pack(keys, keycap(_("Ctrl")), FALSE);
     pack(keys, keycap(n), FALSE);
     pack(box, keys, FALSE);
   }
@@ -191,10 +215,13 @@ static void render(void) {
       ngettext("%u project", "%u projects", hits->len), hits->len);
   gtk_label_set_text(GTK_LABEL(count_label), count);
   gtk_label_set_text(GTK_LABEL(footer), "");
-  gtk_label_set_text(
-      GTK_LABEL(empty),
-      all->len ? _("No matches\nTry a shorter name or part of the path.")
-               : _("No projects yet\nAdd a folder with +."));
+  gtk_label_set_text(GTK_LABEL(empty_title),
+                     all->len ? _("No matches") : _("No projects yet"));
+  gtk_label_set_text(GTK_LABEL(empty_hint),
+                     all->len ? _("Try a shorter name or part of the path.")
+                              : _("Add a folder with +."));
+  // Hidden but still there, so that the window keeps its size.
+  gtk_widget_set_opacity(story, hits->len ? 1 : 0);
   gtk_widget_set_sensitive(agent_btn, hits->len > 0);
   gtk_widget_set_sensitive(brief_btn, hits->len > 0);
   gtk_widget_set_sensitive(open_btn, hits->len > 0);
@@ -221,11 +248,7 @@ static void render(void) {
                                      : "folder-symbolic",
                                  GTK_ICON_SIZE_BUTTON);
     gtk_label_set_text(g_object_get_data(G_OBJECT(r), "name"), p->name);
-    const char *home = g_get_home_dir();
-    g_autofree char *s =
-        g_str_has_prefix(p->path, home) && p->path[strlen(home)] == '/'
-            ? g_strconcat("~", p->path + strlen(home), NULL)
-            : g_strdup(p->path);
+    g_autofree char *s = short_path(p->path);
     gtk_label_set_text(g_object_get_data(G_OBJECT(r), "path"), s);
 
     gtk_label_set_text(g_object_get_data(G_OBJECT(r), "ide"),
@@ -351,36 +374,44 @@ static void show_actions(GdkEvent *trigger) {
     return;
   Project *p = hits->pdata[i];
   GtkWidget *menu = gtk_menu_new();
-  const char *names[] = {_("Open"),
-                         _("Open in new window"),
-                         _("Start coding agent"),
-                         _("Continue last session"),
-                         _("Choose agent, session or terminal …"),
-                         _("Briefing"),
-                         _("Agent sessions"),
-                         p->pin ? _("Unpin") : _("Pin"),
-                         _("Open terminal"),
-                         _("Show in file manager"),
-                         _("Copy path"),
-                         _("Edit note and status"),
-                         _("Open with …"),
-                         _("Continue in file")};
-  const guint keys[] = {GDK_KEY_Return, GDK_KEY_Return, GDK_KEY_Return,
-                        GDK_KEY_Return, 'g', 'b', 's', 'p', 't', 'o', 'c', 'm', 'e',
-                        'r'};
-  const int acts[] = {0,   'n', 'a', 'w', 'g', 'b', 's', 'p',
-                      't', 'o', 'c', 'm', 'e', 'r'};
-  const GdkModifierType mods[] = {0, GDK_SHIFT_MASK, GDK_CONTROL_MASK,
-                                  GDK_CONTROL_MASK | GDK_SHIFT_MASK};
-  for (guint j = 0; j < G_N_ELEMENTS(names); j++) {
-    GtkWidget *item = gtk_menu_item_new_with_label(names[j]);
-    gtk_accel_label_set_accel(GTK_ACCEL_LABEL(gtk_bin_get_child(GTK_BIN(item))),
-                              keys[j],
-                              j < 4 ? mods[j] : GDK_CONTROL_MASK);
-    g_signal_connect(item, "activate", G_CALLBACK(run_action),
-                     GINT_TO_POINTER(acts[j]));
-    if (acts[j] == 'r')
-      gtk_widget_set_sensitive(item, resume_path != NULL);
+  // An empty name starts a new group.
+  const struct {
+    const char *name;
+    guint key;
+    GdkModifierType mods;
+    int act;
+  } items[] = {
+      {_("Open"), GDK_KEY_Return, 0, 0},
+      {_("Open in new window"), GDK_KEY_Return, GDK_SHIFT_MASK, 'n'},
+      {_("Continue in file"), 'r', GDK_CONTROL_MASK, 'r'},
+      {_("Open with …"), 'e', GDK_CONTROL_MASK, 'e'},
+      {0},
+      {_("Start coding agent"), GDK_KEY_Return, GDK_MOD1_MASK, 'a'},
+      {_("Continue last session"), GDK_KEY_Return,
+       GDK_MOD1_MASK | GDK_SHIFT_MASK, 'w'},
+      {_("Choose agent, session or terminal …"), 'g', GDK_CONTROL_MASK, 'g'},
+      {0},
+      {_("Briefing"), 'b', GDK_CONTROL_MASK, 'b'},
+      {_("Agent sessions"), 's', GDK_CONTROL_MASK, 's'},
+      {_("Edit note and status"), 'm', GDK_CONTROL_MASK, 'm'},
+      {p->pin ? _("Unpin") : _("Pin"), 'p', GDK_CONTROL_MASK, 'p'},
+      {0},
+      {_("Open terminal"), 't', GDK_CONTROL_MASK, 't'},
+      {_("Show in file manager"), 'o', GDK_CONTROL_MASK, 'o'},
+      {_("Copy path"), 'c', GDK_CONTROL_MASK, 'c'}};
+  for (guint j = 0; j < G_N_ELEMENTS(items); j++) {
+    GtkWidget *item = items[j].name
+                          ? gtk_menu_item_new_with_label(items[j].name)
+                          : gtk_separator_menu_item_new();
+    if (items[j].name) {
+      gtk_accel_label_set_accel(
+          GTK_ACCEL_LABEL(gtk_bin_get_child(GTK_BIN(item))), items[j].key,
+          items[j].mods);
+      g_signal_connect(item, "activate", G_CALLBACK(run_action),
+                       GINT_TO_POINTER(items[j].act));
+      if (items[j].act == 'r')
+        gtk_widget_set_sensitive(item, resume_path != NULL);
+    }
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
   }
   gtk_menu_attach_to_widget(GTK_MENU(menu), window, NULL);
@@ -415,7 +446,9 @@ static GtkWidget *button(const char *text, const char *a, const char *b) {
             *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
   style(btn, "flat");
   gtk_container_add(GTK_CONTAINER(btn), inner);
-  pack(inner, label(text, "command"), FALSE);
+  GtkWidget *name = label(text, "command");
+  gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_NONE);
+  pack(inner, name, TRUE);
   pack(inner, keycap(a), FALSE);
   if (b)
     pack(inner, keycap(b), FALSE);
@@ -446,11 +479,11 @@ static gboolean keys(GtkWidget *w, GdkEventKey *ev, gpointer data) {
       select_at((i + (int)hits->len + (k == GDK_KEY_Up ? -1 : 1)) %
                 (int)hits->len);
   } else if ((k == GDK_KEY_Return || k == GDK_KEY_KP_Enter) &&
-             (ev->state & GDK_CONTROL_MASK))
+             (ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK)))
     action(i, ev->state & GDK_SHIFT_MASK ? 'w' : 'a');
   else if (k == GDK_KEY_Return || k == GDK_KEY_KP_Enter)
     action(i, ev->state & GDK_SHIFT_MASK ? 'n' : 0);
-  else if ((ev->state & GDK_MOD1_MASK) && k >= '1' && k <= '9')
+  else if ((ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK)) && k >= '1' && k <= '9')
     action(k - '1', 0);
   else if ((ev->state & GDK_CONTROL_MASK) && (k == 'p' || k == 't' || k == 'o'))
     action(i, k);
@@ -468,6 +501,22 @@ static void present(GApplication *app, gpointer data) {
 static gboolean replaced(GApplication *app, gpointer data) {
   gtk_main_quit();
   return TRUE;
+}
+// GTK 3 knows only its theme name; the desktop's light or dark choice is separate.
+static void follow_color_scheme(void) {
+  GSettingsSchemaSource *source = g_settings_schema_source_get_default();
+  const char *id = "org.gnome.desktop.interface";
+  g_autoptr(GSettingsSchema) schema =
+      source ? g_settings_schema_source_lookup(source, id, TRUE) : NULL;
+  if (!schema || !g_settings_schema_has_key(schema, "color-scheme"))
+    return;
+  g_autoptr(GSettings) desktop = g_settings_new(id);
+  g_autoptr(GVariant) chosen = g_settings_get_user_value(desktop, "color-scheme");
+  if (chosen)
+    g_object_set(gtk_settings_get_default(),
+                 "gtk-application-prefer-dark-theme",
+                 !strcmp(g_variant_get_string(chosen, NULL), "prefer-dark"),
+                 NULL);
 }
 int main(int argc, char **argv) {
   if (argc == 2 && !strcmp(argv[1], "--version")) {
@@ -515,7 +564,10 @@ int main(int argc, char **argv) {
     argc = 1;
   }
   resume_script = g_build_filename(base, "resume.py", NULL);
+  // Matches the desktop entry, so that the shell shows name and icon.
+  g_set_prgname("io.codepick.Launcher");
   gtk_init(NULL, NULL);
+  follow_color_scheme();
   g_autoptr(GApplication) app =
       g_application_new("io.codepick.Palette",
                         G_APPLICATION_ALLOW_REPLACEMENT | G_APPLICATION_REPLACE);
@@ -538,9 +590,6 @@ int main(int argc, char **argv) {
                    !((Project *)all->pdata[all->len - 1])->pin;
   gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
   gtk_window_set_type_hint(GTK_WINDOW(window), GDK_WINDOW_TYPE_HINT_DIALOG);
-  gtk_window_set_default_size(GTK_WINDOW(window), 680,
-                              245 + 72 * MIN(6u, MAX(2u, all->len)) +
-                                  (mixed ? 34 : 0));
   gtk_window_set_position(GTK_WINDOW(window), GTK_WIN_POS_CENTER);
   g_signal_connect(window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
   g_signal_connect(window, "key-press-event", G_CALLBACK(keys), NULL);
@@ -553,6 +602,7 @@ int main(int argc, char **argv) {
       GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   gtk_container_add(GTK_CONTAINER(window), box);
+  gtk_widget_set_size_request(box, 720, -1);
   GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
   style(bar, "head");
   pack(bar,
@@ -590,23 +640,39 @@ int main(int argc, char **argv) {
   pack(box, scroll, TRUE);
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER,
                                  GTK_POLICY_AUTOMATIC);
+  // Whole rows only, so the last one is never cut in half.
+  int height = 56 * MIN(7u, MAX(4u, all->len)) + (mixed ? 70 : 35);
+  gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll),
+                                             height);
+  gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll),
+                                             height);
   list = gtk_list_box_new();
   gtk_container_add(GTK_CONTAINER(scroll), list);
-  empty = gtk_label_new("");
-  gtk_label_set_justify(GTK_LABEL(empty), GTK_JUSTIFY_CENTER);
-  gtk_widget_show(empty);
+  GtkWidget *empty = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+  gtk_widget_set_valign(empty, GTK_ALIGN_CENTER);
+  empty_title = label("", "project");
+  empty_hint = label("", "detail");
+  gtk_label_set_xalign(GTK_LABEL(empty_title), .5);
+  gtk_label_set_xalign(GTK_LABEL(empty_hint), .5);
+  pack(empty, empty_title, FALSE);
+  pack(empty, empty_hint, FALSE);
+  gtk_widget_show_all(empty);
   gtk_list_box_set_placeholder(GTK_LIST_BOX(list), empty);
   gtk_list_box_set_header_func(GTK_LIST_BOX(list), header, NULL, NULL);
   GtkWidget *resume = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12),
             *summary = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
   style(resume, "resume");
+  story = resume;
+  gtk_widget_set_size_request(resume, -1, 108);
+  gtk_widget_set_valign(summary, GTK_ALIGN_CENTER);
   story_title = label("", "project");
   story_facts = label("", "detail");
   story_text = label("", "detail");
   resume_file = label("", "detail");
-  gtk_label_set_ellipsize(GTK_LABEL(story_title), PANGO_ELLIPSIZE_END);
-  gtk_label_set_ellipsize(GTK_LABEL(story_facts), PANGO_ELLIPSIZE_END);
-  gtk_label_set_ellipsize(GTK_LABEL(story_text), PANGO_ELLIPSIZE_END);
+  yield(story_title);
+  yield(story_facts);
+  yield(story_text);
+  yield(resume_file);
   pack(summary, story_title, FALSE);
   pack(summary, story_facts, FALSE);
   pack(summary, story_text, FALSE);
@@ -627,11 +693,19 @@ int main(int argc, char **argv) {
   g_signal_connect(list, "row-selected", G_CALLBACK(selection), NULL);
   GtkWidget *bottom = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
   style(bottom, "foot");
-  g_autoptr(GdkPixbuf) badge =
-      gdk_pixbuf_new_from_file_at_scale(icon_path, 24, 24, TRUE, NULL);
-  pack(bottom, gtk_image_new_from_pixbuf(badge), FALSE);
+  GdkMonitor *screen = gdk_display_get_monitor(gdk_display_get_default(), 0);
+  int scale = screen ? gdk_monitor_get_scale_factor(screen) : 1;
+  g_autoptr(GdkPixbuf) badge = gdk_pixbuf_new_from_file_at_scale(
+      icon_path, 24 * scale, 24 * scale, TRUE, NULL);
+  if (badge) {
+    cairo_surface_t *sharp =
+        gdk_cairo_surface_create_from_pixbuf(badge, scale, NULL);
+    pack(bottom, gtk_image_new_from_surface(sharp), FALSE);
+    cairo_surface_destroy(sharp);
+  }
   pack(bottom, label("Codepick " CODEPICK_VERSION, "brand"), FALSE);
   footer = label("", "notice");
+  yield(footer);
   pack(bottom, footer, TRUE);
   agent_btn = button(_("Agent"), _("Ctrl"), "G");
   g_signal_connect(agent_btn, "clicked", G_CALLBACK(run_action),

@@ -1,16 +1,17 @@
 @define-color ink @theme_fg_color;
-@define-color dim alpha(@ink, .68);
-@define-color accent mix(#7575ff,@ink,.26);
+@define-color dim alpha(@ink, .76);
+@define-color accent mix(#7575ff,@ink,.38);
+@define-color warn mix(#f5a629,@ink,.58);
 @define-color line alpha(@ink,.12);
 window.codepick { background-color: @theme_base_color; color: @ink; }
 .codepick .head {padding: 12px 20px; border-bottom: 1px solid @line;}
 .codepick entry, .codepick entry:focus {
  background: transparent; color:@ink; border:none; box-shadow:none;
- caret-color:@accent; padding: 3px 4px; font-size: 15pt; min-height: 36px;
+ caret-color:@accent; padding: 3px 4px; font-size: 14pt; min-height: 36px;
 }
 .codepick entry image {color:@dim;}
 .codepick list { background:transparent; padding:0; }
-.codepick row {border-radius:11px; padding:9px 14px; color:@ink; transition:background-color 90ms ease;}
+.codepick row {border-radius:11px; padding:8px 14px; color:@ink; min-height:40px; transition:background-color 90ms ease;}
 .codepick row:hover {background:alpha(@ink,.06);}
 .codepick row:selected {background:alpha(#7878f8,.17); box-shadow:inset 0 0 0 1px alpha(#8283ff,.26);}
 .codepick row:selected label { color:@ink; }
@@ -23,7 +24,7 @@ window.codepick { background-color: @theme_base_color; color: @ink; }
  padding:1px 5px; min-width:10px; min-height:16px;
 }
 .codepick .badge {border-radius:9px;min-width:36px;min-height:36px;}
-.codepick .gold {color:mix(#f5a629,@ink,.22); background:alpha(#eba535,.17);}
+.codepick .gold {color:@warn; background:alpha(#eba535,.17);}
 .codepick .blue {color:@accent; background:alpha(#7e7cff,.15);}
 .codepick .foot {padding:9px 16px; border-top:1px solid @line; background:alpha(@ink,.025);}
 .codepick button.flat {background:transparent; border:none; box-shadow:none; padding:4px 8px; color:@ink; font-size:10pt;}
@@ -32,7 +33,7 @@ window.codepick { background-color: @theme_base_color; color: @ink; }
 .codepick .split {background:@line; min-width:1px; margin:6px 5px;}
 .codepick .notice {font-size:9pt;color:@accent;}
 .codepick .head {background-image:none; background-color:@theme_base_color; box-shadow:none; padding:9px 16px;}
-.codepick .placeholder {font-size:14pt; padding-left:8px; color:@dim;}
+.codepick .placeholder {font-size:14pt; padding-left:4px; color:@dim;}
 .codepick .head button.flat {padding:0;}
 
 
@@ -41,12 +42,28 @@ window.codepick { background-color: @theme_base_color; color: @ink; }
 .editor .caption {font-weight:600; margin-top:10px;}
 .editor .project {font-size:14pt;font-weight:bold;}
 .editor .detail {color:@dim;}
-.editor entry {padding:6px 10px;}
+.editor entry {padding:0 12px; min-height:34px;}
+.editor combobox button {font-weight:400; padding:0 12px; min-height:34px;}
+.editor .dialog-action-area {margin-top:10px;}
+.editor .dialog-action-area button {margin-left:8px;}
+.editor .dialog-action-area button:first-child {margin-left:0;}
+.editor .tag {font-size:9pt; font-weight:600; color:@dim; background:alpha(@ink,.07); border-radius:5px; padding:1px 7px; margin-top:2px;}
+.editor checkbutton check {margin:0 8px 0 0;}
+.editor .tag.by-agent {color:@accent; background:alpha(#7e7cff,.16);}
+.editor .tag-gap {padding:0 7px;}
+.editor .why label {color:@dim;}
 
-.codepick .memo.urgent,.codepick row:selected .memo.urgent {color:mix(#f5a629,@ink,.25);}
+.codepick .memo.urgent,.codepick row:selected .memo.urgent {color:@warn;}
 .codepick .memo.quiet,.codepick row:selected .memo.quiet {color:@dim;}
 .editor .para {color:@ink;}
 .editor .caption-plain {font-weight:600;}
 .editor list {background:transparent;}
-.editor row {border-radius:8px;}
-.editor row:selected .detail {color:inherit;}
+.editor row {border-radius:9px; outline:none; box-shadow:none; color:@ink;}
+.editor row:hover {background:alpha(@ink,.06);}
+.editor row:selected {background:alpha(#7878f8,.17); box-shadow:inset 0 0 0 1px alpha(#8283ff,.26); color:@ink;}
+.codepick .command {font-weight:500;}
+window.codepick.csd {border-radius:0 0 13px 13px;}
+window.codepick.csd decoration {border-radius:13px;}
+window.codepick.csd .foot {border-radius:0 0 13px 13px;}
+.editor.csd {border-radius:0 0 13px 13px;}
+.editor.csd decoration {border-radius:13px;}

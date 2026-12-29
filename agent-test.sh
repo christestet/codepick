@@ -113,14 +113,14 @@ palette
 shot "$win" palette
 xdotool key ctrl+b
 box=$(dialog)
-xdotool windowfocus "$box" key alt+s
+xdotool windowfocus "$box" key ctrl+r
 for _ in {1..40}; do compgen -G "$XDG_DATA_HOME/codepick/briefs/*.json" >/dev/null && break; sleep .1; done
 sleep .4
 shot "$box" briefing
-xdotool windowfocus "$box" key alt+u
+xdotool windowfocus "$box" key ctrl+u
 sleep .5
 test "$(db 'select seen from facts')" = "$(git -C "$app" rev-parse HEAD)"
-xdotool windowfocus "$win" key ctrl+Return
+xdotool windowfocus "$win" key alt+Return
 wait "$pid"
 sleep .2
 cp "$HOME/terminal" "$HOME/fresh"
@@ -153,7 +153,7 @@ sleep .3
 shot "$box" sessions
 xdotool key Down
 sleep .2
-xdotool windowfocus "$box" key alt+c
+xdotool key Return
 wait "$pid"
 sleep .2
 cp "$HOME/terminal" "$HOME/opencode-run"

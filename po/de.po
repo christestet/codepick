@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: codepick\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 14:44+0100\n"
+"POT-Creation-Date: 2026-12-29 15:01+0100\n"
 "PO-Revision-Date: 2026-12-29 14:44+0100\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: src/agent.h:100 src/agent.h:425
+#: src/agent.h:100 src/agent.h:431
 msgid "Start failed"
 msgstr "Start fehlgeschlagen"
 
@@ -47,280 +47,284 @@ msgid_plural "%u days ago"
 msgstr[0] "vor %u Tag"
 msgstr[1] "vor %u Tagen"
 
-#: src/agent.h:151
+#: src/agent.h:152
 #, c-format
 msgid "%s is waiting for an answer"
 msgstr "%s wartet auf Antwort"
 
-#: src/agent.h:157
+#: src/agent.h:158
 #, c-format
 msgid "%u line"
 msgid_plural "%u lines"
 msgstr[0] "%u Zeile"
 msgstr[1] "%u Zeilen"
 
-#: src/agent.h:160
+#: src/agent.h:161
 #, c-format
 msgid "more than %u new agent commit"
 msgid_plural "more than %u new agent commits"
 msgstr[0] "mehr als %u neuer Agent-Commit"
 msgstr[1] "mehr als %u neue Agent-Commits"
 
-#: src/agent.h:162
+#: src/agent.h:163
 #, c-format
 msgid "%u new agent commit"
 msgid_plural "%u new agent commits"
 msgstr[0] "%u neuer Agent-Commit"
 msgstr[1] "%u neue Agent-Commits"
 
-#: src/agent.h:167
+#: src/agent.h:169
 #, c-format
 msgid "%u uncommitted change"
 msgid_plural "%u uncommitted changes"
 msgstr[0] "%u offene Änderung"
 msgstr[1] "%u offene Änderungen"
 
-#: src/agent.h:172
+#: src/agent.h:174
 #, c-format
 msgid "%u commit not pushed"
 msgid_plural "%u commits not pushed"
 msgstr[0] "%u Commit nicht gepusht"
 msgstr[1] "%u Commits nicht gepusht"
 
-#: src/agent.h:177
+#: src/agent.h:179
 msgid "everything committed"
 msgstr "alles committet"
 
-#: src/agent.h:186
+#: src/agent.h:188
 #, c-format
 msgid "%s is not installed."
 msgstr "%s ist nicht installiert."
 
-#: src/agent.h:188
+#: src/agent.h:190
 #, c-format
 msgid "Unknown agent: %s"
 msgstr "Unbekannter Agent: %s"
 
-#: src/agent.h:190
+#: src/agent.h:192
 msgid "No supported terminal found."
 msgstr "Kein unterstütztes Terminal gefunden."
 
-#: src/agent.h:193
+#: src/agent.h:195
 #, c-format
 msgid "%s cannot write briefings yet. Choose Claude Code or Codex."
 msgstr "%s kann noch keine Briefings erstellen. Wähle Claude Code oder Codex."
 
-#: src/agent.h:196
+#: src/agent.h:198
 #, c-format
 msgid "The agent reported a problem: %s"
 msgstr "Der Agent meldet ein Problem: %s"
 
-#: src/agent.h:198
+#: src/agent.h:200
 msgid "The answer was not a valid briefing. Try again."
 msgstr "Die Antwort war kein gültiges Briefing. Versuche es noch einmal."
 
 #. Translators: the English name of your language, for example "German".
 #. Agents write their briefings in it.
-#: src/agent.h:277
+#: src/agent.h:279
 msgctxt "language for AI briefings"
 msgid "English"
 msgstr "German"
-
-#: src/agent.h:374
-#, c-format
-msgid "You last asked: %s"
-msgstr "Zuletzt gefragt: %s"
 
 #: src/agent.h:376
 #, c-format
 msgid "Last commit: %s"
 msgstr "Letzter Commit: %s"
 
-#: src/agent.h:433
+#: src/agent.h:381
+#, c-format
+msgid "You last asked: %s"
+msgstr "Zuletzt gefragt: %s"
+
+#: src/agent.h:439
 msgid "No coding agent installed"
 msgstr "Kein Coding-Agent installiert"
 
-#: src/agent.h:481
+#: src/agent.h:487
 #, c-format
 msgid "Start %s"
 msgstr "%s starten"
 
-#: src/agent.h:486
+#: src/agent.h:492
 msgid "No agent found (Claude Code, Codex, OpenCode)"
 msgstr "Kein Agent gefunden (Claude Code, Codex, OpenCode)"
 
-#: src/agent.h:502
+#: src/agent.h:508
 #, c-format
 msgid "Continue: %s  (%s)"
 msgstr "Fortsetzen: %s  (%s)"
 
-#: src/agent.h:507
+#: src/agent.h:513
 msgid "Terminal"
 msgstr "Terminal"
 
-#: src/agent.h:567
+#: src/agent.h:624
 msgid "Next step"
 msgstr "Nächster Schritt"
 
-#: src/agent.h:568
+#: src/agent.h:625
 msgid "What this is about"
 msgstr "Worum es geht"
 
-#: src/agent.h:569
+#: src/agent.h:626
 msgid "Where it stands"
 msgstr "Stand"
 
-#: src/agent.h:570
+#: src/agent.h:627
 msgid "What changed"
 msgstr "Was sich geändert hat"
 
-#: src/agent.h:571
+#: src/agent.h:628
 msgid "Why"
 msgstr "Warum"
 
-#: src/agent.h:572
+#: src/agent.h:629
 msgid "Open points"
 msgstr "Offen"
 
-#: src/agent.h:573
+#: src/agent.h:630
 msgid "Can you answer these?"
 msgstr "Kannst du das beantworten?"
 
-#: src/agent.h:579
+#: src/agent.h:636
 #, c-format
 msgid "AI summary by %s, %s. Outdated: something changed since then."
 msgstr "KI-Zusammenfassung von %s, %s. Veraltet: Seitdem hat sich etwas geändert."
 
-#: src/agent.h:580
+#: src/agent.h:637
 #, c-format
 msgid "AI summary by %s, %s. It may contain mistakes."
 msgstr "KI-Zusammenfassung von %s, %s. Kann Fehler enthalten."
 
-#: src/agent.h:587
+#: src/agent.h:644
 #, c-format
 msgid "“Summarize” sends commit texts, file names and session excerpts to %s."
 msgstr "„Aufbereiten“ sendet Commit-Texte, Dateinamen und Sitzungsausschnitte an %s."
 
-#: src/agent.h:591
+#: src/agent.h:648
 msgid "Install Claude Code or Codex for AI briefings."
 msgstr "Für KI-Briefings Claude Code oder Codex installieren."
 
-#: src/agent.h:598
+#: src/agent.h:655
 #, c-format
 msgid "Since you last confirmed (%u commit)"
 msgid_plural "Since you last confirmed (%u commits)"
 msgstr[0] "Seit deinem letzten „Verstanden“ (%u Commit)"
 msgstr[1] "Seit deinem letzten „Verstanden“ (%u Commits)"
 
-#: src/agent.h:600
+#: src/agent.h:657
 #, c-format
 msgid "Last 14 days (%u commit)"
 msgid_plural "Last 14 days (%u commits)"
 msgstr[0] "Letzte 14 Tage (%u Commit)"
 msgstr[1] "Letzte 14 Tage (%u Commits)"
 
-#: src/agent.h:608
-msgid "[Agent]  "
-msgstr "[Agent]  "
+#: src/agent.h:668 src/ui.c:710
+msgid "Agent"
+msgstr "Agent"
 
-#: src/agent.h:621
+#: src/agent.h:668
+msgid "Person"
+msgstr "Mensch"
+
+#: src/agent.h:692
 #, c-format
 msgid "You: %s"
 msgstr "Du: %s"
 
-#: src/agent.h:622
+#: src/agent.h:693
 #, c-format
 msgid "Agent: %s"
 msgstr "Agent: %s"
 
-#: src/agent.h:628
+#: src/agent.h:699
 msgid "Nothing to report yet"
 msgstr "Noch nichts zu berichten"
 
-#: src/agent.h:629
+#: src/agent.h:700
 msgid "No new commits and no agent session in this project."
 msgstr "Keine neuen Commits und keine Agenten-Sitzung in diesem Projekt."
 
-#: src/agent.h:650
+#: src/agent.h:721
 msgid "The briefing failed."
 msgstr "Das Briefing ist fehlgeschlagen."
 
-#: src/agent.h:671
+#: src/agent.h:742
 msgid "The project state could not be read"
 msgstr "Der Projektstand konnte nicht gelesen werden"
 
-#: src/agent.h:676 src/ui.c:359 src/ui.c:620
+#: src/agent.h:747 src/ui.c:394 src/ui.c:686
 msgid "Briefing"
 msgstr "Briefing"
 
-#: src/agent.h:677
+#: src/agent.h:748
 msgid "_Summarize"
 msgstr "_Aufbereiten"
 
-#: src/agent.h:678 src/agent.h:808
+#: src/agent.h:749 src/agent.h:885
 msgid "_Continue session"
 msgstr "Sitzung _fortsetzen"
 
-#: src/agent.h:678
+#: src/agent.h:749
 msgid "_Understood"
 msgstr "_Verstanden"
 
-#: src/agent.h:679
+#: src/agent.h:750
 msgid "_All sessions"
 msgstr "A_lle Sitzungen"
 
-#: src/agent.h:704
+#: src/agent.h:774
 msgid "Update briefings of active projects automatically when opening"
 msgstr "Briefings aktiver Projekte beim Öffnen automatisch aktualisieren"
 
-#: src/agent.h:706
+#: src/agent.h:776
 msgid "At most two projects per start and every 30 minutes. Uses the quota of your agent."
 msgstr "Höchstens zwei Projekte je Start und alle 30 Minuten. Nutzt das Kontingent deines Agenten."
 
-#: src/agent.h:734
+#: src/agent.h:806
 msgid "Summarizing, usually less than a minute …"
 msgstr "Wird aufbereitet, meist unter einer Minute …"
 
-#: src/agent.h:750
+#: src/agent.h:822
 msgid "Marked as understood"
 msgstr "Als verstanden markiert"
 
-#: src/agent.h:750
+#: src/agent.h:822
 msgid "Saving failed"
 msgstr "Speichern fehlgeschlagen"
 
-#: src/agent.h:766
+#: src/agent.h:838
 #, c-format
 msgid "What you asked for (%u request)"
 msgid_plural "What you asked for (%u requests)"
 msgstr[0] "Was du wolltest (%u Auftrag)"
 msgstr[1] "Was du wolltest (%u Aufträge)"
 
-#: src/agent.h:776
+#: src/agent.h:850
 msgid "Result"
 msgstr "Ergebnis"
 
-#: src/agent.h:779
+#: src/agent.h:853
 msgid "Commits during this session"
 msgstr "Commits während der Sitzung"
 
-#: src/agent.h:780 src/agent.h:782
+#: src/agent.h:854 src/agent.h:856
 msgid "Files edited"
 msgstr "Bearbeitete Dateien"
 
-#: src/agent.h:783
+#: src/agent.h:857
 msgid "None recorded. Edits through shell commands do not show up here."
 msgstr "Keine erfasst. Änderungen über Shell-Befehle erscheinen hier nicht."
 
-#: src/agent.h:795
+#: src/agent.h:872
 msgid "The sessions could not be read"
 msgstr "Die Sitzungen konnten nicht gelesen werden"
 
-#: src/agent.h:802
+#: src/agent.h:879
 msgid "No agent sessions in this project yet"
 msgstr "Noch keine Agenten-Sitzungen in diesem Projekt"
 
-#: src/agent.h:806 src/ui.c:360
+#: src/agent.h:883 src/ui.c:395
 msgid "Agent sessions"
 msgstr "Agenten-Sitzungen"
 
@@ -353,7 +357,7 @@ msgstr "%s fehlt · Strg+E"
 msgid "Edit project"
 msgstr "Projekt bearbeiten"
 
-#: src/details.h:33 src/details.h:125
+#: src/details.h:33 src/details.h:127
 msgid "_Cancel"
 msgstr "_Abbrechen"
 
@@ -361,56 +365,56 @@ msgstr "_Abbrechen"
 msgid "_Save"
 msgstr "_Speichern"
 
-#: src/details.h:44
+#: src/details.h:45
 msgid "Your note (optional)"
 msgstr "Eigene Notiz (optional)"
 
-#: src/details.h:48
+#: src/details.h:49
 msgid "Only what Git and sessions do not show …"
 msgstr "Nur, was Git und Sitzungen nicht zeigen …"
 
-#: src/details.h:51
+#: src/details.h:52
 msgid "Your status (optional)"
 msgstr "Eigener Status (optional)"
 
-#: src/details.h:56
+#: src/details.h:57
 msgid "Enter opens the project in"
 msgstr "Mit Enter öffnen in"
 
-#: src/details.h:57
+#: src/details.h:58
 msgid "Automatic"
 msgstr "Automatisch"
 
-#: src/details.h:69
+#: src/details.h:70
 #, c-format
 msgid "%s in a terminal"
 msgstr "%s im Terminal"
 
-#: src/details.h:73
+#: src/details.h:74
 msgid "Custom command …"
 msgstr "Eigener Startbefehl …"
 
-#: src/details.h:79
+#: src/details.h:80
 msgid "Program name or absolute path without arguments"
 msgstr "Programmname oder absoluter Pfad ohne Argumente"
 
-#: src/details.h:104
+#: src/details.h:106
 msgid "Choose an executable file without arguments."
 msgstr "Bitte eine ausführbare Datei ohne Argumente wählen."
 
-#: src/details.h:114
+#: src/details.h:116
 msgid "Saving failed. Check the data folder."
 msgstr "Speichern fehlgeschlagen. Prüfe den Datenordner."
 
-#: src/details.h:119
+#: src/details.h:121
 msgid "Saved"
 msgstr "Gespeichert"
 
-#: src/details.h:124
+#: src/details.h:126
 msgid "Add project"
 msgstr "Projekt hinzufügen"
 
-#: src/details.h:126
+#: src/details.h:128
 msgid "_Add"
 msgstr "_Hinzufügen"
 
@@ -436,133 +440,129 @@ msgstr "Panel-Symbol beenden"
 msgid "Search projects …"
 msgstr "Projekte suchen …"
 
-#: src/ui.c:174
-msgid "Alt"
-msgstr "Alt"
+#: src/ui.c:198 src/ui.c:681 src/ui.c:686 src/ui.c:710 src/ui.c:719
+msgid "Ctrl"
+msgstr "Strg"
 
-#: src/ui.c:191
+#: src/ui.c:215
 #, c-format
 msgid "%u project"
 msgid_plural "%u projects"
 msgstr[0] "%u Projekt"
 msgstr[1] "%u Projekte"
 
-#: src/ui.c:196
-msgid ""
-"No matches\n"
-"Try a shorter name or part of the path."
-msgstr "Keine Treffer\nProbiere einen kürzeren Namen oder einen Teil des Pfads."
+#: src/ui.c:219
+msgid "No matches"
+msgstr "Keine Treffer"
 
-#: src/ui.c:197
-msgid ""
-"No projects yet\n"
-"Add a folder with +."
-msgstr "Noch keine Projekte\nFüge über + einen Ordner hinzu."
+#: src/ui.c:219
+msgid "No projects yet"
+msgstr "Noch keine Projekte"
 
-#: src/ui.c:255
+#: src/ui.c:221
+msgid "Try a shorter name or part of the path."
+msgstr "Probiere einen kürzeren Namen oder einen Teil des Pfads."
+
+#: src/ui.c:222
+msgid "Add a folder with +."
+msgstr "Füge über + einen Ordner hinzu."
+
+#: src/ui.c:278
 msgid "Results"
 msgstr "Suchergebnisse"
 
-#: src/ui.c:257
+#: src/ui.c:280
 msgid "Pinned"
 msgstr "Angeheftet"
 
-#: src/ui.c:257
+#: src/ui.c:280
 msgid "Recently opened"
 msgstr "Zuletzt geöffnet"
 
-#: src/ui.c:295
+#: src/ui.c:318
 msgid "Path copied"
 msgstr "Pfad kopiert"
 
-#: src/ui.c:308
+#: src/ui.c:331
 msgid "Pins could not be saved."
 msgstr "Pins konnten nicht gespeichert werden."
 
-#: src/ui.c:354 src/ui.c:640
+#: src/ui.c:384 src/ui.c:714
 msgid "Open"
 msgstr "Öffnen"
 
-#: src/ui.c:355
+#: src/ui.c:385
 msgid "Open in new window"
 msgstr "In neuem Fenster öffnen"
 
-#: src/ui.c:356
-msgid "Start coding agent"
-msgstr "Coding-Agent starten"
-
-#: src/ui.c:357
-msgid "Continue last session"
-msgstr "Letzte Sitzung fortsetzen"
-
-#: src/ui.c:358
-msgid "Choose agent, session or terminal …"
-msgstr "Agent, Sitzung oder Terminal wählen …"
-
-#: src/ui.c:361
-msgid "Pin"
-msgstr "Anheften"
-
-#: src/ui.c:361
-msgid "Unpin"
-msgstr "Lösen"
-
-#: src/ui.c:362
-msgid "Open terminal"
-msgstr "Terminal öffnen"
-
-#: src/ui.c:363
-msgid "Show in file manager"
-msgstr "Im Dateimanager zeigen"
-
-#: src/ui.c:364
-msgid "Copy path"
-msgstr "Pfad kopieren"
-
-#: src/ui.c:365
-msgid "Edit note and status"
-msgstr "Notiz und Status bearbeiten"
-
-#: src/ui.c:366
-msgid "Open with …"
-msgstr "Öffnen mit …"
-
-#: src/ui.c:367
+#: src/ui.c:386
 msgid "Continue in file"
 msgstr "In Datei weitermachen"
 
-#: src/ui.c:564
+#: src/ui.c:387
+msgid "Open with …"
+msgstr "Öffnen mit …"
+
+#: src/ui.c:389
+msgid "Start coding agent"
+msgstr "Coding-Agent starten"
+
+#: src/ui.c:390
+msgid "Continue last session"
+msgstr "Letzte Sitzung fortsetzen"
+
+#: src/ui.c:392
+msgid "Choose agent, session or terminal …"
+msgstr "Agent, Sitzung oder Terminal wählen …"
+
+#: src/ui.c:396
+msgid "Edit note and status"
+msgstr "Notiz und Status bearbeiten"
+
+#: src/ui.c:397
+msgid "Pin"
+msgstr "Anheften"
+
+#: src/ui.c:397
+msgid "Unpin"
+msgstr "Lösen"
+
+#: src/ui.c:399
+msgid "Open terminal"
+msgstr "Terminal öffnen"
+
+#: src/ui.c:400
+msgid "Show in file manager"
+msgstr "Im Dateimanager zeigen"
+
+#: src/ui.c:401
+msgid "Copy path"
+msgstr "Pfad kopieren"
+
+#: src/ui.c:614
 msgid "Search projects or paths"
 msgstr "Projekte oder Pfade suchen"
 
-#: src/ui.c:568
+#: src/ui.c:618
 msgid "Search project, task or state …"
 msgstr "Projekt, Aufgabe oder Stand suchen …"
 
-#: src/ui.c:577
+#: src/ui.c:627
 msgid "Add project · Ctrl+D"
 msgstr "Projekt hinzufügen · Strg+D"
 
-#: src/ui.c:581
+#: src/ui.c:631
 msgid "Esc"
 msgstr "Esc"
 
-#: src/ui.c:582
+#: src/ui.c:632
 msgid "Close"
 msgstr "Schließen"
 
-#: src/ui.c:615 src/ui.c:620 src/ui.c:636 src/ui.c:645
-msgid "Ctrl"
-msgstr "Strg"
-
-#: src/ui.c:615
+#: src/ui.c:681
 msgid "Go to file"
 msgstr "Zur Datei"
 
-#: src/ui.c:636
-msgid "Agent"
-msgstr "Agent"
-
-#: src/ui.c:645
+#: src/ui.c:719
 msgid "Actions"
 msgstr "Aktionen"

@@ -60,8 +60,8 @@ Claude runs without tools, Codex in its read-only sandbox.
 
 ## Coding agents in the terminal
 
-- Ctrl+Enter starts your agent in the project folder, Ctrl+Shift+Enter continues the
-  last session. Ctrl+G chooses agent, session and terminal.
+- Alt+Enter starts your agent in the project folder, Alt+Shift+Enter continues the
+  last session (Ctrl works as well). Ctrl+G chooses agent, session and terminal.
 - Ctrl+E can make an agent the Enter action of a project.
 - Agents: Claude Code, Codex and OpenCode, also outside PATH in folders such as
   ~/.local/bin and ~/.opencode/bin.
@@ -80,14 +80,19 @@ explains how to add a language.
 |---|---|
 | Type, ↑ ↓ | search names, paths, notes and state; choose |
 | Enter, Shift+Enter | open, open in a new window |
-| Alt+1 … Alt+9 | open that result |
-| Ctrl+Enter, Ctrl+Shift+Enter | start agent, continue its last session |
+| Ctrl+1 … Ctrl+9 | open that result (Alt works as well) |
+| Alt+Enter, Alt+Shift+Enter | start agent, continue its last session |
 | Ctrl+B, Ctrl+S, Ctrl+G | briefing, sessions, agent menu |
 | Ctrl+R | open the suggested file |
 | Ctrl+E, Ctrl+M | choose the editor, edit note and status |
 | Ctrl+D, Ctrl+P | add a folder, pin |
 | Ctrl+O, Ctrl+T, Ctrl+C | file manager, terminal, copy path |
 | Ctrl+K, Ctrl+L, Esc | actions, focus search, close |
+| In the briefing: Ctrl+R, Ctrl+U, Ctrl+S | summarize, understood, all sessions |
+| In the sessions: ↑ ↓, Enter | choose, continue |
+
+With Toshy or similar Mac-style remappers, Cmd arrives as Ctrl. Option+letter types
+special characters there, which is why nothing depends on Alt+letter.
 
 ## Data
 

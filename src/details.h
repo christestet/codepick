@@ -40,7 +40,8 @@ static void details(Project *p, gboolean ide_focus) {
   gtk_container_set_border_width(GTK_CONTAINER(body), 18);
   gtk_box_set_spacing(GTK_BOX(body), 6);
   pack(body, label(p->name, "project"), FALSE);
-  pack(body, label(path, "detail"), FALSE);
+  g_autofree char *shown = short_path(path);
+  pack(body, label(shown, "detail"), FALSE);
   GtkWidget *note = field(body, _("Your note (optional)"), gtk_entry_new());
   gtk_entry_set_max_length(GTK_ENTRY(note), 350);
   gtk_entry_set_activates_default(GTK_ENTRY(note), TRUE);
@@ -84,6 +85,7 @@ static void details(Project *p, gboolean ide_focus) {
   GtkWidget *message = label("", "detail");
   pack(body, message, FALSE);
   g_signal_connect(ide, "changed", G_CALLBACK(custom_visible), custom);
+  recommend(dialog, GTK_RESPONSE_OK);
   gtk_widget_show_all(dialog);
   custom_visible(GTK_COMBO_BOX(ide), custom);
   gtk_widget_grab_focus(ide_focus ? ide : note);

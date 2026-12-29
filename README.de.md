@@ -70,8 +70,8 @@ Claude läuft dabei ohne Werkzeuge, Codex in der Nur-Lesen-Sandbox.
 
 ## Coding-Agenten im Terminal
 
-- Strg+Enter startet deinen Agenten im Projektordner, Strg+Umschalt+Enter setzt die
-  letzte Sitzung fort. Strg+G wählt Agent, Sitzung und Terminal.
+- Alt+Enter startet deinen Agenten im Projektordner, Alt+Umschalt+Enter setzt die
+  letzte Sitzung fort (mit Strg geht es auch). Strg+G wählt Agent, Sitzung und Terminal.
 - Unter Strg+E lässt sich ein Agent als Enter-Aktion eines Projekts festlegen.
 - Erkannt werden Claude Code, Codex und OpenCode, auch in ~/.local/bin,
   ~/.opencode/bin und ähnlichen Ordnern außerhalb des PATH.
@@ -125,9 +125,14 @@ codepick --search "term" passende Pfade zeilenweise aus.
 
 - Tippen sucht in Namen und Pfaden. Mehrere Wörter und Kürzel wie vsc funktionieren.
 - ↑ ↓ auswählen, Enter im vorhandenen Fenster öffnen, Umschalt+Enter neues Fenster.
-- Alt+1 bis Alt+9 öffnen den entsprechenden Treffer. Esc schließt.
+- Strg+1 bis Strg+9 öffnen den entsprechenden Treffer (mit Alt geht es auch). Esc schließt.
 - Strg+P pinnt oder löst, Strg+O öffnet den Ordner, Strg+T öffnet dein Terminal
   im Projektverzeichnis.
+- Im Briefing: Strg+R bereitet auf, Strg+U heißt „Verstanden“, Strg+S zeigt alle
+  Sitzungen. In den Sitzungen setzt Enter die gewählte fort.
+
+Mit Toshy oder ähnlichen Mac-Umbelegungen kommt Cmd als Strg an. Option+Buchstabe
+tippt dort Sonderzeichen, deshalb ist nichts allein über Alt+Buchstabe erreichbar.
 
 ## Umzug
 

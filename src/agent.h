@@ -138,10 +138,11 @@ static char *ago(gint64 at) {
 static guint count(JsonObject *o, const char *key) {
   return json_object_get_int_member_with_default(o, key, 0);
 }
-static char *describe(JsonObject *o, gboolean branch) {
+enum { SHORT, BRANCH, FULL };
+static char *describe(JsonObject *o, int detail) {
   g_autoptr(GPtrArray) parts = g_ptr_array_new_with_free_func(g_free);
   JsonObject *repo = json_object_get_object_member(o, "repo");
-  if (branch && *text_of(repo, "branch"))
+  if (detail >= BRANCH && *text_of(repo, "branch"))
     g_ptr_array_add(parts, g_strdup(text_of(repo, "branch")));
   guint before = parts->len, n;
   if (*text_of(o, "waiting")) {
@@ -161,7 +162,8 @@ static char *describe(JsonObject *o, gboolean branch) {
                        "more than %u new agent commits", n)
             : ngettext("%u new agent commit", "%u new agent commits", n),
         n);
-    g_ptr_array_add(parts, g_strdup_printf("%s (%s)", what, size));
+    g_ptr_array_add(parts, detail == FULL ? g_strdup_printf("%s (%s)", what, size)
+                                : g_strdup(what));
   }
   if ((n = count(repo, "dirty")))
     g_ptr_array_add(parts, g_strdup_printf(ngettext("%u uncommitted change",
@@ -175,10 +177,10 @@ static char *describe(JsonObject *o, gboolean branch) {
   gint64 at = json_object_get_int_member(o, "at");
   if (parts->len == before && at && json_object_get_boolean_member(repo, "present"))
     g_ptr_array_add(parts, g_strdup(_("everything committed")));
-  if (at)
+  if (at && detail != BRANCH) // the row above already says when
     g_ptr_array_add(parts, ago(at));
   g_ptr_array_add(parts, NULL);
-  return g_strjoinv("  ·  ", (char **)parts->pdata);
+  return g_strjoinv(" · ", (char **)parts->pdata);
 }
 static char *problem(JsonObject *o) {
   const char *code = text_of(o, "error"), *detail = text_of(o, "detail");
@@ -217,7 +219,7 @@ static void show_memo(GtkWidget *memo, Project *p) {
   if (p->label && *p->label)
     g_ptr_array_add(parts, p->label);
   g_ptr_array_add(parts, NULL);
-  g_autofree char *text = g_strjoinv("  ·  ", (char **)parts->pdata);
+  g_autofree char *text = g_strjoinv(" · ", (char **)parts->pdata);
   gtk_label_set_text(GTK_LABEL(memo), text);
   gtk_widget_set_visible(memo, *text);
   GtkStyleContext *css = gtk_widget_get_style_context(memo);
@@ -244,7 +246,7 @@ static void apply_state(JsonObject *o) {
   g_free(p->label);
   g_free(p->headline);
   p->level = g_strdup(text_of(o, "level"));
-  p->label = describe(o, FALSE);
+  p->label = describe(o, SHORT);
   p->headline = g_strdup(text_of(o, "headline"));
   p->stale = json_object_get_boolean_member_with_default(o, "stale", FALSE);
   p->active = json_object_get_int_member_with_default(o, "at", 0);
@@ -362,21 +364,25 @@ static void got_context(GObject *source, GAsyncResult *result, gpointer data) {
   context_path = g_steal_pointer(&path);
   JsonObject *o = root_of(context_json);
   Project *p = find_project(context_path);
-  if (p && !(p->note && *p->note) && *text_of(o, "headline"))
-    gtk_label_set_text(GTK_LABEL(story_title), text_of(o, "headline"));
-  g_autofree char *facts = describe(o, TRUE);
+  g_autofree char *facts = describe(o, BRANCH);
   if (*facts)
     gtk_label_set_text(GTK_LABEL(story_facts), facts);
   JsonArray *ss = json_object_get_array_member(o, "sessions");
   const char *last = text_of(json_object_get_object_member(o, "repo"), "last");
-  g_autofree char *story =
+  const char *headline = text_of(o, "headline");
+  gboolean noted = p && p->note && *p->note;
+  // Without session or briefing the headline is the last commit: say it once.
+  gboolean same = !noted && !strcmp(headline, last);
+  g_autofree char *commit = g_strdup_printf(_("Last commit: %s"), last);
+  if (!noted && *headline)
+    gtk_label_set_text(GTK_LABEL(story_title), same ? commit : headline);
+  g_autofree char *text =
       json_array_get_length(ss)
           ? g_strdup_printf(_("You last asked: %s"),
                             text_of(json_array_get_object_element(ss, 0), "ask"))
-      : *last ? g_strdup_printf(_("Last commit: %s"), last)
-              : g_strdup("");
-  gtk_label_set_text(GTK_LABEL(story_text), story);
-  gtk_widget_set_visible(story_text, *story);
+          : g_strdup(same || !*last ? "" : commit);
+  gtk_label_set_text(GTK_LABEL(story_text), text);
+  gtk_widget_set_visible(story_text, *text);
 }
 static void drop_context(void) {
   if (asker) {
@@ -536,12 +542,47 @@ enum { MAKE = 1, UNDERSTOOD, CONTINUE, SESSIONS };
 static void show_sessions(Project *p);
 static GtkWidget *page, *brief_note, *brief_spin, *brief_dialog;
 static GSubprocess *writer;
-static void para(const char *caption, const char *text) {
-  if (!text || !*text)
-    return;
-  if (caption)
-    pack(page, label(caption, "caption"), FALSE);
-  GtkWidget *w = label(text, "para");
+static void recommend(GtkWidget *dialog, int response) {
+  style(gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog), response),
+        "suggested-action");
+}
+// Alt+letter types special characters on Mac-like layouts, so the dialogs
+// answer to Ctrl as well.
+static const struct {
+  guint key;
+  GdkModifierType mods;
+  int response;
+} shortcuts[] = {{'r', GDK_CONTROL_MASK, MAKE},
+                 {'u', GDK_CONTROL_MASK, UNDERSTOOD},
+                 {'s', GDK_CONTROL_MASK, SESSIONS},
+                 {GDK_KEY_Return, GDK_CONTROL_MASK | GDK_SHIFT_MASK, CONTINUE},
+                 {GDK_KEY_Return, GDK_MOD1_MASK | GDK_SHIFT_MASK, CONTINUE}};
+static gboolean dialog_keys(GtkWidget *dialog, GdkEventKey *ev, gpointer data) {
+  guint mods = ev->state & gtk_accelerator_get_default_mod_mask();
+  for (guint i = 0; i < G_N_ELEMENTS(shortcuts); i++) {
+    GtkWidget *b = gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog),
+                                                      shortcuts[i].response);
+    if (b && gtk_widget_get_sensitive(b) && mods == shortcuts[i].mods &&
+        gdk_keyval_to_lower(ev->keyval) == shortcuts[i].key) {
+      gtk_dialog_response(GTK_DIALOG(dialog), shortcuts[i].response);
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+static void add_shortcuts(GtkWidget *dialog) {
+  for (guint i = 0; i < G_N_ELEMENTS(shortcuts); i++) {
+    GtkWidget *b = gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog),
+                                                      shortcuts[i].response);
+    g_autofree char *keys =
+        gtk_accelerator_get_label(shortcuts[i].key, shortcuts[i].mods);
+    if (b)
+      gtk_widget_set_tooltip_text(b, keys);
+  }
+  g_signal_connect(dialog, "key-press-event", G_CALLBACK(dialog_keys), NULL);
+}
+static GtkWidget *wrapped(const char *text, const char *css) {
+  GtkWidget *w = label(text, css);
   gtk_label_set_single_line_mode(GTK_LABEL(w), FALSE);
   gtk_label_set_ellipsize(GTK_LABEL(w), PANGO_ELLIPSIZE_NONE);
   gtk_label_set_line_wrap(GTK_LABEL(w), TRUE);
@@ -549,14 +590,30 @@ static void para(const char *caption, const char *text) {
   gtk_label_set_selectable(GTK_LABEL(w), TRUE);
   gtk_widget_set_can_focus(w, FALSE);
   gtk_label_set_max_width_chars(GTK_LABEL(w), 72);
-  pack(page, w, FALSE);
+  return w;
+}
+static void para(const char *caption, const char *text) {
+  if (!text || !*text)
+    return;
+  if (caption)
+    pack(page, label(caption, "caption"), FALSE);
+  pack(page, wrapped(text, "para"), FALSE);
+}
+// A list item whose wrapped lines stay clear of the bullet, number or tag.
+static GtkWidget *item(const char *caption, GtkWidget *mark, const char *text) {
+  if (caption)
+    pack(page, label(caption, "caption"), FALSE);
+  GtkWidget *line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  gtk_widget_set_valign(mark, GTK_ALIGN_START);
+  pack(line, mark, FALSE);
+  pack(line, wrapped(text, "para"), TRUE);
+  pack(page, line, FALSE);
+  return line;
 }
 static void bullets(const char *caption, JsonArray *a) {
-  for (guint i = 0; a && i < json_array_get_length(a); i++) {
-    g_autofree char *line =
-        g_strconcat("•  ", json_array_get_string_element(a, i), NULL);
-    para(i ? NULL : caption, line);
-  }
+  for (guint i = 0; a && i < json_array_get_length(a); i++)
+    item(i ? NULL : caption, label("•", "detail"),
+         json_array_get_string_element(a, i));
 }
 static void fill_brief(JsonObject *o) {
   gtk_container_foreach(GTK_CONTAINER(page), destroy_row, NULL);
@@ -600,15 +657,29 @@ static void fill_brief(JsonObject *o) {
           : ngettext("Last 14 days (%u commit)", "Last 14 days (%u commits)",
                      n),
       n);
+  g_autoptr(GtkSizeGroup) marks = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
   for (guint i = 0; i < n && i < 12; i++) {
     JsonObject *c = json_array_get_object_element(commits, i);
-    const char *why = text_of(c, "why");
-    g_autofree char *line = g_strdup_printf(
-        "%s%s   +%" G_GINT64_FORMAT " −%" G_GINT64_FORMAT "%s%s",
-        json_object_get_boolean_member(c, "agent") ? _("[Agent]  ") : "",
-        text_of(c, "subject"), json_object_get_int_member(c, "added"),
-        json_object_get_int_member(c, "removed"), *why ? "\n" : "", why);
-    para(i ? NULL : head, line);
+    gboolean agent = json_object_get_boolean_member(c, "agent");
+    g_autofree char *size = g_strdup_printf(
+        "+%" G_GINT64_FORMAT "  −%" G_GINT64_FORMAT,
+        json_object_get_int_member(c, "added"),
+        json_object_get_int_member(c, "removed"));
+    GtkWidget *mark = label(agent ? _("Agent") : _("Person"), "tag");
+    gtk_label_set_xalign(GTK_LABEL(mark), .5);
+    if (agent)
+      style(mark, "by-agent");
+    gtk_size_group_add_widget(marks, mark);
+    GtkWidget *line = item(i ? NULL : head, mark, text_of(c, "subject")),
+              *lines = label(size, "detail");
+    gtk_widget_set_valign(lines, GTK_ALIGN_START);
+    pack(line, lines, FALSE);
+    if (*text_of(c, "why")) {
+      GtkWidget *gap = label("", "tag-gap");
+      gtk_size_group_add_widget(marks, gap);
+      GtkWidget *why = item(NULL, gap, text_of(c, "why"));
+      style(why, "why");
+    }
   }
   JsonArray *ss = json_object_get_array_member(o, "sessions");
   for (guint i = 0; i < json_array_get_length(ss); i++) {
@@ -683,9 +754,8 @@ static void briefing(Project *p) {
   gtk_container_set_border_width(GTK_CONTAINER(body), 18);
   gtk_box_set_spacing(GTK_BOX(body), 6);
   pack(body, label(p->name, "project"), FALSE);
-  g_autofree char *summary = describe(o, TRUE);
-  GtkWidget *facts = label(summary, "detail");
-  gtk_label_set_ellipsize(GTK_LABEL(facts), PANGO_ELLIPSIZE_END);
+  g_autofree char *summary = describe(o, FULL);
+  GtkWidget *facts = wrapped(summary, "detail");
   pack(body, facts, FALSE);
   GtkWidget *view = gtk_scrolled_window_new(NULL, NULL);
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(view), GTK_POLICY_NEVER,
@@ -710,6 +780,8 @@ static void briefing(Project *p) {
   g_signal_connect(keep, "toggled", G_CALLBACK(auto_toggled), NULL);
   pack(body, keep, FALSE);
   g_autofree char *agent = default_agent(TRUE);
+  recommend(brief_dialog, UNDERSTOOD);
+  add_shortcuts(brief_dialog);
   gtk_widget_show_all(brief_dialog);
   fill_brief(o);
   brief_busy(FALSE);
@@ -766,10 +838,12 @@ static void show_session(GtkListBox *box, GtkListBoxRow *row, gpointer view) {
       g_strdup_printf(ngettext("What you asked for (%u request)",
                                "What you asked for (%u requests)", turns),
                       turns);
+  g_autoptr(GtkSizeGroup) marks = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
   for (guint i = 0; i < n; i++) {
-    g_autofree char *line =
-        g_strdup_printf("%u.  %s", i + 1, json_array_get_string_element(asks, i));
-    para(i ? NULL : head, line);
+    g_autofree char *number = g_strdup_printf("%u.", i + 1);
+    GtkWidget *mark = label(number, "detail");
+    gtk_size_group_add_widget(marks, mark);
+    item(i ? NULL : head, mark, json_array_get_string_element(asks, i));
   }
   if (turns > n)
     para(NULL, "…");
@@ -784,6 +858,9 @@ static void show_session(GtkListBox *box, GtkListBoxRow *row, gpointer view) {
   gtk_widget_show_all(page);
   gtk_adjustment_set_value(
       gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(view)), 0);
+}
+static void chosen(GtkWidget *dialog) {
+  gtk_dialog_response(GTK_DIALOG(dialog), CONTINUE);
 }
 static void show_sessions(Project *p) {
   char *args[] = {core, "sessions", (char *)p->path, NULL};
@@ -844,6 +921,9 @@ static void show_sessions(Project *p) {
     gtk_container_add(GTK_CONTAINER(rows), row);
   }
   g_signal_connect(rows, "row-selected", G_CALLBACK(show_session), right);
+  g_signal_connect_swapped(rows, "row-activated", G_CALLBACK(chosen), dialog);
+  recommend(dialog, CONTINUE);
+  add_shortcuts(dialog);
   gtk_widget_show_all(dialog);
   GtkListBoxRow *first = gtk_list_box_get_row_at_index(GTK_LIST_BOX(rows), 0);
   gtk_list_box_select_row(GTK_LIST_BOX(rows), first);
