@@ -7,9 +7,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codepick_core::search::{Candidate, search};
 use codepick_core::{
-    Agent, Briefing, Catalog, Error, Facts, History, Inspector, Launcher, News, Note, Notebook,
-    OpenIn, Preferences, Project, ProjectState, Session, Summarizer, Summary, Transcripts,
-    briefing, notices,
+    Agent, Briefing, Catalog, Error, Facts, History, Inspector, Launcher, Memo, News, Note,
+    Notebook, OpenIn, Preferences, Project, ProjectState, Session, Summarizer, Summary,
+    Transcripts, briefing, notices,
 };
 use futures::StreamExt;
 use futures::stream;
@@ -76,9 +76,10 @@ impl Item {
             format!("{} {subject}", wording::details(state))
         });
         let context = format!(
-            "{} {} {} {}",
+            "{} {} {} {} {}",
             project.path.display(),
             project.editor().name,
+            wording::memo(&note.memo).unwrap_or_default(),
             state_text.unwrap_or_default(),
             session.as_ref().map(wording::session).unwrap_or_default()
         );
@@ -89,6 +90,11 @@ impl Item {
             session,
             note,
         }
+    }
+
+    /// What the user noted about it.
+    pub fn memo(&self) -> &Memo {
+        &self.note.memo
     }
 
     /// From a summary that still fits the facts.
@@ -508,6 +514,30 @@ impl ProjectStore {
         })
     }
 
+    /// What the user noted about it, read anew: it is going to be changed.
+    pub fn memo(&self, project: Arc<Project>, cx: &App) -> Task<Result<Memo, Failure>> {
+        let operation = Operation::start("read note").on(project.path.display());
+        let notebook = self.services.notebook.clone();
+        cx.background_spawn(async move {
+            let memo = operation.run(|| notebook.memo(&project.path));
+            operation.finish(memo)
+        })
+    }
+
+    pub fn set_memo(
+        &self,
+        project: Arc<Project>,
+        memo: Memo,
+        cx: &App,
+    ) -> Task<Result<(), Failure>> {
+        let operation = Operation::start("save note").on(project.path.display());
+        let notebook = self.services.notebook.clone();
+        cx.background_spawn(async move {
+            let saved = operation.run(|| notebook.set_memo(&project.path, &memo));
+            operation.finish(saved)
+        })
+    }
+
     /// Begins a session in a terminal.
     pub fn start_agent(
         &self,
@@ -628,6 +658,7 @@ fn facts(services: &Services) -> (Vec<Facts>, Vec<Error>) {
             project,
             state,
             summary: note.summary,
+            memo: note.memo,
         }
     });
     (projects.collect(), problems)

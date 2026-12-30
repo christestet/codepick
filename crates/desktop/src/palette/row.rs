@@ -52,6 +52,9 @@ pub fn project_row(
         }
     };
     let state = state.filter(|text| !text.is_empty());
+    let memo = wording::memo(item.memo());
+    let spoken = [memo.as_deref(), state.as_deref()];
+    let spoken: Vec<_> = spoken.into_iter().flatten().collect();
     let mark = if project.pinned() {
         badge(Icon::Star, theme.warn, theme.warn_wash)
     } else {
@@ -69,7 +72,7 @@ pub fn project_row(
         .debug_selector(|| format!("project-{hit}"))
         .role(Role::ListBoxOption)
         .aria_label(name.clone())
-        .aria_description(state.clone().unwrap_or_default())
+        .aria_description(spoken.join(" · "))
         .aria_selected(selected)
         // The list measures its entries, it does not stretch them.
         .w_full()
@@ -116,13 +119,24 @@ pub fn project_row(
                                 .child(wording::short_path(&project.path, home)),
                         ),
                 )
-                .children(state.map(|text| {
-                    div()
-                        .truncate()
-                        .text_size(TEXT_DETAIL)
-                        .text_color(state_color)
-                        .child(text)
-                })),
+                .when(!spoken.is_empty(), |text| {
+                    text.child(
+                        // A long note gives way before the state does.
+                        div()
+                            .flex()
+                            .text_size(TEXT_DETAIL)
+                            .when(memo.is_some() && state.is_some(), |line| line.gap(px(9.)))
+                            .children(memo.map(|text| div().min_w(px(60.)).truncate().child(text)))
+                            .children(state.map(|text| {
+                                div()
+                                    .flex_shrink_0()
+                                    .max_w_full()
+                                    .truncate()
+                                    .text_color(state_color)
+                                    .child(text)
+                            })),
+                    )
+                }),
         )
         .child(
             div()

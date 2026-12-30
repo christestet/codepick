@@ -2,6 +2,7 @@
 
 mod briefing;
 mod menu;
+mod note;
 mod page;
 mod results;
 mod row;
@@ -13,7 +14,7 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use codepick_core::{Briefing, Change, OpenIn, Project};
+use codepick_core::{Briefing, Change, Memo, OpenIn, Project};
 use gpui::{
     App, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, IntoElement, ListAlignment, ListState, MouseButton, Render, Role, SharedString,
@@ -32,6 +33,7 @@ use crate::watch::Place;
 use crate::wording;
 use briefing::{BriefingEvent, BriefingView};
 use menu::{ActionsMenu, Chosen, MenuItem};
+use note::{NoteView, Save};
 use results::{Entry, Results};
 use sessions::{Resume, SessionsView};
 use settings::{NoFolderDialog, SettingsView};
@@ -62,6 +64,7 @@ enum PageView {
     Sessions(Entity<SessionsView>),
     Briefing(Entity<BriefingView>),
     Settings(Entity<SettingsView>),
+    Note(Entity<NoteView>),
 }
 
 struct OpenMenu {
@@ -250,6 +253,7 @@ impl Palette {
             items.push(MenuItem::new(wording::texts().choose_agent, ChooseAgent));
         }
         items.extend([
+            MenuItem::new(wording::texts().edit_note_and_status, ShowNote),
             MenuItem::new(pin, TogglePin),
             MenuItem::new(wording::texts().reveal, Reveal),
             MenuItem::new(wording::texts().copy_path, CopyPath),
@@ -320,6 +324,7 @@ impl Palette {
             Place::Settings => self.show_settings(window, cx),
             Place::Sessions(project) => self.show_sessions(project, window, cx),
             Place::Briefing(project) => self.show_briefing(project, window, cx),
+            Place::Note(project) => self.show_note(project, window, cx),
         }
     }
 
@@ -394,6 +399,74 @@ impl Palette {
             view: PageView::Settings(view),
         });
         cx.notify();
+    }
+
+    /// Opens once the note was read. If that fails there is nothing to change: saving would
+    /// overwrite what is there.
+    fn show_note(&mut self, project: Arc<Project>, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice = None;
+        let reading = self.store.read(cx).memo(project.clone(), cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let memo = reading.await;
+            this.update_in(cx, |this, window, cx| match memo {
+                Ok(memo) => this.open_note(project, &memo, window, cx),
+                Err(failure) => this.tell(wording::failure(&failure), cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn open_note(
+        &mut self,
+        project: Arc<Project>,
+        memo: &Memo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let view = cx.new(|cx| NoteView::new(project.name.clone(), memo, window, cx));
+        view.focus_handle(cx).focus(window, cx);
+        self.page = Some(Page {
+            project: Some(project.clone()),
+            _subscriptions: vec![
+                cx.subscribe_in(&view, window, move |this, _, save: &Save, window, cx| {
+                    this.save_note(project.clone(), save.0.clone(), window, cx);
+                }),
+                cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
+                    this.close_page(window, cx);
+                }),
+            ],
+            view: PageView::Note(view),
+        });
+        cx.notify();
+    }
+
+    /// The page stays until it is saved, so that nothing typed is lost.
+    fn save_note(
+        &mut self,
+        project: Arc<Project>,
+        memo: Memo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(excess) = memo.excess() {
+            self.tell(wording::note_too_long(excess), cx);
+            return;
+        }
+        let saving = self.store.read(cx).set_memo(project, memo, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = saving.await;
+            this.update_in(cx, |this, window, cx| match saved {
+                Ok(()) => {
+                    this.close_page(window, cx);
+                    this.store.update(cx, |store, cx| store.reload(cx));
+                    this.tell(wording::texts().saved, cx);
+                }
+                Err(failure) => this.tell(wording::failure(&failure), cx),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn show_briefing(
@@ -627,10 +700,11 @@ impl Palette {
                 Some(step) => wording::next_step(step),
                 None => name.clone(),
             };
+            let noted = Some(&item.memo().text).filter(|text| !text.is_empty());
+            let name = noted.cloned().unwrap_or(name);
+            let titled = noted.is_some() || session.is_some() || item.next_step().is_some();
             match &item.inspection {
-                Inspection::Known(state) if session.is_some() || item.next_step().is_some() => {
-                    (name, wording::details(state))
-                }
+                Inspection::Known(state) if titled => (name, wording::details(state)),
                 Inspection::Known(state) => {
                     let last = state.last_commit.as_ref();
                     let title = last.map(|commit| wording::last_commit(&commit.subject));
@@ -727,6 +801,10 @@ impl Palette {
                     })
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
                     .child(Command::new(wording::texts().back, Dismiss)),
+                Some(PageView::Note(_)) => footer
+                    .child(Command::new(wording::texts().save, SaveNote))
+                    .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
+                    .child(Command::new(wording::texts().cancel, Dismiss)),
                 None if self.results.is_empty() => footer,
                 None => footer
                     .child(Command::new(wording::texts().open, Open))
@@ -816,6 +894,11 @@ impl Render for Palette {
                     this.show_briefing(project, window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &ShowNote, window, cx| {
+                if let Some(project) = this.subject() {
+                    this.show_note(project, window, cx);
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(window, cx)),
             )
@@ -833,6 +916,7 @@ impl Render for Palette {
                 Some(PageView::Sessions(view)) => root.child(view.clone()),
                 Some(PageView::Briefing(view)) => root.child(view.clone()),
                 Some(PageView::Settings(view)) => root.child(view.clone()),
+                Some(PageView::Note(view)) => root.child(view.clone()),
                 None => root
                     .child(self.render_header(cx))
                     .child(self.render_list(cx))

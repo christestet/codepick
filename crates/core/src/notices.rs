@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use crate::{Error, Facts, Project, Session, Settings, Summary};
+use crate::{Error, Facts, Memo, Project, Session, Settings, Summary};
 
 const DAY: i64 = 86_400;
 /// So long nothing may have happened: whoever is at work there needs no notice.
@@ -14,6 +14,8 @@ const QUIET: i64 = 600;
 const MOST: usize = 3;
 const MANY_COMMITS: usize = 5;
 const MANY_LINES: u64 = 300;
+/// A note this old may no longer be true.
+const OLD: i64 = 7 * DAY;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -23,17 +25,20 @@ pub enum Kind {
     Review,
     /// There is a new summary the user has not seen.
     Summary,
+    /// Much happened since the user noted something.
+    Memo,
 }
 
 impl Kind {
     /// The more urgent one first.
-    pub const ALL: [Self; 3] = [Self::Waiting, Self::Review, Self::Summary];
+    pub const ALL: [Self; 4] = [Self::Waiting, Self::Review, Self::Summary, Self::Memo];
 
     fn id(self) -> &'static str {
         match self {
             Self::Waiting => "waiting",
             Self::Review => "review",
             Self::Summary => "brief",
+            Self::Memo => "note",
         }
     }
 
@@ -42,6 +47,7 @@ impl Kind {
         match self {
             Self::Waiting | Self::Summary => 0,
             Self::Review => DAY,
+            Self::Memo => 14 * DAY,
         }
     }
 }
@@ -65,6 +71,7 @@ pub enum About {
     Summary {
         next: String,
     },
+    Memo(Memo),
 }
 
 /// The right to tell a fact.
@@ -185,6 +192,16 @@ fn due(facts: &Facts, kind: Kind, now: i64) -> Option<(String, About)> {
                 (summary.at.to_string(), About::Summary { next })
             })
         }
+        Kind::Memo => {
+            let memo = Some(&facts.memo).filter(|memo| !memo.text.is_empty())?;
+            let commits = facts.state.iter().flat_map(|state| &state.recent);
+            let commits = commits.filter(|commit| commit.at > memo.at).count();
+            let talked = facts.session.as_ref().map_or(0, |session| session.at);
+            let changed = commits >= MANY_COMMITS || talked > memo.at + OLD;
+            // Told again and again, but with the long gap of this kind.
+            (now - memo.at >= OLD && changed)
+                .then(|| ((now / DAY).to_string(), About::Memo(memo.clone())))
+        }
     }
 }
 
@@ -194,6 +211,7 @@ mod tests {
 
     use super::*;
     use crate::git::{Commit, Status};
+    use crate::memo::Progress;
     use crate::{Agent, Change, ProjectState, Section, project};
 
     static AGENT: Agent = Agent {
@@ -226,6 +244,7 @@ mod tests {
                         About::Waiting(_) => "waiting",
                         About::Review { .. } => "review",
                         About::Summary { .. } => "summary",
+                        About::Memo(_) => "memo",
                     };
                     format!("{} {kind}", notice.project.name)
                 })
@@ -256,6 +275,7 @@ mod tests {
             state: None,
             session: None,
             summary: None,
+            memo: Memo::default(),
         }
     }
 
@@ -337,6 +357,39 @@ mod tests {
         told.0.insert(key, (mark.clone(), NOW));
         assert!(told.look(&[facts(5)], &settings, NOW).is_empty());
         assert_eq!(told.look(&[facts(4)], &settings, NOW), ["a summary"]);
+    }
+
+    #[test]
+    fn an_old_note_is_doubted_if_much_happened_since() {
+        let noted = |facts: Facts, age| Facts {
+            memo: Memo::new("ask Anna", Progress::Unsaid, NOW - age),
+            ..facts
+        };
+        let count = |facts| Told::now(&[facts]).len();
+        // By hand, so that they are not also a reason for a review.
+        let commits = |count| {
+            let mut facts = changed("a", count, 1, DAY);
+            let state = facts.state.as_mut().unwrap();
+            state.recent.iter_mut().for_each(|c| c.by_agent = false);
+            facts
+        };
+        assert_eq!(count(noted(commits(5), OLD)), 1);
+        assert_eq!(count(noted(commits(5), OLD - 1)), 0);
+        assert_eq!(count(noted(commits(4), OLD)), 0);
+        assert_eq!(count(commits(5)), 0);
+        let talked = || Facts {
+            session: Some(Session::new(&AGENT, "a", NOW - DAY)),
+            ..quiet("a")
+        };
+        assert_eq!(count(noted(talked(), 8 * DAY + 1)), 1);
+        assert_eq!(count(noted(talked(), 8 * DAY)), 0);
+
+        let (mut told, settings) = (Told::default(), Settings::default());
+        told.look(&[quiet("a")], &settings, NOW);
+        let facts = [noted(commits(5), OLD)];
+        assert_eq!(told.look(&facts, &settings, NOW), ["a memo"]);
+        assert!(told.look(&facts, &settings, NOW + 14 * DAY - 1).is_empty());
+        assert_eq!(told.look(&facts, &settings, NOW + 14 * DAY), ["a memo"]);
     }
 
     #[test]

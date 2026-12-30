@@ -179,6 +179,36 @@ fn a_waiting_agent_is_told_once_and_leads_to_its_session(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn an_old_note_is_doubted_and_can_be_changed_at_once(cx: &mut TestAppContext) {
+    let computer = with_question();
+    let old = unix_now() - 30 * 86_400;
+    let memo = Memo::new("ask Anna", Default::default(), old);
+    computer.set_memo(Path::new("/work/signal"), &memo).unwrap();
+    let off = Change::NotifyAbout {
+        kind: codepick_core::notices::Kind::Waiting,
+        on: false,
+    };
+    computer.change(&off).unwrap();
+    let known = ["", "/work/signal"].map(|path| ((path.into(), "since"), "1".to_owned()));
+    computer.claims.lock().unwrap().extend(known);
+    let mut codepick = Background::start(computer, None, cx);
+    codepick.press("escape");
+    codepick.wait();
+    let notices = codepick.notices();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].title, "Is your note on signal still right?");
+    assert_eq!(
+        notices[0].body,
+        "“ask Anna” · written 30 days ago, much has happened since."
+    );
+    codepick.answer("note /work/signal");
+    codepick.press("backspace enter");
+    let memo = codepick.computer.memo(Path::new("/work/signal")).unwrap();
+    assert_eq!(memo.text, "ask Ann");
+    assert!(memo.at > old);
+}
+
+#[gpui::test]
 fn the_first_look_says_hello_and_nothing_else(cx: &mut TestAppContext) {
     let mut codepick = Background::start(with_question(), None, cx);
     codepick.wait();

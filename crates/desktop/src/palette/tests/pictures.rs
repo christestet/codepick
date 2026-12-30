@@ -5,6 +5,7 @@
 //! They land in `target/pictures`. Ignored, because they need a graphics card.
 
 use codepick_core::briefing::{SummaryText, mark};
+use codepick_core::memo::Progress;
 use gpui::{HeadlessAppContext, PlatformTextSystem, WindowAppearance, size};
 
 use super::*;
@@ -43,19 +44,27 @@ fn pictures() {
         cx.run_until_parked();
         cx.update(|cx| Theme::install(appearance, cx));
         for view in [
-            "palette", "menu", "sessions", "briefing", "facts", "settings", "sending",
+            "palette", "menu", "sessions", "briefing", "facts", "settings", "sending", "note",
         ] {
             window
                 .update(&mut cx, |palette, window, cx| {
                     palette.close_menu(window, cx);
                     palette.close_page(window, cx);
                     // The third has no summary.
-                    palette.select(if view == "facts" { 2 } else { 0 }, cx);
+                    palette.select(
+                        match view {
+                            "facts" => 2,
+                            "note" => 3,
+                            _ => 0,
+                        },
+                        cx,
+                    );
                     match view {
                         "menu" => palette.show_actions(window, cx),
                         "sessions" => {
                             palette.show_sessions(palette.selected().unwrap(), window, cx)
                         }
+                        "note" => palette.show_note(palette.selected().unwrap(), window, cx),
                         "settings" | "sending" => palette.show_settings(window, cx),
                         "briefing" | "facts" => {
                             palette.show_briefing(palette.selected().unwrap(), window, cx)
@@ -155,12 +164,30 @@ fn demo() -> Computer {
             check: vec!["Why does the pause grow?".to_owned()],
         },
     };
+    let memo = |text: &str, progress| Note {
+        memo: Memo::new(text, progress, unix_now()),
+        ..Note::default()
+    };
     let note = Note {
         summary: Some(summary),
         ..Note::default()
     };
     Computer {
-        notes: Mutex::new([("/work/signal".into(), note)].into()),
+        notes: Mutex::new(
+            [
+                ("/work/signal".into(), note),
+                ("/work/field-notes".into(), memo("", Progress::Going)),
+                (
+                    "/work/customer-portal".into(),
+                    memo(
+                        "Waits for the new contract; Anna asks the customer again on Monday \
+                         and tells us which invoices are affected",
+                        Progress::Blocked,
+                    ),
+                ),
+            ]
+            .into(),
+        ),
         answer: Some(""),
         two_agents: true,
         names: vec![

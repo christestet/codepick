@@ -135,8 +135,33 @@ texts_and_english! {
         notes_unreadable: "Codepick's notes could not be read";
         not_saved: "This could not be saved";
         no_git: "Git could not be started";
+        note: "Note";
+        your_note: "Your note (optional)";
+        note_placeholder: "Only what Git and sessions do not show …";
+        your_status: "Your status (optional)";
+        edit_note: "Edit note";
+        edit_note_and_status: "Edit note and status";
+        save: "Save";
+        cancel: "Cancel";
+        saved: "Saved";
+        no_status: "No status";
+        in_progress: "In progress";
+        paused: "Paused";
+        blocked: "Blocked";
+        done: "Done";
+        notify_memo: "A note may be outdated";
+        notify_memo_hint: "After a week, if much happened since";
     }
     functions {
+        fn note_too_long(excess: usize) {
+            format!("Too long by {}", counted(excess, "character", "characters"))
+        }
+        fn note_doubted(project: &str) {
+            format!("Is your note on {project} still right?")
+        }
+        fn note_written(note: &str, when: &str) {
+            format!("“{note}” · written {when}, much has happened since.")
+        }
         fn commits(count: usize, capped: bool, since_understood: bool) {
             let since = if since_understood { "Since you last confirmed" } else { "Last 14 days" };
             let least = if capped { "at least " } else { "" };

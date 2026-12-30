@@ -21,6 +21,9 @@ actions!(
         /// Past sessions of coding agents in the selected project.
         ShowSessions,
         ContinueSession,
+        /// What the user noted about the selected project.
+        ShowNote,
+        SaveNote,
         /// Begins a session with the preferred agent.
         StartAgent,
         /// Asks which agent to begin a session with.
@@ -94,6 +97,7 @@ pub const MENU: &str = "ActionsMenu";
 pub const SESSIONS: &str = "Sessions";
 pub const BRIEFING: &str = "Briefing";
 pub const SETTINGS: &str = "Settings";
+pub const NOTE: &str = "Note";
 /// Instead of [`PALETTE`] while a page is open, so that keys for the hidden list are off.
 pub const PAGE: &str = "Page";
 
@@ -104,6 +108,7 @@ pub fn bind_keys(cx: &mut App) {
     let briefing = Some(BRIEFING);
     let settings = Some(SETTINGS);
     let page = Some(PAGE);
+    let note = Some(NOTE);
     cx.bind_keys([
         KeyBinding::new("enter", Open, palette),
         KeyBinding::new("shift-enter", OpenInNewWindow, palette),
@@ -134,6 +139,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("u"), Understood, briefing),
         KeyBinding::new(secondary!("s"), ShowSessions, briefing),
         KeyBinding::new(secondary!("b"), Dismiss, briefing),
+        KeyBinding::new(secondary!("m"), ShowNote, palette),
+        KeyBinding::new("enter", SaveNote, note),
+        KeyBinding::new("down", SelectNext, note),
+        KeyBinding::new("up", SelectPrevious, note),
         KeyBinding::new(secondary!("n"), StartAgent, palette),
         KeyBinding::new(secondary!("n"), StartAgent, sessions),
         KeyBinding::new(secondary!("n"), StartAgent, briefing),
