@@ -15,6 +15,8 @@ pub static GERMAN: Texts = Texts {
     unpin: "Lösen",
     reveal: if cfg!(target_os = "macos") {
         "Im Finder zeigen"
+    } else if cfg!(windows) {
+        "Im Explorer zeigen"
     } else {
         "Im Dateimanager zeigen"
     },
@@ -33,6 +35,8 @@ pub static GERMAN: Texts = Texts {
     start_at_login_hint: "Im Hintergrund, ohne Fenster",
     icon: if cfg!(target_os = "macos") {
         "Symbol in der Menüleiste"
+    } else if cfg!(windows) {
+        "Symbol im Infobereich"
     } else {
         "Symbol im Panel"
     },

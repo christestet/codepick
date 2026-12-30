@@ -113,6 +113,9 @@ impl Tray {
         // On macOS a title would stand next to the icon.
         #[cfg(not(target_os = "macos"))]
         let builder = builder.with_icon(icon).with_title("Codepick");
+        // That click opens the window.
+        #[cfg(windows)]
+        let builder = builder.with_menu_on_left_click(false);
         builder
             .with_menu(Box::new(menu))
             .build()

@@ -67,22 +67,32 @@ fn ask(
     })
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "helpers of tests")]
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     fn with_program(
-        script: &str,
+        (unix, windows): (&str, &str),
         limit: Duration,
         check: impl Fn(&'static Agent, Result<String, Error>),
     ) {
         let folder = tempfile::tempdir().unwrap();
-        let program = folder.path().join("agent");
-        fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let program = folder
+            .path()
+            .join(if cfg!(windows) { "agent.cmd" } else { "agent" });
+        let script = if cfg!(windows) {
+            format!("@echo off\r\n{windows}\r\n")
+        } else {
+            format!("#!/bin/sh\n{unix}\n")
+        };
+        fs::write(&program, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let able: Vec<_> = agents()
             .filter(|agent| summarize_arguments(agent).is_some())
             .collect();
@@ -98,7 +108,10 @@ mod tests {
     fn every_agent_gets_the_request_in_an_empty_folder() {
         let minute = Duration::from_secs(60);
         with_program(
-            "echo \"$(wc -c) $(ls -A | wc -l)\"",
+            (
+                "echo \"$(wc -c) $(ls -A | wc -l)\"",
+                "powershell -NoProfile -Command \"\"\"$([Console]::In.ReadToEnd().Length) $(@(dir -Force).Count)\"\"\"",
+            ),
             minute,
             |agent, answer| {
                 let answer = answer.unwrap();
@@ -111,14 +124,18 @@ mod tests {
     #[test]
     fn a_failure_names_the_cause() {
         let minute = Duration::from_secs(60);
-        let script = "echo Welcome >&2; echo 'not logged in' >&2; exit 1";
+        let script = (
+            "echo Welcome >&2; echo 'not logged in' >&2; exit 1",
+            "echo Welcome>&2\r\necho not logged in>&2\r\nexit /b 1",
+        );
         with_program(script, minute, |agent, answer| {
             let error = answer.unwrap_err();
             assert_eq!(error.code(), "summary_failed");
             assert!(error.to_string().contains(agent.name));
             assert!(error.to_string().ends_with(": not logged in"), "{error}");
         });
-        with_program("exec sleep 20", Duration::from_millis(100), |_, answer| {
+        let script = ("exec sleep 20", "ping -n 20 127.0.0.1");
+        with_program(script, Duration::from_millis(100), |_, answer| {
             assert!(answer.unwrap_err().to_string().contains("stopped after"));
         });
     }

@@ -5,6 +5,10 @@
 //! that is linked, so that programs without one stay small and start fast.
 
 mod agents;
+#[cfg(not(windows))]
+mod autostart;
+#[cfg(windows)]
+#[path = "autostart_windows.rs"]
 mod autostart;
 mod catalog;
 mod desktop_keys;

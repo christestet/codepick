@@ -64,5 +64,5 @@ it. Agents widen it, because code appears faster than understanding.
 
 ## Platforms
 
-Runs and is tested on Linux (Wayland and X11) and macOS. What is missing for Windows and
-other toolkits is in [ROADMAP.md](ROADMAP.md).
+Runs and is tested on Linux (Wayland and X11), macOS and Windows. What is missing on Windows
+and for other toolkits is in [ROADMAP.md](ROADMAP.md).

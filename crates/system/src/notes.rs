@@ -243,7 +243,7 @@ pub(crate) fn open(path: &Path, access: OpenFlags) -> rusqlite::Result<Connectio
     let flags = access | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_NOFOLLOW;
     // SQLite refuses links anywhere in the path, but only the file itself matters.
     let path = path.parent().and_then(|folder| {
-        let folder = folder.canonicalize().ok()?;
+        let folder = dunce::canonicalize(folder).ok()?;
         Some(folder.join(path.file_name()?))
     });
     let database = Connection::open_with_flags(path.unwrap_or_default(), flags)?;

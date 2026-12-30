@@ -1,6 +1,6 @@
 # The desktop app
 
-Codepick in Rust with [GPUI](https://gpui.rs), for macOS and Linux.
+Codepick in Rust with [GPUI](https://gpui.rs), for macOS, Linux and Windows.
 
 ```
 crates/core      what a project, its state and an error are; search. No files, no processes, no window.
@@ -32,6 +32,8 @@ Inside `desktop`:
 ## Setup
 
 Rust 1.101 or newer (`rustup update stable`).
+
+**Windows** needs the C++ build tools of Visual Studio with a Windows SDK. SQLite is built along, as Windows has none.
 
 **macOS** needs the full Xcode, because GPUI compiles its Metal shaders during the build:
 
@@ -70,7 +72,7 @@ make packages             # deb, rpm and Arch, in target/packages; needs only Do
    jq -c 'select(any(.spans[]?; .op == 7))' ~/Library/Logs/Codepick/*.jsonl
    ```
 
-   On Linux the folder is `~/.local/state/codepick`. Numbers start again with every start of the app, which logs `starting`. Files are kept for seven days and never leave the computer. They contain paths, but no search texts, commit messages or conversations.
+   On Linux the folder is `~/.local/state/codepick`, on Windows `%LOCALAPPDATA%\Codepick\logs`. Numbers start again with every start of the app, which logs `starting`. Files are kept for seven days and never leave the computer. They contain paths, but no search texts, commit messages or conversations.
    The lines with `"message":"key"` before it are the steps that led there, as names of actions.
 3. **More detail.** `CODEPICK_LOG=codepick_system=debug` also logs every Git call, every transcript that was read and what was understood of it.
 4. **Without a window.** `codepick-desktop --doctor` runs the real services once and prints what each one found. It exits with 1 if there was a problem, and is the thing to ask for in a bug report.
@@ -115,17 +117,17 @@ Closing the window (Esc, or opening a project) leaves Codepick running, so that 
 
 What brings the window back:
 
-- **Ctrl+Alt+O**, on macOS and X11, or the keys chosen in the settings. If the window is in front, the same keys close it.
+- **Ctrl+Alt+O**, on macOS, Windows and X11, or the keys chosen in the settings. If the window is in front, the same keys close it.
 - **Starting the program again.** The new process asks the one that runs for its window and ends (`system/src/instance.rs`). If it is another build, for example after an update, the old one ends and the new one takes over; a summary under way is lost then.
 - On macOS, its icon in the Dock.
-- **Its icon** in the menu bar or panel, see below.
+- **Its icon** in the menu bar, panel or notification area, see below.
 - **A notification**, which leads to the session, briefing or note it is about.
 
 **Wayland** does not let programs listen for keys everywhere. Bind a key to `codepick-desktop` in the settings of the desktop instead, for Hyprland `bind = CTRL ALT, O, exec, codepick-desktop`. The desktop's activation token is passed on, so that the window can take the focus.
 
-The keys only work while Codepick runs. “Start at login” in the settings takes care of that: it writes a file that starts `codepick-desktop --background`, which opens no window (`system/src/autostart.rs`; `~/Library/LaunchAgents` on macOS, `~/.config/autostart` on Linux). The file names the program where it is now, so turn it off and on again after moving it.
+The keys only work while Codepick runs. “Start at login” in the settings takes care of that: it writes a file that starts `codepick-desktop --background`, which opens no window (`system/src/autostart.rs`; `~/Library/LaunchAgents` on macOS, `~/.config/autostart` on Linux). On Windows it is an entry in the registry, which the Task Manager can turn off as well (`autostart_windows.rs`). The entry names the program where it is now, so turn it off and on again after moving it.
 
-If Codepick cannot find out whether it runs already, it opens a window all the same and ends with it; the log says why (`instance_unclear`). `--doctor` shows the shortcut and whether one runs.
+If Codepick cannot find out whether it runs already, it opens a window all the same and ends with it; the log says why (`instance_unclear`). `--doctor` shows the shortcut and whether one runs. PowerShell shows nothing of a program with a window unless it passes it on: `codepick-desktop --doctor | Out-String`.
 
 ## Icon and notifications
 
@@ -228,7 +230,7 @@ An agent can be chosen as well; Enter then begins a session. A choice that is no
 - “Understood” remembers the commit shown, not one that was added meanwhile. If that commit is gone after a rebase, the last 14 days count again.
 - The log has the agent, the sizes and the time, never the texts.
 
-Summaries and understood commits are kept where the GTK app keeps them and in the same form (`system/src/notes.rs`), so both apps can be used side by side: `~/.local/share/codepick`, on macOS `~/Library/Application Support/codepick`.
+Summaries and understood commits are kept where the GTK app keeps them and in the same form (`system/src/notes.rs`), so both apps can be used side by side: `~/.local/share/codepick`, on macOS `~/Library/Application Support/codepick`, on Windows `%LOCALAPPDATA%\codepick`.
 
 A summary goes on if the user leaves its page or closes the window, but not after quitting.
 
@@ -267,4 +269,13 @@ The packages are named `codepick-desktop` and have the desktop entry "Codepick P
 
 ## Still missing compared to the GTK app
 
-Leaving out editors, and released packages. Windows has never been built.
+Leaving out editors, and released packages.
+
+## Windows
+
+- **Terminals** get PowerShell instead of a POSIX shell, with the agent as its first command (`powershell` in `system/src/terminals.rs`). Windows Terminal takes a semicolon for the start of another tab, so each is escaped.
+- **Paths** come from `dunce::canonicalize`. The one of the standard library puts `\\?\` in front, which Git, editors and people do not understand. VS Code writes drives in lower case; `local_path` in `backend/` makes them equal.
+- **Programs** are `.exe` or `.cmd` files. Many agents are scripts, so stopping one takes everything it has started with it (`stop` in `system/src/process.rs`).
+- **Icon and name** of the program are in `crates/desktop/windows`. After a change of `codepick.svg`, make `codepick.ico` anew.
+
+An installer and projects inside WSL are missing.

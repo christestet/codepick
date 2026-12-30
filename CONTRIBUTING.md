@@ -16,7 +16,7 @@ For Debian and Ubuntu, `packaging/desktop/Dockerfile` lists the packages. Then:
 
 `make check-backend` tests the editor history in `backend/` on its own. Tests use
 temporary home folders and invisible displays. Your own projects and settings are not
-touched. GitHub runs the same checks for every pull request, also on macOS.
+touched. GitHub runs the same checks for every pull request, also on macOS and Windows.
 
 Linux packages (deb, rpm, Arch) and the macOS app build with Docker:
 

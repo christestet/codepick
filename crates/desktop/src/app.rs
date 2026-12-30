@@ -187,7 +187,8 @@ fn tray_look(cx: &App) -> Option<TrayLook> {
     })
 }
 
-/// Goes to the background.
+/// Goes to the background. Windows gives the focus back by itself.
+#[cfg_attr(windows, allow(unused_variables, reason = "nothing to do"))]
 fn leave(cx: &mut App) {
     // The program used before gets the focus back.
     #[cfg(target_os = "macos")]

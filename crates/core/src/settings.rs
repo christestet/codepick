@@ -249,6 +249,11 @@ mod tests {
             folder: folder.into(),
             on,
         };
+        let (work, all) = if cfg!(windows) {
+            (r"C:\work", r"C:\my projects, all")
+        } else {
+            ("/work", "/my projects, all")
+        };
         for change in [
             Change::Shortcut(None),
             Change::Shortcut(Some("Cmd+Shift+Z@KeyY".to_owned())),
@@ -260,10 +265,10 @@ mod tests {
             agent("codex", false),
             agent("codex", false),
             agent("claude", true),
-            search_in("/work", true),
-            search_in("/my projects, all", true),
-            search_in("/work", true),
-            search_in("/work", false),
+            search_in(work, true),
+            search_in(all, true),
+            search_in(work, true),
+            search_in(work, false),
             Change::FromSessions(false),
             Change::Language(Some("de".to_owned())),
             Change::Icon(false),
@@ -281,7 +286,7 @@ mod tests {
         }
         assert_eq!(settings.agents_off, ["codex"]);
         assert_eq!(settings.agent, None);
-        assert_eq!(settings.roots, [PathBuf::from("/my projects, all")]);
+        assert_eq!(settings.roots, [PathBuf::from(all)]);
         assert!(!settings.from_sessions && !settings.icon && settings.renew_summaries);
         assert!(settings.tells(Kind::Waiting) && !settings.tells(Kind::Review));
     }

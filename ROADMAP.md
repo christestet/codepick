@@ -2,9 +2,9 @@
 
 Direction, not a promise: no dates, and the order may change.
 
-## Now: Linux and macOS
+## Now: Linux, macOS and Windows
 
-Codepick runs on Linux (Wayland and X11) and macOS, one core and one window for both,
+Codepick runs on Linux (Wayland and X11), macOS and Windows, one core and one window for all,
 built with GPUI. See the [changelog](CHANGELOG.md) for what is there.
 
 ## Next
@@ -16,8 +16,8 @@ built with GPUI. See the [changelog](CHANGELOG.md) for what is there.
 
 ### Windows
 
-- [ ] Native window, notification area icon and global shortcut
-- [ ] Windows Terminal and PowerShell; starting agents uses a POSIX shell today
+- [x] Native window, notification area icon and global shortcut
+- [x] Windows Terminal and PowerShell
 - [ ] Projects and agents inside WSL
 - [ ] Installer
 

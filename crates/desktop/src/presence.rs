@@ -140,9 +140,14 @@ impl Presence {
     fn opened(&mut self, window: WindowHandle<Palette>, cx: &mut Context<Self>) {
         self.window = Some(window);
         let failure = self.failure.take();
-        let palette = window.update(cx, |palette, _, cx| {
+        let palette = window.update(cx, |palette, window, cx| {
             if let Some(failure) = &failure {
                 palette.tell(wording::failure(failure), cx);
+            }
+            // Windows gives no focus to a window from the background, and activating the
+            // whole program does nothing there.
+            if cfg!(windows) {
+                window.activate_window();
             }
             cx.entity()
         });

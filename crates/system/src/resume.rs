@@ -1,7 +1,6 @@
 //! The file to continue in: what the editor's storage remembers, and instead
 //! of it, the newest change known to Git.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use codepick_core::{Continuation, EditorHistory, Project};
@@ -26,7 +25,7 @@ pub struct EditorContext;
 impl EditorHistory for EditorContext {
     fn context(&self, project: &Project, editor: &str) -> Continuation {
         let folder = project.folder();
-        let root = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+        let root = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
         let mut answer =
             history::resume::workspace_hit(&root, editor).map_or(Continuation::default(), |hit| {
                 Continuation {

@@ -66,7 +66,7 @@ pub fn inside(root: &Path, file: Option<&Path>) -> Option<PathBuf> {
     if !file.is_absolute() || !file.is_file() {
         return None;
     }
-    let resolved = file.canonicalize().ok()?;
+    let resolved = dunce::canonicalize(file).ok()?;
     let relative = resolved.strip_prefix(root).ok()?;
     if relative.components().any(|part| part.as_os_str() == ".git") {
         return None;
@@ -136,7 +136,7 @@ pub fn workspace_hit(project: &Path, editor: &str) -> Option<Hit> {
 }
 
 fn workspace_hit_with_roots(base: &Path, project: &Path, editor: &str) -> Option<Hit> {
-    let project = fs::canonicalize(project).ok()?;
+    let project = dunce::canonicalize(project).ok()?;
     let root = if project.is_dir() {
         project.clone()
     } else {
@@ -173,7 +173,7 @@ fn workspace_entry(item: &Path, app: &str, project: &Path, root: &Path) -> Optio
     let meta: Value = serde_json::from_slice(&fs::read(item).ok()?).ok()?;
     let workspace = local(meta.get("folder").unwrap_or(&Value::Null))
         .or_else(|| local(meta.get("workspace").unwrap_or(&Value::Null)))?;
-    if fs::canonicalize(&workspace).ok().as_deref() != Some(project) {
+    if dunce::canonicalize(&workspace).ok().as_deref() != Some(project) {
         return None;
     }
     let database = item.parent()?.join("state.vscdb");
@@ -236,6 +236,7 @@ pub fn dirty_files(top: &Path, raw: &str) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{ROOT, ROOT_FOLDER, uri};
     use rusqlite::{Connection, params};
     use serde_json::json;
 
@@ -249,13 +250,15 @@ mod tests {
     #[test]
     fn local_reads_objects_uris_and_paths() {
         assert_eq!(
-            local(&json!({"scheme": "file", "path": "/a b/x"})),
-            Some(PathBuf::from("/a b/x"))
+            local(
+                &json!({"scheme": "file", "path": if cfg!(windows) { "/c:/a b/x" } else { "/a b/x" }})
+            ),
+            Some(Path::new(ROOT_FOLDER).join("a b/x"))
         );
         assert_eq!(local(&json!({"scheme": "https", "path": "/x"})), None);
         assert_eq!(
-            local(&json!("file:///a%20b/x")),
-            Some(PathBuf::from("/a b/x"))
+            local(&json!(format!("file://{ROOT}/a%20b/x"))),
+            Some(Path::new(ROOT_FOLDER).join("a b/x"))
         );
         assert_eq!(local(&json!("https://x")), None);
         assert_eq!(local(&Value::Null), None);
@@ -268,7 +271,7 @@ mod tests {
         fs::create_dir_all(base.join("project/src")).unwrap();
         fs::create_dir_all(base.join("project/.git/objects")).unwrap();
         fs::write(base.join("project/src/main.rs"), "fn main() {}").unwrap();
-        let project = base.join("project").canonicalize().unwrap();
+        let project = dunce::canonicalize(base.join("project")).unwrap();
         let file = inside(&project, Some(&project.join("src/main.rs"))).unwrap();
         assert_eq!(file, project.join("src/main.rs"));
         assert_eq!(
@@ -282,16 +285,16 @@ mod tests {
 
     #[test]
     fn cursor_line_finds_the_file_under_any_spelling() {
+        let place = |name: &str| Path::new(ROOT_FOLDER).join(name);
         let views = json!({
-            "file:///a%20b/one.rs": {"cursorState": [{"position": {"lineNumber": 7}}]},
-            "file:///two.rs": {"cursorState": []},
+            format!("file://{ROOT}/a%20b/one.rs"): {"cursorState": [{"position": {"lineNumber": 7}}]},
+            format!("file://{ROOT}/two.rs"): {"cursorState": []},
         });
-        assert_eq!(cursor_line(&views, Path::new("/a b/one.rs")), 7);
-        assert_eq!(cursor_line(&views, Path::new("/two.rs")), 0);
-        assert_eq!(cursor_line(&json!([]), Path::new("/two.rs")), 0);
-        let clamped =
-            json!({"file:///x": {"cursorState": [{"position": {"lineNumber": 99_999_999}}]}});
-        assert_eq!(cursor_line(&clamped, Path::new("/x")), 10_000_000);
+        assert_eq!(cursor_line(&views, &place("a b/one.rs")), 7);
+        assert_eq!(cursor_line(&views, &place("two.rs")), 0);
+        assert_eq!(cursor_line(&json!([]), &place("two.rs")), 0);
+        let clamped = json!({format!("file://{ROOT}/x"): {"cursorState": [{"position": {"lineNumber": 99_999_999}}]}});
+        assert_eq!(cursor_line(&clamped, &place("x")), 10_000_000);
     }
 
     #[test]
@@ -344,10 +347,10 @@ mod tests {
         let base = tempdir();
         let project = base.path().join("project/src");
         fs::create_dir_all(&project).unwrap();
-        let project = project.canonicalize().unwrap();
+        let project = dunce::canonicalize(&project).unwrap();
         let file = project.join("main.rs");
         fs::write(&file, "fn main() {}").unwrap();
-        let uri = format!("file://{}", file.canonicalize().unwrap().display());
+        let uri = uri(&file);
         let config = base.path().join("config");
         store(
             &config,
@@ -357,7 +360,7 @@ mod tests {
             json!({ "textEditorViewState": { uri.clone(): {"cursorState": [{"position": {"lineNumber": 42}}]} } }),
         );
         let hit = workspace_hit_with_roots(&config, &project, "code").unwrap();
-        assert_eq!(hit.path, file.canonicalize().unwrap());
+        assert_eq!(hit.path, dunce::canonicalize(&file).unwrap());
         assert_eq!(hit.line, 42);
         assert_eq!(hit.source, "VS Code");
         assert!(hit.seen > 0);
@@ -368,7 +371,7 @@ mod tests {
         let base = tempdir();
         let project = base.path().join("project");
         fs::create_dir_all(&project).unwrap();
-        let project = project.canonicalize().unwrap();
+        let project = dunce::canonicalize(&project).unwrap();
         let config = base.path().join("config");
         // An editor that does not know the project must not win.
         store(&config, "Code", &project, json!([]), json!({}));
@@ -378,19 +381,18 @@ mod tests {
         fs::write(&first, "").unwrap();
         let second = project.join("two.rs");
         fs::write(&second, "").unwrap();
-        let uri = format!("file://{}", first.display());
         store(
             &config,
             "Code",
             &project,
-            json!([{ "editor": { "resource": format!("file://{}", second.display()) } }]),
+            json!([{ "editor": { "resource": uri(&second) } }]),
             json!({}),
         );
         store(
             &config,
             "Cursor",
             &project,
-            json!([{ "editor": { "resource": uri } }]),
+            json!([{ "editor": { "resource": uri(&first) } }]),
             json!({}),
         );
         let hit = workspace_hit_with_roots(&config, &project, "cursor").unwrap();

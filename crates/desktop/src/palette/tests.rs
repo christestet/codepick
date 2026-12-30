@@ -472,6 +472,12 @@ fn session(id: &str, age: i64, ask: &str, reply: &str) -> Session {
     session.finish().unwrap()
 }
 
+/// Where a program of the user's is, which has to be an absolute path.
+fn own_program(name: &str) -> String {
+    let folder = if cfg!(windows) { r"C:\opt\" } else { "/opt/" };
+    format!("{folder}{name}")
+}
+
 impl Launcher for Computer {
     fn start(&self, project: &Project, agent: &'static Agent) -> Result<(), Error> {
         if self.no_editor {
@@ -492,7 +498,7 @@ impl Launcher for Computer {
     }
 
     fn find(&self, typed: &str) -> Result<String, Error> {
-        let found = typed.starts_with("my-").then(|| format!("/opt/{typed}"));
+        let found = typed.starts_with("my-").then(|| own_program(typed));
         found.ok_or_else(|| Error::ProgramUnknown {
             command: typed.to_owned(),
         })

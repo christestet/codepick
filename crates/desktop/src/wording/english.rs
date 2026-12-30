@@ -19,6 +19,8 @@ texts_and_english! {
         unpin: "Unpin";
         reveal: if cfg!(target_os = "macos") {
         "Show in Finder"
+    } else if cfg!(windows) {
+        "Show in Explorer"
     } else {
         "Show in file manager"
     };
@@ -37,6 +39,8 @@ texts_and_english! {
         start_at_login_hint: "In the background, without a window";
         icon: if cfg!(target_os = "macos") {
         "Icon in the menu bar"
+    } else if cfg!(windows) {
+        "Icon in the notification area"
     } else {
         "Icon in the panel"
     };

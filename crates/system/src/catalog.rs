@@ -57,14 +57,14 @@ impl ProjectCatalog {
         let mut known: HashSet<_> = listing
             .projects
             .iter()
-            .filter_map(|project| project.path.canonicalize().ok())
+            .filter_map(|project| dunce::canonicalize(&project.path).ok())
             .collect();
         let mine = told.iter().filter(|(path, _)| path.is_absolute());
         let mine = mine.map(|(path, _)| (path.clone(), Section::Recent));
         let found = found.into_iter().map(|(path, _)| (path, Section::Found));
         for (path, section) in mine.chain(found) {
             // Also `false` for what is gone.
-            if !path.canonicalize().is_ok_and(|real| known.insert(real)) {
+            if !dunce::canonicalize(&path).is_ok_and(|real| known.insert(real)) {
                 continue;
             }
             listing.projects.push(Project {
@@ -314,7 +314,7 @@ mod tests {
     impl Home {
         fn new() -> Self {
             let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
-            let path = home.path().canonicalize().unwrap();
+            let path = dunce::canonicalize(home.path()).unwrap();
             let choices = Choices::default();
             choices.set(Settings {
                 roots: vec![path.join("work")],

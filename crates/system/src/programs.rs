@@ -1,6 +1,8 @@
 //! Finding and starting programs.
 
 use std::env;
+#[cfg(not(unix))]
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -22,11 +24,17 @@ pub fn locate_command(command: &str) -> Option<PathBuf> {
 
 /// Starts a program that lives on by itself.
 pub fn start(command: &mut Command, name: &str) -> Result<(), Error> {
-    tracing::debug!(program = %command.get_program().display(), "starting");
-    let mut child = quiet(command)
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    start_connected(command, name)
+}
+
+/// The same, with the input and output of Codepick, which usually has none.
+pub fn start_connected(command: &mut Command, name: &str) -> Result<(), Error> {
+    tracing::debug!(program = %command.get_program().display(), "starting");
+    let mut child = quiet(command)
         .spawn()
         .map_err(|error| Error::LaunchFailed {
             name: name.to_owned(),
@@ -43,9 +51,9 @@ pub fn start(command: &mut Command, name: &str) -> Result<(), Error> {
 }
 
 fn find_in(folders: impl IntoIterator<Item = PathBuf>, command: &str) -> Option<PathBuf> {
-    // On Windows, editors put a script next to their Unix one.
+    // On Windows, editors put a script next to their Unix one. The user may name the whole file.
     let suffixes: &[&str] = if cfg!(windows) {
-        &[".exe", ".cmd"]
+        &["", ".exe", ".cmd"]
     } else {
         &[""]
     };
@@ -62,6 +70,46 @@ fn find_in(folders: impl IntoIterator<Item = PathBuf>, command: &str) -> Option<
 
 fn common_folders(home: Option<&Path>) -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        // Installers put most of these on PATH, but some only if asked to.
+        const HOME: &[&str] = &[
+            r".local\bin",
+            r".opencode\bin",
+            r".bun\bin",
+            r".cargo\bin",
+            r"scoop\shims",
+        ];
+        const LOCAL: &[&str] = &[
+            r"Microsoft\WindowsApps",
+            r"Microsoft\WinGet\Links",
+            r"Volta\bin",
+            r"JetBrains\Toolbox\scripts",
+            r"Programs\Microsoft VS Code\bin",
+            r"Programs\Microsoft VS Code Insiders\bin",
+            r"Programs\VSCodium\bin",
+            r"Programs\cursor\resources\app\bin",
+            r"Programs\Windsurf\bin",
+            r"Programs\Zed\bin",
+        ];
+        const SHARED: &[&str] = &[
+            r"Microsoft VS Code\bin",
+            r"Microsoft VS Code Insiders\bin",
+            r"VSCodium\bin",
+            r"Sublime Text",
+        ];
+        let variable = |name| env::var_os(name).map(PathBuf::from);
+        for (base, below) in [
+            (home.map(Path::to_owned), HOME),
+            (variable("APPDATA"), &["npm"]),
+            (variable("LOCALAPPDATA"), LOCAL),
+            (variable("ProgramFiles"), SHARED),
+        ] {
+            folders.extend(
+                base.iter()
+                    .flat_map(|base| below.iter().map(|f| base.join(f))),
+            );
+        }
+    }
     if cfg!(unix) {
         const BELOW_HOME: [&str; 7] = [
             ".local/bin",
@@ -90,7 +138,12 @@ pub fn is_program(file: &Path) -> bool {
     }
     #[cfg(not(unix))]
     {
-        file.is_file()
+        let runs = |extension: &OsStr| {
+            ["exe", "cmd", "bat", "com"]
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        };
+        file.extension().is_some_and(runs) && file.is_file()
     }
 }
 
@@ -112,14 +165,30 @@ pub fn shortcut_is_possible() -> bool {
             && env::var_os("DISPLAY").is_some())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
+    #[cfg(windows)]
+    #[test]
+    fn finds_what_windows_can_start() {
+        let folder = tempfile::tempdir().unwrap();
+        let search = |name| find_in([folder.path().into()], name);
+        // Next to it lies the script for Unix.
+        for name in ["code", "code.cmd", "zed.exe"] {
+            fs::write(folder.path().join(name), "").unwrap();
+        }
+        assert_eq!(search("code"), Some(folder.path().join("code.cmd")));
+        assert_eq!(search("zed"), Some(folder.path().join("zed.exe")));
+        assert_eq!(search("zed.exe"), Some(folder.path().join("zed.exe")));
+        assert_eq!(search("vim"), None);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn finds_only_programs_and_only_in_absolute_folders() {
+        use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("code");
         let search = || find_in([PathBuf::from("."), folder.path().into()], "code");

@@ -10,11 +10,16 @@ readme = "README.md"
 publish = false
 
 [dependencies]
+dunce = "1"
 libc = "0.2"
 rusqlite = { version = "0.40", features = ["hooks", "limits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+
+# Windows brings no SQLite.
+[target.'cfg(windows)'.dependencies]
+rusqlite = { version = "0.40", features = ["bundled"] }
 
 [profile.release]
 codegen-units = 1

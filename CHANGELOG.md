@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Codepick runs on Windows.** Agents start in Windows Terminal or the Windows console, with
+  the PowerShell that every Windows has. The shortcut, the icon, notifications and starting at
+  login work as elsewhere. It has to be built from source, there is no installer yet.
+
 ## 0.9.0 (2026-12-30)
 
 ### Added

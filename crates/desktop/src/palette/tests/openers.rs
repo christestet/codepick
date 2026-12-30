@@ -56,7 +56,7 @@ fn the_one_for_all_counts_at_once_but_not_over_an_own_one(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_choice_that_is_gone_is_still_shown(cx: &mut TestAppContext) {
-    let own = [("/work/atlas".into(), "/opt/my-editor".to_owned())];
+    let own = [("/work/atlas".into(), own_program("my-editor"))];
     let computer = Computer {
         own_openers: Mutex::new(own.into()),
         ..three()
@@ -66,7 +66,7 @@ fn a_choice_that_is_gone_is_still_shown(cx: &mut TestAppContext) {
     window.press("secondary-e");
     window.press("enter");
     window.press("enter");
-    assert_eq!(window.openers(), ["/opt/my-editor"]);
+    assert_eq!(window.openers(), [own_program("my-editor")]);
 }
 
 #[gpui::test]
@@ -105,7 +105,7 @@ fn a_project_can_have_a_program_of_the_users(cx: &mut TestAppContext) {
     assert_eq!(window.notice().as_deref(), Some("Saved"));
     assert_eq!(window.selected().as_deref(), Some("signal"));
     window.press("enter");
-    assert_eq!(window.openers(), ["/opt/my-editor"]);
+    assert_eq!(window.openers(), [own_program("my-editor")]);
     // It can be changed, and going back changes nothing.
     window.press("secondary-e");
     window.press("down enter");
@@ -118,7 +118,10 @@ fn a_project_can_have_a_program_of_the_users(cx: &mut TestAppContext) {
     window.write("my-other");
     window.press("enter");
     window.press("enter");
-    assert_eq!(window.openers()[1..], ["/opt/my-editor", "/opt/my-other"]);
+    assert_eq!(
+        window.openers()[1..],
+        ["my-editor", "my-other"].map(own_program)
+    );
 }
 
 #[gpui::test]
@@ -133,7 +136,7 @@ fn all_projects_can_have_a_program_of_the_users(cx: &mut TestAppContext) {
     window.write("my-editor");
     window.press("enter");
     let opener = window.computer.settings().opener;
-    assert_eq!(opener.as_deref(), Some("/opt/my-editor"));
+    assert_eq!(opener, Some(own_program("my-editor")));
     // Back where it was, also after changing one's mind.
     window.press("right");
     window.press("escape");
@@ -176,9 +179,9 @@ fn without_any_editor_a_program_can_be_named(cx: &mut TestAppContext) {
     window.press("up enter");
     window.write("my-editor");
     window.press("enter");
-    assert_eq!(window.openers(), ["/opt/my-editor"]);
+    assert_eq!(window.openers(), [own_program("my-editor")]);
     let opener = window.computer.settings().opener;
-    assert_eq!(opener.as_deref(), Some("/opt/my-editor"));
+    assert_eq!(opener, Some(own_program("my-editor")));
 }
 
 #[gpui::test]

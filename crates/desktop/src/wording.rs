@@ -458,7 +458,8 @@ mod tests {
     #[test]
     fn shortens_only_below_the_home_folder() {
         let home = Some(Path::new("/home/me"));
-        assert_eq!(short_path(Path::new("/home/me/a/b"), home), "~/a/b");
+        let below = if cfg!(windows) { r"~\a/b" } else { "~/a/b" };
+        assert_eq!(short_path(Path::new("/home/me/a/b"), home), below);
         assert_eq!(short_path(Path::new("/home/meta/a"), home), "/home/meta/a");
         assert_eq!(short_path(Path::new("/home/me"), home), "/home/me");
     }

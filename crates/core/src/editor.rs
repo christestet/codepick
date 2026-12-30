@@ -1,5 +1,6 @@
 //! What a project is opened with.
 
+use std::ffi::OsStr;
 use std::path::Path;
 
 use crate::{Agent, Settings};
@@ -164,7 +165,14 @@ impl Opener {
             Self::Agent(agent) => agent.name,
             Self::Program(command) => {
                 let path = Path::new(command);
-                let file = if path.extension().is_some_and(|extension| extension == "app") {
+                let is_app = |extension: &OsStr| {
+                    extension == "app"
+                        || (cfg!(windows)
+                            && ["exe", "cmd", "bat"]
+                                .iter()
+                                .any(|known| extension.eq_ignore_ascii_case(known)))
+                };
+                let file = if path.extension().is_some_and(is_app) {
                     path.file_stem()
                 } else {
                     path.file_name()
@@ -187,7 +195,8 @@ impl Opener {
         if let Some(editor) = known(id) {
             return Some(Self::Editor(editor));
         }
-        let is_command = !id.is_empty() && (Path::new(id).is_absolute() || !id.contains('/'));
+        let path = Path::new(id);
+        let is_command = path.is_absolute() || path.file_name() == Some(OsStr::new(id));
         is_command.then(|| Self::Program(id.to_owned()))
     }
 
@@ -273,12 +282,22 @@ mod tests {
     fn every_opener_is_found_again_by_its_id() {
         let settings = Settings::default();
         let agents = [&AGENT];
-        for id in ["subl", "agent:claude", "/opt/my editor", "ed"] {
+        let own = if cfg!(windows) {
+            r"C:\opt\my editor"
+        } else {
+            "/opt/my editor"
+        };
+        for id in ["subl", "agent:claude", own, "ed"] {
             assert_eq!(Opener::named(id, &settings, &agents).unwrap().id(), id);
         }
-        let own = Opener::named("/opt/my editor", &settings, &agents).unwrap();
+        let own = Opener::named(own, &settings, &agents).unwrap();
         assert_eq!(own.name(), "my editor");
         let app = Opener::Program("/Applications/Nova.app".to_owned());
         assert_eq!(app.name(), "Nova");
+        if cfg!(windows) {
+            let program = Opener::Program(r"C:\opt\Cursor.EXE".to_owned());
+            assert_eq!(program.name(), "Cursor");
+            assert_eq!(Opener::named(r"..\evil", &settings, &agents), None);
+        }
     }
 }

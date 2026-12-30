@@ -92,7 +92,7 @@ impl SettingsFile {
         let used = self.choices.get().roots.into_iter();
         used.chain(home.into_iter().flat_map(discovery::suggestions))
             .filter(|path| path.is_dir())
-            .filter(|path| path.canonicalize().is_ok_and(|real| seen.insert(real)))
+            .filter(|path| dunce::canonicalize(path).is_ok_and(|real| seen.insert(real)))
             .collect()
     }
 
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn folders_in_use_come_first_and_only_once() {
         let home = tempfile::tempdir().unwrap();
-        let home = home.path().canonicalize().unwrap();
+        let home = dunce::canonicalize(home.path()).unwrap();
         for name in ["own", "projects", "Work"] {
             std::fs::create_dir(home.join(name)).unwrap();
         }

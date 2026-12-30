@@ -19,7 +19,12 @@ pub struct Conversation {
 }
 
 pub const TALK: Conversation = Conversation {
-    folder: "/work/atlas",
+    // Only absolute folders count.
+    folder: if cfg!(windows) {
+        r"C:\work\atlas"
+    } else {
+        "/work/atlas"
+    },
     id: "session-1",
     title: "Search with ranking",
     ask: "Build search",
@@ -88,7 +93,7 @@ fn every_agent_tells_the_same_story() {
         assert_eq!(folders, [PathBuf::from(TALK.folder)]);
 
         // The quick look finds the same, and only in its own folder.
-        let other = PathBuf::from("/work/atlas-two");
+        let other = PathBuf::from(format!("{}-two", TALK.folder));
         let latest = home.transcripts().latest(&[TALK.folder.into(), other]);
         assert_eq!(latest.problems, []);
         assert_eq!(latest.sessions.len(), 1);

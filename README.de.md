@@ -76,9 +76,8 @@ Editoren, Terminal, Suchordner, Kürzel und Benachrichtigungen stehen in den Ein
 - **Editoren**: VS Code und Verwandte, Cursor, Windsurf, Zed, JetBrains-IDEs, Sublime Text,
   Kate, Emacs, Vim, Neovim, Helix, micro, nano oder ein beliebiges eigenes Programm
 - **Terminals**: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal,
-  Konsole, XTerm
-- **Desktops**: Linux unter Wayland und X11, und macOS. Entwickelt und getestet auf GNOME.
-  Windows und weitere Toolkits sind [der nächste große Schritt](ROADMAP.md).
+  Konsole, XTerm, Windows Terminal
+- **Desktops**: Linux unter Wayland und X11, macOS und Windows 11. Entwickelt und getestet auf GNOME.
 
 ## Installation
 
@@ -87,6 +86,7 @@ Codepick ist in Rust geschrieben. Selbst bauen:
     cargo install --path crates/desktop
 
 Unter macOS baut `make app` ein richtiges `Codepick.app` mit Icon und Benachrichtigungen.
+Unter Windows braucht das die C++-Buildtools von Visual Studio. Einen Installer gibt es noch nicht.
 
 Linux-Pakete (deb, rpm, Arch) bauen in Docker, für den Prozessor dieses Rechners:
 
@@ -99,7 +99,7 @@ Linux-Pakete (deb, rpm, Arch) bauen in Docker, für den Prozessor dieses Rechner
 | Arch, CachyOS | `sudo pacman -U target/packages/codepick-desktop-*-x86_64.pkg.tar.zst` |
 
 Danach **Codepick** starten, **Strg+Komma** drücken und unter „Tastenkürzel“ ein systemweites
-Kürzel setzen. Außerhalb von GNOME und macOS eine Taste mit `codepick-desktop` belegen.
+Kürzel setzen. Unter Linux außerhalb von GNOME eine Taste mit `codepick-desktop` belegen.
 
 Am Code arbeiten: siehe [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test) (Englisch).
 

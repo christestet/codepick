@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::time::Duration;
 
 use rusqlite::limits::Limit;
@@ -139,9 +139,8 @@ pub const fn version() -> &'static str {
 }
 
 fn home_dir() -> PathBuf {
-    env::var_os("HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    env::home_dir()
+        .filter(|home| !home.as_os_str().is_empty())
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
@@ -217,15 +216,23 @@ fn lexical_absolute(path: &Path) -> Option<PathBuf> {
     } else {
         env::current_dir().ok()?.join(path)
     };
-    let mut normalized = PathBuf::from("/");
+    let mut normalized = PathBuf::new();
     for component in absolute.components() {
         match component {
-            Component::RootDir | Component::CurDir => {}
+            Component::CurDir => {}
+            Component::RootDir => normalized.push(component),
             Component::ParentDir => {
                 normalized.pop();
             }
             Component::Normal(part) => normalized.push(part),
-            Component::Prefix(_) => return None,
+            // VS Code writes drives in lower case, Windows in upper case.
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) => {
+                    normalized.push(format!("{}:", char::from(drive.to_ascii_uppercase())));
+                }
+                Prefix::UNC(..) => normalized.push(prefix.as_os_str()),
+                _ => return None,
+            },
         }
     }
     Some(normalized)
@@ -242,6 +249,11 @@ pub fn local_path(value: &str) -> Option<String> {
         return None;
     } else {
         value.to_owned()
+    };
+    // On Windows, `/c:/work` in a URI or a record of VS Code stands for `c:/work`.
+    let decoded = match decoded.strip_prefix('/') {
+        Some(rest) if cfg!(windows) && Path::new(rest).is_absolute() => rest.to_owned(),
+        _ => decoded,
     };
 
     let expanded = if decoded == "~" {
@@ -906,7 +918,24 @@ mod tests {
     use super::*;
     use rusqlite::Connection;
     use serde_json::json;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_file as symlink;
+
+    /// Before an absolute path in a URI, and where that leads.
+    pub(crate) const ROOT: &str = if cfg!(windows) { "/c%3A" } else { "" };
+    pub(crate) const ROOT_FOLDER: &str = if cfg!(windows) { r"C:\" } else { "/" };
+
+    pub(crate) fn uri(path: &Path) -> String {
+        let path = path.display().to_string();
+        if cfg!(windows) {
+            let path = path.replace('\\', "/");
+            format!("file:///{}", path.replacen(':', "%3A", 1))
+        } else {
+            format!("file://{path}")
+        }
+    }
 
     fn project(path: &Path, editor: &str) -> Project {
         Project {
@@ -931,9 +960,15 @@ mod tests {
     #[test]
     fn file_uri_is_decoded_and_remote_uri_is_rejected() {
         assert_eq!(
-            local_path("file:///tmp/hello%20world").as_deref(),
-            Some("/tmp/hello world")
+            local_path(&format!("file://{ROOT}/tmp/hello%20world")).map(PathBuf::from),
+            Some(Path::new(ROOT_FOLDER).join("tmp/hello world"))
         );
+        // As VS Code writes them.
+        if cfg!(windows) {
+            for spelling in ["file:///c%3A/Work/x", "/c:/Work/x", r"c:\Work\x"] {
+                assert_eq!(local_path(spelling).as_deref(), Some(r"C:\Work\x"));
+            }
+        }
         assert!(local_path("vscode-remote://ssh-remote/project").is_none());
         assert!(local_path("file://server/tmp/project").is_none());
     }
@@ -1099,7 +1134,11 @@ mod tests {
     #[test]
     fn sqlite_source_path_may_contain_uri_metacharacters() {
         let temp = tempfile::tempdir().unwrap();
-        let directory = temp.path().join("vscode?#");
+        let directory = temp.path().join(if cfg!(windows) {
+            "vscode%20#"
+        } else {
+            "vscode?#"
+        });
         fs::create_dir(&directory).unwrap();
         let database = directory.join("state.vscdb");
         let db = Connection::open(&database).unwrap();

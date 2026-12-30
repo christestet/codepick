@@ -56,7 +56,7 @@ impl Discovery {
     /// Every Git project below a folder.
     pub fn below(&mut self, root: &Path, home: Option<&Path>) -> Result<(), Error> {
         // As it is really called, so that no project is found twice.
-        let root = match root.canonicalize() {
+        let root = match dunce::canonicalize(root) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 // Perhaps on a disk that is not connected. The settings show it.
                 tracing::info!(folder = %root.display(), "not there");
@@ -113,7 +113,7 @@ impl Discovery {
             .ancestors()
             .take_while(|folder| Some(*folder) != home && folder.parent().is_some())
             .find(|folder| folder.join(".git").is_dir());
-        if let Some(project) = project.and_then(|project| project.canonicalize().ok())
+        if let Some(project) = project.and_then(|project| dunce::canonicalize(project).ok())
             && is_lasting(&project, temporary)
         {
             self.add(&project, at);
@@ -140,7 +140,7 @@ pub fn suggestions(home: &Path) -> impl Iterator<Item = PathBuf> {
         .iter()
         .map(|name| home.join(name))
         .filter(|path| path.is_dir())
-        .filter_map(|path| path.canonicalize().ok())
+        .filter_map(|path| dunce::canonicalize(path).ok())
 }
 
 /// Places whose contents are gone soon.
@@ -149,7 +149,9 @@ pub fn temporary() -> Vec<PathBuf> {
     if cfg!(unix) {
         places.extend(["/tmp", "/var/tmp"].map(PathBuf::from));
     }
-    let real = places.iter().filter_map(|path| path.canonicalize().ok());
+    let real = places
+        .iter()
+        .filter_map(|path| dunce::canonicalize(path).ok());
     let real: Vec<_> = real.collect();
     places.extend(real);
     places
@@ -181,6 +183,8 @@ fn is_skipped(name: &OsStr, in_home: bool) -> bool {
     name.starts_with('.')
         || SKIPPED.contains(&&*name)
         || (cfg!(target_os = "macos") && in_home && OF_THE_MAC.contains(&&*name))
+        // Where programs keep their files, among them whole repositories.
+        || (cfg!(windows) && in_home && name == "AppData")
 }
 
 /// Neither temporary nor hidden, like the working copies tools make for themselves.
@@ -215,7 +219,7 @@ mod tests {
     /// Not hidden, as temporary folders otherwise are here.
     fn home() -> (tempfile::TempDir, PathBuf) {
         let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
-        let path = home.path().canonicalize().unwrap();
+        let path = dunce::canonicalize(home.path()).unwrap();
         (home, path)
     }
 
@@ -229,6 +233,7 @@ mod tests {
         let places = discovery.finish().into_iter();
         let mut names: Vec<_> = places
             .map(|(path, _)| path.strip_prefix(home).unwrap().display().to_string())
+            .map(|name| name.replace('\\', "/"))
             .collect();
         names.sort();
         names

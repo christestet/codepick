@@ -9,7 +9,7 @@
 [Deutsch](README.de.md) · [Guide](docs/guide.md) · [Roadmap](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-5b5bd6)
-![Platform: Linux, macOS](https://img.shields.io/badge/platform-Linux%20%26%20macOS-5b5bd6)
+![Platform: Linux, macOS, Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-5b5bd6)
 ![Languages: English, German](https://img.shields.io/badge/languages-en%20%7C%20de-5b5bd6)
 
 <img src="docs/images/demo.gif" alt="Searching a project, reading its briefing and browsing past agent sessions" width="820">
@@ -78,9 +78,8 @@ editors, terminal, search folders, shortcuts and notifications are all in the se
 - **Editors**: VS Code and its family, Cursor, Windsurf, Zed, JetBrains IDEs, Sublime Text,
   Kate, Emacs, Vim, Neovim, Helix, micro, nano, or any program of your choice
 - **Terminals**: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal,
-  Konsole, XTerm
-- **Desktops**: Linux on Wayland and X11, and macOS. Developed and tested on GNOME.
-  Windows and more toolkits are [the next big step](ROADMAP.md).
+  Konsole, XTerm, Windows Terminal
+- **Desktops**: Linux on Wayland and X11, macOS and Windows 11. Developed and tested on GNOME.
 
 ## Installation
 
@@ -89,6 +88,7 @@ Codepick is written in Rust. Build it yourself:
     cargo install --path crates/desktop
 
 On macOS, `make app` builds a proper `Codepick.app` with icon and notifications.
+On Windows, this needs the C++ build tools of Visual Studio. There is no installer yet.
 
 Linux packages (deb, rpm, Arch) build in Docker, for the processor of this computer:
 
@@ -101,7 +101,7 @@ Linux packages (deb, rpm, Arch) build in Docker, for the processor of this compu
 | Arch, CachyOS | `sudo pacman -U target/packages/codepick-desktop-*-x86_64.pkg.tar.zst` |
 
 Then start **Codepick**, press **Ctrl+comma** and set a system-wide shortcut under
-“Shortcuts”. Outside GNOME and macOS, bind a key to `codepick-desktop` in your desktop.
+“Shortcuts”. On Linux outside GNOME, bind a key to `codepick-desktop` in your desktop.
 
 To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test).
 
@@ -130,8 +130,7 @@ All shortcuts can be changed. The [guide](docs/guide.md) covers the rest.
 
 ## Roadmap
 
-The next big steps are **packages on every release** and **Windows**. The core knows
-nothing about the window and the computer, which is the foundation for that.
+The next big steps are **packages on every release** and **an installer for Windows**.
 See [ROADMAP.md](ROADMAP.md).
 
 ## Contributing

@@ -5,11 +5,15 @@
 
 use std::fs::{File, TryLockError};
 use std::io;
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use codepick_core::Error;
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 use crate::notes;
 
@@ -38,8 +42,7 @@ pub enum Call {
 pub struct Instance {
     build: String,
     _lock: File,
-    #[cfg(unix)]
-    socket: std::os::unix::net::UnixListener,
+    socket: UnixListener,
 }
 
 /// `build` tells one build of the program from another.
@@ -111,7 +114,6 @@ enum Answer {
     Leaving,
 }
 
-#[cfg(unix)]
 fn first(build: &str, lock: File, socket: &Path) -> io::Result<Instance> {
     // Left over from the one before; as we have the lock, nobody listens there.
     match std::fs::remove_file(socket) {
@@ -121,16 +123,15 @@ fn first(build: &str, lock: File, socket: &Path) -> io::Result<Instance> {
     Ok(Instance {
         build: build.to_owned(),
         _lock: lock,
-        socket: std::os::unix::net::UnixListener::bind(socket)?,
+        socket: UnixListener::bind(socket)?,
     })
 }
 
 /// One line each way: the build and the token, then the answer.
-#[cfg(unix)]
 fn call(socket: &Path, build: &str, token: Option<&str>, patience: Duration) -> io::Result<Answer> {
     use std::io::{BufRead, BufReader, Write};
 
-    let mut stream = std::os::unix::net::UnixStream::connect(socket)?;
+    let mut stream = UnixStream::connect(socket)?;
     stream.set_read_timeout(Some(patience))?;
     stream.set_write_timeout(Some(patience))?;
     let request = serde_json::json!({ "build": build, "token": token });
@@ -145,16 +146,14 @@ fn call(socket: &Path, build: &str, token: Option<&str>, patience: Duration) -> 
 }
 
 /// Whoever tells is in a hurry: an agent waits for its hook.
-#[cfg(unix)]
 fn tell(socket: &Path) -> io::Result<()> {
     use std::io::Write;
 
-    let mut stream = std::os::unix::net::UnixStream::connect(socket)?;
+    let mut stream = UnixStream::connect(socket)?;
     stream.set_write_timeout(Some(Duration::from_millis(200)))?;
     stream.write_all(b"{\"news\":true}\n")
 }
 
-#[cfg(unix)]
 impl Instance {
     /// Passes on what later starts want, on a thread of its own.
     pub fn listen(self, called: impl Fn(Call) + Send + 'static) {
@@ -168,7 +167,7 @@ impl Instance {
         });
     }
 
-    fn answer(&self, mut stream: std::os::unix::net::UnixStream) -> io::Result<Call> {
+    fn answer(&self, mut stream: UnixStream) -> io::Result<Call> {
         use std::io::{BufRead, BufReader, Read, Write};
 
         #[derive(serde::Deserialize)]
@@ -204,34 +203,7 @@ impl Instance {
     }
 }
 
-// Windows needs a named pipe here. Until then a later start cannot reach the first one.
-#[cfg(not(unix))]
-fn first(build: &str, lock: File, _: &Path) -> io::Result<Instance> {
-    Ok(Instance {
-        build: build.to_owned(),
-        _lock: lock,
-    })
-}
-
-#[cfg(not(unix))]
-fn call(_: &Path, _: &str, _: Option<&str>, _: Duration) -> io::Result<Answer> {
-    Err(io::ErrorKind::Unsupported.into())
-}
-
-#[cfg(not(unix))]
-fn tell(_: &Path) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
-}
-
-#[cfg(not(unix))]
-impl Instance {
-    pub fn listen(self, _: impl Fn(Call) + Send + 'static) {
-        // Keeps the lock.
-        std::mem::forget(self);
-    }
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic, reason = "helpers of tests")]
 mod tests {
     use super::*;
@@ -241,7 +213,11 @@ mod tests {
 
     /// Sockets need short paths, which the usual temporary folder of macOS is not.
     fn folder() -> tempfile::TempDir {
-        tempfile::tempdir_in("/tmp").unwrap()
+        if cfg!(windows) {
+            tempfile::tempdir().unwrap()
+        } else {
+            tempfile::tempdir_in("/tmp").unwrap()
+        }
     }
 
     fn first(folder: &Path, build: &str) -> Instance {
@@ -311,7 +287,7 @@ mod tests {
         let (sender, calls) = mpsc::channel();
         first(folder.path(), "1").listen(move |call| sender.send(call).unwrap());
         let socket = paths(folder.path()).1;
-        let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+        let mut stream = UnixStream::connect(socket).unwrap();
         stream.write_all(b"GET / HTTP/1.1\n").unwrap();
         claim_in(folder.path(), "1", None, SOON).unwrap();
         assert_eq!(calls.recv().unwrap(), Call::Show { token: None });

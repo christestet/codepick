@@ -146,9 +146,14 @@ fn is_app(path: &Path) -> bool {
 
 /// How to keep what the user typed as their own program.
 fn named(typed: &str, home: Option<&Path>, offers: impl Fn(&str) -> bool) -> Option<String> {
-    let typed = typed.trim();
+    // Windows copies a path with quotes around it.
+    let typed = typed.trim().trim_matches('"');
     // As the shell would understand it.
-    let command = match (typed.strip_prefix("~/"), home) {
+    let below_home = typed.strip_prefix("~/").or_else(|| {
+        let rest = typed.strip_prefix(r"~\");
+        rest.filter(|_| cfg!(windows))
+    });
+    let command = match (below_home, home) {
         (Some(rest), Some(home)) => home.join(rest).to_str()?.to_owned(),
         _ => typed.to_owned(),
     };
@@ -178,21 +183,28 @@ fn locate_own(command: &str) -> Option<Place> {
     program.map(Place::Program)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "helpers of tests")]
 mod tests {
     use super::*;
     use codepick_core::{Kind, Section};
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
 
     /// Writes down its arguments.
     fn program(file: &Path) {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        let script = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.tmp\"; mv \"$0.tmp\" \"$0.out\"\n";
+        let script = if cfg!(windows) {
+            "@(for %%a in (%*) do @echo %%~a) > \"%~f0.tmp\"\r\n@move \"%~f0.tmp\" \"%~f0.out\" >nul\r\n"
+        } else {
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.tmp\"; mv \"$0.tmp\" \"$0.out\"\n"
+        };
         fs::write(file, script).unwrap();
-        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
 
     fn arguments_of(file: &Path) -> Vec<String> {
@@ -211,8 +223,12 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let folder = home.path().join("my project");
         fs::create_dir(&folder).unwrap();
+        let place = |name: &str| {
+            let end = if cfg!(windows) { ".cmd" } else { "" };
+            home.path().join(format!("{name}{end}"))
+        };
         let open = |name: &str, how| {
-            let file = home.path().join(name);
+            let file = place(name);
             let project = Project {
                 path: folder.clone(),
                 name: String::new(),
@@ -226,9 +242,9 @@ mod tests {
             launcher.open(&project, how).map(|()| arguments_of(&file))
         };
         let path = folder.to_str().unwrap();
-        program(&home.path().join("own"));
+        program(&place("own"));
         assert_eq!(open("own", OpenIn::NewWindow).unwrap(), [path]);
-        program(&home.path().join("cursor"));
+        program(&place("cursor"));
         assert_eq!(
             open("cursor", OpenIn::NewWindow).unwrap(),
             ["--new-window", path]
@@ -238,6 +254,7 @@ mod tests {
         assert_eq!(locate_own("../own"), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_a_program_that_is_there_can_be_named() {
         let home = tempfile::tempdir().unwrap();
@@ -253,6 +270,33 @@ mod tests {
         let place = named("sh").unwrap();
         assert!(place.starts_with('/') && place.ends_with("/sh"), "{place}");
         for wrong in ["", "~/text", "~/tools", "./sh", "ls -l", "agent:claude"] {
+            assert_eq!(named(wrong), None, "{wrong}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_can_be_named_as_windows_writes_it() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(r"tools\my editor.cmd");
+        program(&file);
+        fs::write(home.path().join("text"), "").unwrap();
+        let named = |typed: &str| super::named(typed, Some(home.path()), |id| id != "cmd");
+        let path = file.to_str().unwrap();
+        for typed in [path, &format!("\"{path}\""), r"~\tools\my editor.cmd"] {
+            assert_eq!(named(typed).as_deref(), Some(path));
+        }
+        assert_eq!(named("where").as_deref(), Some("where"));
+        // One that was left out.
+        assert!(Path::new(&named("cmd").unwrap()).is_absolute());
+        for wrong in [
+            "",
+            r"~\text",
+            r"~\tools",
+            r".\cmd",
+            "where /q",
+            "agent:claude",
+        ] {
             assert_eq!(named(wrong), None, "{wrong}");
         }
     }

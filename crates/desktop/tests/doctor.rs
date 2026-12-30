@@ -1,11 +1,53 @@
 //! From end to end: the real program with real files, Git and log, in its own home folder.
-#![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "helpers of tests")]
 
+use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+/// Below the home folder: where editors keep their profiles, and Codepick its database.
+const CONFIG: &str = if cfg!(target_os = "macos") {
+    "Library/Application Support"
+} else if cfg!(windows) {
+    "AppData/Roaming"
+} else {
+    ".config"
+};
+const DATA: &str = if cfg!(target_os = "macos") {
+    "Library/Application Support"
+} else if cfg!(windows) {
+    "AppData/Local"
+} else {
+    ".local/share"
+};
+
+/// The variables that lead a program to this home folder and to nothing else.
+fn surroundings(home: &Path) -> Vec<(&'static str, OsString)> {
+    if !cfg!(windows) {
+        return vec![("HOME", home.into())];
+    }
+    let mut all = vec![
+        ("USERPROFILE", home.into()),
+        ("APPDATA", home.join(CONFIG).into()),
+        ("LOCALAPPDATA", home.join(DATA).into()),
+    ];
+    // Without these, hardly any program runs.
+    for name in ["SystemRoot", "ComSpec", "PATHEXT", "TEMP"] {
+        all.extend(std::env::var_os(name).map(|value| (name, value)));
+    }
+    all
+}
+
+/// As VS Code writes it.
+fn uri(folder: &Path) -> String {
+    if cfg!(windows) {
+        let path = folder.display().to_string().replace('\\', "/");
+        format!("file:///{}", path.replacen(':', "%3A", 1))
+    } else {
+        format!("file://{}", folder.display())
+    }
+}
 
 struct Home(tempfile::TempDir);
 
@@ -15,7 +57,7 @@ impl Home {
     }
 
     fn path(&self) -> PathBuf {
-        self.0.path().canonicalize().unwrap()
+        dunce::canonicalize(self.0.path()).unwrap()
     }
 
     fn repository(&self, name: &str) -> PathBuf {
@@ -30,12 +72,7 @@ impl Home {
     }
 
     fn editor_storage(&self) -> PathBuf {
-        let config = if cfg!(target_os = "macos") {
-            "Library/Application Support"
-        } else {
-            ".config"
-        };
-        let folder = self.path().join(config).join("Code/User/globalStorage");
+        let folder = self.path().join(CONFIG).join("Code/User/globalStorage");
         fs::create_dir_all(&folder).unwrap();
         folder
     }
@@ -43,7 +80,7 @@ impl Home {
     fn remember(&self, projects: &[&Path]) {
         let entries: Vec<_> = projects
             .iter()
-            .map(|path| serde_json::json!({ "folderUri": format!("file://{}", path.display()) }))
+            .map(|path| serde_json::json!({ "folderUri": uri(path) }))
             .collect();
         let history = serde_json::json!({ "entries": entries });
         fs::write(
@@ -75,13 +112,23 @@ impl Home {
         fs::write(folder.join("one.jsonl"), talk.repeat(10)).unwrap();
     }
 
-    /// A Claude Code that runs this.
-    fn install_agent(&self, script: &str) {
+    /// A Claude Code that runs this, as a script of Unix or of Windows.
+    fn install_agent(&self, unix: &str, windows: &str) {
         let folder = self.path().join("bin");
         fs::create_dir_all(&folder).unwrap();
-        let program = folder.join("claude");
-        fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let program = folder.join("claude");
+            fs::write(&program, format!("#!/bin/sh\n{unix}\n")).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        if cfg!(windows) {
+            let script = format!("@echo off\n{windows}\n").replace('\n', "\r\n");
+            fs::write(folder.join("claude.cmd"), script).unwrap();
+        } else {
+            assert!(!unix.is_empty());
+        }
     }
 
     fn doctor(&self) -> Output {
@@ -96,7 +143,7 @@ impl Home {
             .arg(option)
             .env_clear()
             .env("PATH", std::env::join_paths(folders).unwrap())
-            .env("HOME", self.path())
+            .envs(surroundings(&self.path()))
             .output()
             .unwrap()
     }
@@ -104,6 +151,8 @@ impl Home {
     fn log(&self) -> Vec<serde_json::Value> {
         let folder = if cfg!(target_os = "macos") {
             "Library/Logs/Codepick"
+        } else if cfg!(windows) {
+            "AppData/Local/Codepick/logs"
         } else {
             ".local/state/codepick"
         };
@@ -139,13 +188,17 @@ fn a_summary_from_request_to_answer() {
     let home = Home::new();
     home.install_agent(
         "grep -q 'humidity sensor' || exit 1\necho 'Sure: {\"next\": \"Check it\"}'",
+        "findstr /C:\"humidity sensor\" >nul || exit /b 1\necho Sure: {\"next\": \"Check it\"}",
     );
     let output = home.run("--try-summary");
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(output.status.success(), "{text}");
     assert!(text.contains("next step: Check it"), "{text}");
 
-    home.install_agent("cat >/dev/null; echo 'unknown option --tools' >&2; exit 2");
+    home.install_agent(
+        "cat >/dev/null; echo 'unknown option --tools' >&2; exit 2",
+        "findstr x >nul\necho unknown option --tools>&2\nexit /b 2",
+    );
     let output = home.run("--try-summary");
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(!output.status.success(), "{text}");
@@ -168,11 +221,7 @@ fn every_problem_is_named_in_the_report_and_in_the_log() {
     fs::write(home.editor_storage().join("state.vscdb"), "no database").unwrap();
 
     home.talk(&atlas, "new-kind");
-    let notes = home.path().join(if cfg!(target_os = "macos") {
-        "Library/Application Support/codepick"
-    } else {
-        ".local/share/codepick"
-    });
+    let notes = home.path().join(DATA).join("codepick");
     fs::create_dir_all(&notes).unwrap();
     fs::write(notes.join("projects.sqlite3"), "no database, only text").unwrap();
 

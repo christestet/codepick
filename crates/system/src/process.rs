@@ -1,5 +1,5 @@
 use std::io::{self, Read, Write};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -55,7 +55,7 @@ pub fn converse(
         pipe.map_or(Ok(Vec::new()), |pipe| pipe.recv_timeout(left))
     };
     let (Ok(stdout), Ok(stderr)) = (collect(stdout), collect(stderr)) else {
-        if let Err(error) = child.kill().and_then(|()| child.wait()) {
+        if let Err(error) = stop(&mut child) {
             tracing::warn!(%error, "a program that took too long could not be stopped");
         }
         return Err(Failure::TooSlow(limit));
@@ -77,6 +77,21 @@ pub fn converse(
             },
         })
     }
+}
+
+fn stop(child: &mut Child) -> io::Result<()> {
+    if cfg!(windows) {
+        // Many agents are scripts there, and only the script would end.
+        let id = child.id().to_string();
+        let mut tree = Command::new("taskkill");
+        tree.args(["/T", "/F", "/PID", &id])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if quiet(&mut tree).status()?.success() {
+            return child.wait().map(drop);
+        }
+    }
+    child.kill().and_then(|()| child.wait()).map(drop)
 }
 
 fn read_aside(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
@@ -103,20 +118,35 @@ pub fn quiet(command: &mut Command) -> &mut Command {
     command
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    fn shell(script: &str) -> Command {
+        let (program, option) = if cfg!(windows) {
+            ("cmd", "/c")
+        } else {
+            ("sh", "-c")
+        };
+        let mut command = Command::new(program);
+        command.args([option, script]);
+        command
+    }
+
+    /// On Windows it is started by another one, as most agents are.
+    fn slow_program() -> Command {
+        shell(if cfg!(windows) {
+            "ping -n 20 127.0.0.1"
+        } else {
+            "exec sleep 20"
+        })
+    }
+
     #[test]
     fn a_failure_says_why() {
-        let run = |script| {
-            capture(
-                Command::new("sh").args(["-c", script]),
-                Duration::from_secs(5),
-            )
-        };
-        assert_eq!(run("printf hi"), Ok("hi".into()));
-        let Err(Failure::Failed { status, message }) = run("echo broken >&2; exit 3") else {
+        let run = |script| capture(&mut shell(script), Duration::from_secs(5));
+        assert_eq!(run("echo hi").unwrap().trim(), "hi");
+        let Err(Failure::Failed { status, message }) = run("echo broken>&2&& exit 3") else {
             panic!("must fail");
         };
         assert!(status.contains('3'), "{status}");
@@ -132,7 +162,7 @@ mod tests {
     fn stops_what_takes_too_long() {
         let start = Instant::now();
         let limit = Duration::from_millis(50);
-        let slow = capture(Command::new("sleep").arg("20"), limit);
+        let slow = capture(&mut slow_program(), limit);
         assert_eq!(slow, Err(Failure::TooSlow(limit)));
         assert!(start.elapsed() < Duration::from_secs(5));
     }

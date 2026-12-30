@@ -908,6 +908,7 @@ version = "0.9.0"
 dependencies = [
  "codepick-core",
  "codepick-system",
+ "dunce",
  "serde",
  "serde_json",
  "tempfile",
@@ -931,6 +932,8 @@ dependencies = [
  "anyhow",
  "codepick-core",
  "codepick-system",
+ "dunce",
+ "embed-resource",
  "futures",
  "gpui",
  "gpui-base",
@@ -949,6 +952,7 @@ name = "codepick-system"
 version = "0.9.0"
 dependencies = [
  "codepick-core",
+ "dunce",
  "global-hotkey",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -962,6 +966,8 @@ dependencies = [
  "time",
  "tracing",
  "tray-icon",
+ "uds_windows",
+ "windows-registry",
 ]
 
 [[package]]
@@ -3283,6 +3289,7 @@ version = "0.38.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8"
 dependencies = [
+ "cc",
  "pkg-config",
  "vcpkg",
 ]
@@ -4154,6 +4161,7 @@ dependencies = [
 name = "omarchy-vscode-projects"
 version = "0.6.0"
 dependencies = [
+ "dunce",
  "libc",
  "rusqlite",
  "serde",

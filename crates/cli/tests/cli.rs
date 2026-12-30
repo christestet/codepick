@@ -1,13 +1,56 @@
 //! From end to end: the real program with real files and Git, in its own home folder.
-#![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "helpers of tests")]
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
+
+/// Below the home folder: where editors keep their profiles, and Codepick its database.
+const CONFIG: &str = if cfg!(target_os = "macos") {
+    "Library/Application Support"
+} else if cfg!(windows) {
+    "AppData/Roaming"
+} else {
+    ".config"
+};
+const DATA: &str = if cfg!(target_os = "macos") {
+    "Library/Application Support"
+} else if cfg!(windows) {
+    "AppData/Local"
+} else {
+    ".local/share"
+};
+
+/// The variables that lead a program to this home folder and to nothing else.
+fn surroundings(home: &Path) -> Vec<(&'static str, OsString)> {
+    if !cfg!(windows) {
+        return vec![("HOME", home.into())];
+    }
+    let mut all = vec![
+        ("USERPROFILE", home.into()),
+        ("APPDATA", home.join(CONFIG).into()),
+        ("LOCALAPPDATA", home.join(DATA).into()),
+    ];
+    // Without these, hardly any program runs.
+    for name in ["SystemRoot", "ComSpec", "PATHEXT", "TEMP"] {
+        all.extend(std::env::var_os(name).map(|value| (name, value)));
+    }
+    all
+}
+
+/// As VS Code writes it.
+fn uri(folder: &Path) -> String {
+    if cfg!(windows) {
+        let path = folder.display().to_string().replace('\\', "/");
+        format!("file:///{}", path.replacen(':', "%3A", 1))
+    } else {
+        format!("file://{}", folder.display())
+    }
+}
 
 struct Home(tempfile::TempDir);
 
@@ -17,7 +60,7 @@ impl Home {
     }
 
     fn path(&self) -> PathBuf {
-        self.0.path().canonicalize().unwrap()
+        dunce::canonicalize(self.0.path()).unwrap()
     }
 
     /// A repository that VS Code remembers, in which Claude Code wants to use a tool.
@@ -29,15 +72,9 @@ impl Home {
             .arg(&folder)
             .status();
         assert!(made.unwrap().success());
-        let config = if cfg!(target_os = "macos") {
-            "Library/Application Support"
-        } else {
-            ".config"
-        };
-        let storage = self.path().join(config).join("Code/User/globalStorage");
+        let storage = self.path().join(CONFIG).join("Code/User/globalStorage");
         fs::create_dir_all(&storage).unwrap();
-        let uri = format!("file://{}", folder.display());
-        let history = json!({ "entries": [{ "folderUri": uri }] });
+        let history = json!({ "entries": [{ "folderUri": uri(&folder) }] });
         fs::write(storage.join("storage.json"), history.to_string()).unwrap();
         self.talk(&folder);
         folder
@@ -68,7 +105,7 @@ impl Home {
             .args(arguments)
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
-            .env("HOME", self.path())
+            .envs(surroundings(&self.path()))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -133,6 +170,8 @@ fn a_hook_never_stands_in_the_way_of_an_agent() {
     // The place of the database cannot be written to.
     let share = home.path().join(if cfg!(target_os = "macos") {
         "Library"
+    } else if cfg!(windows) {
+        "AppData"
     } else {
         ".local"
     });

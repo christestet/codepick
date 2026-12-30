@@ -7,7 +7,11 @@ use std::process::Command;
 
 use codepick_core::{Agent, Error, Session};
 
-use crate::programs::{locate_agent, locate_command, start};
+use crate::programs::{locate_agent, locate_command, start, start_connected};
+
+/// Those of Windows, by their commands.
+const WINDOWS_TERMINAL: &str = "wt";
+const WINDOWS_CONSOLE: &str = "conhost";
 
 /// A terminal and how it is told what to do. The first one found is used, unless
 /// the user chose another.
@@ -48,7 +52,21 @@ const fn app(id: &'static str, name: &'static str, app: &'static str) -> Termina
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+const TERMINALS: &[Terminal] = &[
+    command(WINDOWS_TERMINAL, "Windows Terminal", &["-d", "{}"], &[]),
+    command(
+        "alacritty",
+        "Alacritty",
+        &["--working-directory", "{}"],
+        &["-e"],
+    ),
+    command("wezterm", "WezTerm", &["start", "--cwd", "{}"], &["--"]),
+    // Part of every Windows.
+    command(WINDOWS_CONSOLE, "Windows Console", &[], &[]),
+];
+
+#[cfg(not(any(windows, target_os = "macos")))]
 const TERMINALS: &[Terminal] = &[
     command("ghostty", "Ghostty", &["--working-directory={}"], &["-e"]),
     command("kitty", "kitty", &["--directory", "{}"], &[]),
@@ -171,7 +189,14 @@ pub fn run(
         command.args(command_line(terminal, folder, &run));
         command
     };
-    start(command.current_dir(folder), terminal.name)
+    command.current_dir(folder);
+    if terminal.id == WINDOWS_CONSOLE {
+        // With any input or output of its own, it believes another terminal shows it, and
+        // opens no window.
+        start_connected(&mut command, terminal.name)
+    } else {
+        start(&mut command, terminal.name)
+    }
 }
 
 /// The id comes from a file and becomes an argument, so it must not look like an option.
@@ -194,10 +219,40 @@ fn command_line(terminal: &Terminal, folder: &Path, run: &[&OsStr]) -> Vec<OsStr
         .map(|argument| argument.replace("{}", &folder_text).into())
         .collect();
     arguments.extend(terminal.run.iter().map(OsString::from));
-    arguments.extend(["sh", "-c", WRAP, "codepick"].map(OsString::from));
-    arguments.push(neighbours(run).into());
-    arguments.extend(run.iter().map(OsString::from));
+    if cfg!(windows) {
+        // Programs find their neighbours without help there.
+        arguments.extend(["powershell.exe", "-NoLogo", "-NoExit", "-Command"].map(OsString::from));
+        arguments.push(powershell(run).into());
+    } else {
+        arguments.extend(["sh", "-c", WRAP, "codepick"].map(OsString::from));
+        arguments.push(neighbours(run).into());
+        arguments.extend(run.iter().map(OsString::from));
+    }
+    if terminal.id == WINDOWS_TERMINAL {
+        // It begins another tab at a semicolon, wherever that is.
+        for argument in &mut arguments {
+            *argument = argument.to_string_lossy().replace(';', r"\;").into();
+        }
+    }
     arguments
+}
+
+/// Runs a program and stays. Paths on Windows cannot contain the quotes that would end this
+/// argument for the terminal.
+fn powershell(run: &[&OsStr]) -> String {
+    let mut line = "&".to_owned();
+    for word in run {
+        line += " '";
+        for c in word.to_string_lossy().chars() {
+            line.push(c);
+            // PowerShell takes the typographic ones for the same.
+            if matches!(c, '\'' | '\u{2018}'..='\u{201b}') {
+                line.push(c);
+            }
+        }
+        line.push('\'');
+    }
+    line
 }
 
 fn neighbours<'a>(run: &[&'a OsStr]) -> &'a Path {
@@ -242,12 +297,11 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
+    #[cfg(unix)]
     #[test]
     fn every_argument_stays_separate() {
         let run = ["/opt/bin/claude", "--resume", "id"].map(OsStr::new);
@@ -259,7 +313,58 @@ mod tests {
     }
 
     #[test]
+    fn no_word_ends_the_quotes_of_powershell() {
+        let run = [
+            "C:\\it's a \u{2019}test\u{2019}; $x\\claude.exe",
+            "--resume",
+            "id",
+        ];
+        assert_eq!(
+            powershell(&run.map(OsStr::new)),
+            "& 'C:\\it''s a \u{2019}\u{2019}test\u{2019}\u{2019}; $x\\claude.exe' '--resume' 'id'"
+        );
+    }
+
+    /// The real one, up to the quotes that the terminal passes on.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_runs_the_agent_in_its_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("it's $HOME; & 100%");
+        std::fs::create_dir(&folder).unwrap();
+        let agent = folder.join("agent.cmd");
+        std::fs::write(&agent, "@cd > out\r\n@echo %1 %2>> out\r\n").unwrap();
+        let run = [agent.as_os_str(), OsStr::new("--resume"), OsStr::new("id")];
+        let status = Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &powershell(&run)])
+            .current_dir(&folder)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let out = std::fs::read_to_string(folder.join("out")).unwrap();
+        let lines: Vec<_> = out.lines().map(str::trim).collect();
+        assert!(lines[0].ends_with("it's $HOME; & 100%"), "{out}");
+        assert_eq!(lines[1], "--resume id");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_semicolon_begins_no_other_tab() {
+        let terminal = TERMINALS
+            .iter()
+            .find(|terminal| terminal.id == "wt")
+            .unwrap();
+        let run = [OsStr::new(r"C:\a;b\claude.exe")];
+        let line = command_line(terminal, Path::new(r"C:\x;y"), &run);
+        assert_eq!(line[..2], ["-d", r"C:\x\;y"]);
+        assert_eq!(line.last().unwrap(), r"& 'C:\a\;b\claude.exe'");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_script_runs_the_agent_in_its_folder_and_removes_itself() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
         let home = tempfile::tempdir().unwrap();
         let folder = home.path().join("it's $HOME; \"x\"");
         fs::create_dir(&folder).unwrap();

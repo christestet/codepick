@@ -13,6 +13,7 @@ desktop = ["dep:global-hotkey", "dep:tray-icon", "dep:objc2", "dep:objc2-app-kit
 
 [dependencies]
 codepick-core.workspace = true
+dunce = "1"
 global-hotkey = { version = "0.11", optional = true }
 rusqlite = "0.40" # the version of backend/, as SQLite can be linked only once
 serde = { version = "1", features = ["derive"] }
@@ -25,6 +26,11 @@ tray-icon = { version = "0.29", default-features = false, features = ["ksni"], o
 time = { version = "0.3", features = ["parsing"] }
 tracing.workspace = true
 vscode-history = { package = "omarchy-vscode-projects", path = "../../backend" }
+
+# Already part of GPUI. For starting at login, and for sockets as Unix has them.
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1"
+windows-registry = "0.6"
 
 # Already part of GPUI. For the place of a pressed key.
 [target.'cfg(target_os = "macos")'.dependencies]
