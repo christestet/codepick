@@ -138,6 +138,21 @@ impl SettingsView {
             ),
             takes_keys: false,
         });
+        let opener = settings.opener.as_deref();
+        rows.push(Row {
+            heading: None,
+            title: wording::texts().opener.into(),
+            hint: wording::texts().opener_hint.into(),
+            choices: one_of(
+                store
+                    .openers(opener)
+                    .iter()
+                    .map(|opener| (opener.id(), wording::opener(opener))),
+                opener,
+                Change::Opener,
+            ),
+            takes_keys: false,
+        });
         rows.extend(notice_rows(settings, options.notices));
         rows.extend(self.search_rows(cx));
         let agents = options.installed.iter().filter(|a| settings.uses(a));
@@ -588,15 +603,15 @@ fn switch(on: bool, change: impl Fn(bool) -> Change) -> Vec<Choice> {
 
 /// The first one found, or a certain one. What was chosen but is gone counts as the former.
 fn one_of(
-    found: impl Iterator<Item = (&'static str, &'static str)>,
+    found: impl Iterator<Item = (impl AsRef<str>, impl Into<SharedString>)>,
     chosen: Option<&str>,
     change: impl Fn(Option<String>) -> Change,
 ) -> Vec<Choice> {
     let mut choices: Vec<_> = found
         .map(|(id, name)| Choice {
             label: Label::Text(name.into()),
-            act: Act::Change(change(Some(id.to_owned()))),
-            in_effect: chosen == Some(id),
+            act: Act::Change(change(Some(id.as_ref().to_owned()))),
+            in_effect: chosen == Some(id.as_ref()),
         })
         .collect();
     let automatic = Choice {

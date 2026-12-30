@@ -209,6 +209,8 @@ mod tests {
             path: folder.into(),
             name: "x".into(),
             editor: "code".into(),
+            own_opener: None,
+            opener: codepick_core::Opener::default(),
             kind: codepick_core::Kind::Folder,
             section: codepick_core::Section::Recent,
         };

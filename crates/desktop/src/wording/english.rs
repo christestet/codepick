@@ -135,6 +135,9 @@ texts_and_english! {
         notes_unreadable: "Codepick's notes could not be read";
         not_saved: "This could not be saved";
         no_git: "Git could not be started";
+        choose_opener: "Enter opens it in …";
+        opener: "Enter opens projects in";
+        opener_hint: "Automatic: the editor last used. A project can have its own.";
         note: "Note";
         your_note: "Your note (optional)";
         note_placeholder: "Only what Git and sessions do not show …";
@@ -153,6 +156,9 @@ texts_and_english! {
         notify_memo_hint: "After a week, if much happened since";
     }
     functions {
+        fn in_terminal(name: &str) {
+            format!("{name} in a terminal")
+        }
         fn note_too_long(excess: usize) {
             format!("Too long by {}", counted(excess, "character", "characters"))
         }

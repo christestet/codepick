@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 
 use crate::git::Commit;
 use crate::notices::Claim;
-use crate::{Agent, Change, Error, Memo, Project, ProjectState, Session, Settings, Summary};
+use crate::{
+    Agent, Change, Editor, Error, Memo, Project, ProjectState, Session, Settings, Summary,
+};
 
 /// Where the project list comes from.
 pub trait Catalog: Send + Sync {
@@ -18,6 +20,8 @@ pub trait Catalog: Send + Sync {
     /// Looks for projects on the disk, for the next [`Self::load`]. Takes up to some seconds.
     fn search(&self) -> Searched;
     fn set_pinned(&self, project: &Project, pinned: bool) -> Result<(), Error>;
+    /// By its id, see [`crate::Opener::id`]; `None` goes by the settings again.
+    fn set_opener(&self, project: &Project, id: Option<&str>) -> Result<(), Error>;
 }
 
 /// One broken source must not hide the others, so projects and problems come together.
@@ -121,6 +125,8 @@ pub struct Options {
     /// Those that are installed and can summarize.
     pub summarizers: Vec<&'static Agent>,
     /// Those that are installed.
+    pub editors: Vec<&'static Editor>,
+    /// Those that are installed.
     pub terminals: Vec<Terminal>,
     /// Whether Codepick may listen for keys itself, or the desktop has to.
     pub shortcut: bool,
@@ -149,6 +155,7 @@ pub trait Summarizer: Send + Sync {
 
 /// Starts other programs.
 pub trait Launcher: Send + Sync {
+    /// With its [`Project::opener`].
     fn open(&self, project: &Project, how: OpenIn) -> Result<(), Error>;
     /// Begins a session in a terminal.
     fn start(&self, project: &Project, agent: &'static Agent) -> Result<(), Error>;

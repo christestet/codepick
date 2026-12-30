@@ -1,8 +1,10 @@
 use std::env;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use codepick_core::{Agent, Editor, Error, Launcher, OpenIn, Project, Session};
+use codepick_core::editor::{self, EDITORS};
+use codepick_core::{Agent, Editor, Error, Launcher, OpenIn, Opener, Project, Session};
 
 use crate::Choices;
 use crate::programs::{is_program, locate_command, start};
@@ -20,23 +22,42 @@ impl ProgramLauncher {
 }
 
 impl Launcher for ProgramLauncher {
-    #[tracing::instrument(level = "debug", skip_all, fields(editor = project.editor().id))]
+    #[tracing::instrument(level = "debug", skip_all, fields(opener = project.opener.id()))]
     fn open(&self, project: &Project, how: OpenIn) -> Result<(), Error> {
-        let editor = project.editor();
-        let program = locate(editor).ok_or(Error::EditorMissing { name: editor.name })?;
-        start(
-            Command::new(program)
-                .args(arguments(editor, how))
-                .arg(&project.path)
-                .current_dir(project.folder()),
-            editor.name,
-        )
+        let opener = &project.opener;
+        let (editor, place) = match opener {
+            Opener::Agent(agent) => return self.start(project, agent),
+            Opener::Editor(editor) => (Some(*editor), locate(editor)),
+            Opener::Program(command) => (editor::known(opener.name()), locate_own(command)),
+        };
+        let place = place.ok_or_else(|| Error::EditorMissing {
+            name: opener.name().to_owned(),
+        })?;
+        let mut command = match &place {
+            Place::Program(program) if editor.is_some_and(|editor| editor.in_terminal) => {
+                let wanted = self.choices.get().terminal;
+                let arguments = [project.path.as_os_str()];
+                return terminals::run(project.folder(), program, &arguments, wanted.as_deref());
+            }
+            Place::Program(program) => {
+                let mut command = Command::new(program);
+                command.args(editor.map_or(&[][..], |editor| arguments(editor, how)));
+                command
+            }
+            Place::App(bundle) => {
+                let mut command = Command::new("open");
+                command.arg("-a").arg(bundle);
+                command
+            }
+        };
+        command.arg(&project.path).current_dir(project.folder());
+        start(&mut command, opener.name())
     }
 
     #[tracing::instrument(level = "debug", skip_all, fields(agent = agent.id))]
     fn start(&self, project: &Project, agent: &'static Agent) -> Result<(), Error> {
         let wanted = self.choices.get().terminal;
-        terminals::run(project.folder(), agent, &[], wanted.as_deref())
+        terminals::run_agent(project.folder(), agent, &[], wanted.as_deref())
     }
 
     #[tracing::instrument(level = "debug", skip_all, fields(agent = session.agent.id))]
@@ -53,20 +74,151 @@ fn arguments(editor: &Editor, how: OpenIn) -> &'static [&'static str] {
     }
 }
 
-pub fn locate(editor: &Editor) -> Option<PathBuf> {
-    locate_command(editor.id).or_else(|| in_bundle(editor, env::home_dir().as_deref()))
+#[derive(Debug, PartialEq, Eq)]
+enum Place {
+    Program(PathBuf),
+    /// Of macOS, without a command that is known.
+    App(PathBuf),
 }
 
-fn in_bundle(editor: &Editor, home: Option<&Path>) -> Option<PathBuf> {
-    if !cfg!(target_os = "macos") {
+/// Those that are installed. None has a namesake before it.
+pub(crate) fn installed() -> impl Iterator<Item = &'static Editor> {
+    let mut names = Vec::new();
+    EDITORS.iter().filter(move |editor| {
+        let new = !names.contains(&editor.name) && locate(editor).is_some();
+        if new {
+            names.push(editor.name);
+        }
+        new
+    })
+}
+
+/// Those someone installed on purpose. macOS brings Vim and nano itself, so that they are
+/// there does not mean that anybody wants projects to open in them.
+pub(crate) fn installed_by_user() -> impl Iterator<Item = &'static Editor> {
+    installed().filter(|editor| {
+        !cfg!(target_os = "macos")
+            || place_of(editor).is_some_and(|place| !place.starts_with("/usr/bin"))
+    })
+}
+
+pub fn place_of(editor: &Editor) -> Option<PathBuf> {
+    locate(editor).map(|place| match place {
+        Place::Program(path) | Place::App(path) => path,
+    })
+}
+
+fn locate(editor: &Editor) -> Option<Place> {
+    locate_command(editor.id)
+        .map(Place::Program)
+        .or_else(|| in_bundle(editor, env::home_dir().as_deref()))
+}
+
+fn in_bundle(editor: &Editor, home: Option<&Path>) -> Option<Place> {
+    if !cfg!(target_os = "macos") || editor.bundle.is_empty() {
         return None;
     }
-    [
-        Some(PathBuf::from("/Applications")),
-        home.map(|home| home.join("Applications")),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|folder| folder.join(editor.bundle).join(editor.bundle_command))
-    .find(|file| is_program(file))
+    let mut folders = vec![PathBuf::from("/Applications")];
+    folders.extend(home.map(|home| home.join("Applications")));
+    let bundles = folders.iter().map(|folder| folder.join(editor.bundle));
+    let bundle = bundles.into_iter().find(|bundle| bundle.is_dir())?;
+    let command = bundle.join(editor.bundle_command);
+    Some(if is_program(&command) {
+        Place::Program(command)
+    } else {
+        Place::App(bundle)
+    })
+}
+
+/// A command the user named, see [`Opener::Program`].
+fn locate_own(command: &str) -> Option<Place> {
+    let path = Path::new(command);
+    let program = if path.is_absolute() {
+        Some(path.to_owned()).filter(|path| is_program(path))
+    } else if path.file_name() == Some(OsStr::new(command)) {
+        locate_command(command)
+    } else {
+        None
+    };
+    program.map(Place::Program)
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used, reason = "helpers of tests")]
+mod tests {
+    use super::*;
+    use codepick_core::{Kind, Section};
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    /// Writes down its arguments.
+    fn program(file: &Path) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let script = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.tmp\"; mv \"$0.tmp\" \"$0.out\"\n";
+        fs::write(file, script).unwrap();
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn arguments_of(file: &Path) -> Vec<String> {
+        let out = PathBuf::from(format!("{}.out", file.display()));
+        let start = Instant::now();
+        while !out.exists() {
+            assert!(start.elapsed() < Duration::from_secs(10), "never started");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let text = fs::read_to_string(out).unwrap();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_program_of_the_user_is_started_like_the_editor_it_is() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("my project");
+        fs::create_dir(&folder).unwrap();
+        let open = |name: &str, how| {
+            let file = home.path().join(name);
+            let project = Project {
+                path: folder.clone(),
+                name: String::new(),
+                editor: String::new(),
+                own_opener: None,
+                opener: Opener::Program(file.to_string_lossy().into()),
+                kind: Kind::Folder,
+                section: Section::Recent,
+            };
+            let launcher = ProgramLauncher::new(Choices::default());
+            launcher.open(&project, how).map(|()| arguments_of(&file))
+        };
+        let path = folder.to_str().unwrap();
+        program(&home.path().join("own"));
+        assert_eq!(open("own", OpenIn::NewWindow).unwrap(), [path]);
+        program(&home.path().join("cursor"));
+        assert_eq!(
+            open("cursor", OpenIn::NewWindow).unwrap(),
+            ["--new-window", path]
+        );
+        let gone = open("gone", OpenIn::SameWindow).unwrap_err();
+        assert_eq!(gone.code(), "editor_missing");
+        assert_eq!(locate_own("../own"), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_without_a_known_command_is_opened_as_an_app() {
+        let home = tempfile::tempdir().unwrap();
+        let apps = home.path().join("Applications");
+        let find = |id| in_bundle(editor::find(id), Some(home.path()));
+        // Under names no real one has, as /Applications comes first.
+        assert_eq!(find("nvim"), None);
+        let zed = apps.join("Zed.app");
+        fs::create_dir_all(&zed).unwrap();
+        if Path::new("/Applications/Zed.app").exists() {
+            return;
+        }
+        assert_eq!(find("zed"), Some(Place::App(zed.clone())));
+        let command = zed.join("Contents/MacOS/cli");
+        program(&command);
+        assert_eq!(find("zed"), Some(Place::Program(command)));
+    }
 }

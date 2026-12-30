@@ -231,4 +231,8 @@ pub static GERMAN: Texts = Texts {
     note_too_long: |excess| format!("{} zu lang", counted(excess, "Zeichen", "Zeichen")),
     note_doubted: |project| format!("Stimmt deine Notiz zu {project} noch?"),
     note_written: |note, when| format!("„{note}“ · geschrieben {when}, seitdem ist viel passiert."),
+    choose_opener: "Mit Enter öffnen in …",
+    opener: "Enter öffnet Projekte in",
+    opener_hint: "Automatisch: der zuletzt genutzte Editor. Ein Projekt kann einen eigenen haben.",
+    in_terminal: |name| format!("{name} im Terminal"),
 };

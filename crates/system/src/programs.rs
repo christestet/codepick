@@ -21,7 +21,7 @@ pub fn locate_command(command: &str) -> Option<PathBuf> {
 }
 
 /// Starts a program that lives on by itself.
-pub fn start(command: &mut Command, name: &'static str) -> Result<(), Error> {
+pub fn start(command: &mut Command, name: &str) -> Result<(), Error> {
     tracing::debug!(program = %command.get_program().display(), "starting");
     let mut child = quiet(command)
         .stdin(Stdio::null())
@@ -29,9 +29,10 @@ pub fn start(command: &mut Command, name: &'static str) -> Result<(), Error> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| Error::LaunchFailed {
-            name,
+            name: name.to_owned(),
             reason: error.to_string(),
         })?;
+    let name = name.to_owned();
     // Collect it when it ends, in case Codepick keeps running.
     thread::spawn(move || match child.wait() {
         Ok(status) if status.success() => {}

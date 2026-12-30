@@ -11,7 +11,7 @@ use std::path::Path;
 
 use codepick_core::memo::Progress;
 use codepick_core::{
-    About, Agent, Error, Kind, Memo, Notice, ProjectState, Section, Session, Summary,
+    About, Agent, Error, Kind, Memo, Notice, Opener, ProjectState, Section, Session, Summary,
 };
 use codepick_system::TrayTexts;
 
@@ -128,6 +128,13 @@ pub fn renew_summaries_hint(agent: Option<&Agent>) -> String {
 
 pub fn new_session_with(agent: &Agent) -> String {
     (texts().new_session_with)(agent.name)
+}
+
+pub fn opener(opener: &Opener) -> String {
+    match opener {
+        Opener::Agent(agent) => (texts().in_terminal)(agent.name),
+        Opener::Editor(_) | Opener::Program(_) => opener.name().to_owned(),
+    }
 }
 
 pub fn more(count: usize) -> String {
@@ -267,7 +274,8 @@ pub fn failure(failure: &Failure) -> String {
 fn error(error: &Error) -> String {
     let texts = texts();
     match error {
-        Error::EditorMissing { name } | Error::AgentMissing { name } => (texts.missing)(name),
+        Error::EditorMissing { name } => (texts.missing)(name),
+        Error::AgentMissing { name } => (texts.missing)(name),
         Error::LaunchFailed { name, reason } => (texts.not_started)(name, reason),
         Error::HistoryUnreadable { editor, .. } => (texts.history_unreadable)(editor),
         Error::PinsUnreadable { .. } => texts.pins_unreadable.to_owned(),

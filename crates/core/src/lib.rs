@@ -19,7 +19,7 @@ pub mod settings;
 pub mod state;
 
 pub use briefing::{Briefing, Facts, Summary};
-pub use editor::Editor;
+pub use editor::{Editor, Opener};
 pub use error::Error;
 pub use memo::Memo;
 pub use notices::{About, Claim, News, Notice};

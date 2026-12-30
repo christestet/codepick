@@ -24,7 +24,7 @@ const NOTICES: &str = "CREATE TABLE IF NOT EXISTS notices(path TEXT NOT NULL, \
     kind TEXT NOT NULL, mark TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(path, kind))";
 
 /// The same. The columns not used here are its own.
-const MEMOS: &str = "CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY, \
+pub(crate) const PROJECTS: &str = "CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY, \
     ide TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', \
     state INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0, \
     opened INTEGER NOT NULL DEFAULT 0)";
@@ -159,7 +159,7 @@ impl Notebook for NoteFiles {
     fn set_memo(&self, project: &Path, memo: &Memo) -> Result<(), Error> {
         let path = self.database().ok_or_else(no_home)?;
         // Saving without a change does not make it younger.
-        open_to_write(&path, MEMOS)?
+        open_to_write(&path, PROJECTS)?
             .execute(
                 "INSERT INTO projects(path, note, state, updated) VALUES(?1, ?2, ?3, ?4) \
                  ON CONFLICT(path) DO UPDATE SET note = excluded.note, state = excluded.state, \
@@ -269,7 +269,7 @@ fn unreadable(path: PathBuf, error: &rusqlite::Error) -> Error {
 }
 
 /// Those that say something.
-pub(crate) fn memos(database: &Connection) -> rusqlite::Result<ByProject<Memo>> {
+fn memos(database: &Connection) -> rusqlite::Result<ByProject<Memo>> {
     if !database.table_exists(None, "projects")? {
         return Ok(HashMap::new());
     }

@@ -196,6 +196,19 @@ They are in the table `projects` of the GTK app, so both show the same. What the
 
 A project with a note stays in the list, even if no editor remembers it any more, and counts as one the user works on, not as merely found. If the note cannot be read, the page does not open: saving would overwrite it.
 
+## What Enter opens
+
+The first of these that is there (`Opener::choose` in `core/src/editor.rs`):
+
+1. what was chosen for the project, with Cmd+E or Ctrl+E,
+2. what was chosen for all projects, in the settings,
+3. the editor the project was last seen in,
+4. the first installed editor. Vim and nano that came with macOS do not count here, only if chosen.
+
+An agent can be chosen as well; Enter then begins a session. A choice that is no longer installed is not replaced in silence: opening says what is missing. Both choices are those of the GTK app (`ide` in the tables `projects` and `settings`). Its own commands work here too, but only it can set them, and only it can leave out editors (`ides_off`).
+
+**A new editor** is one entry in `EDITORS`. On macOS its command inside the app is used if there is one, for a new window, otherwise macOS opens the project with the app. Terminal editors run in the terminal from the settings.
+
 ## The briefing
 
 `core/src/briefing.rs` has the rules: what is told to an agent (`material`), the request, how its answer is read, and when a summary is outdated (`mark`).
@@ -233,4 +246,4 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Still missing compared to the GTK app
 
-Packages, the choice of the editor for a project, and adding a single folder by hand. Windows has never been built.
+Packages, adding a single folder by hand, and naming an own command as editor. Windows has never been built.

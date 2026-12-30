@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use codepick_core::{Agent, Change, Error, Options, Preferences, Settings};
+use codepick_core::{Agent, Change, Error, Opener, Options, Preferences, Settings};
 use gpui::{AppContext, Context, EventEmitter, Keystroke, Task};
 
 use crate::trace::{Failure, Operation};
@@ -93,6 +93,22 @@ impl SettingsStore {
         let others = installed().filter(|agent| self.settings.uses(agent));
         let others = others.filter(|agent| Some(*agent) != preferred);
         preferred.into_iter().chain(others).collect()
+    }
+
+    /// What projects can be opened with. The `chosen` one is always there, even if it is not
+    /// installed any more.
+    pub fn openers(&self, chosen: Option<&str>) -> Vec<Opener> {
+        let editors = self.options.editors.iter();
+        let editors = editors.filter(|editor| self.settings.offers(editor.id));
+        let agents = self.agents().into_iter().map(Opener::Agent);
+        let mut openers: Vec<_> = editors
+            .map(|editor| Opener::Editor(editor))
+            .chain(agents)
+            .collect();
+        let named = |id| Opener::named(id, &self.settings, &self.options.agents);
+        let chosen = chosen.and_then(named);
+        openers.extend(chosen.filter(|chosen| !openers.contains(chosen)));
+        openers
     }
 
     /// Looks up what there is to choose from; programs come and go.

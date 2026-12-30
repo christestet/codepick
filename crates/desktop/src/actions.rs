@@ -24,6 +24,8 @@ actions!(
         /// What the user noted about the selected project.
         ShowNote,
         SaveNote,
+        /// Asks what Enter shall open the selected project with.
+        ChooseOpener,
         /// Begins a session with the preferred agent.
         StartAgent,
         /// Asks which agent to begin a session with.
@@ -74,6 +76,12 @@ pub struct OpenResult(pub usize);
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = codepick, no_json)]
 pub struct StartCertainAgent(pub &'static str);
+
+/// Opens the selected project with this from now on, see `codepick_core::Opener::id`. `None`
+/// goes by the settings.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = codepick, no_json)]
+pub struct UseOpener(pub Option<String>);
 
 /// Results that have a number key.
 pub const NUMBERED: usize = NUMBER_KEYS.len();
@@ -140,6 +148,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("s"), ShowSessions, briefing),
         KeyBinding::new(secondary!("b"), Dismiss, briefing),
         KeyBinding::new(secondary!("m"), ShowNote, palette),
+        KeyBinding::new(secondary!("e"), ChooseOpener, palette),
         KeyBinding::new("enter", SaveNote, note),
         KeyBinding::new("down", SelectNext, note),
         KeyBinding::new("up", SelectPrevious, note),
