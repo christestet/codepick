@@ -1,4 +1,4 @@
-.PHONY: all check check-core check-desktop check-backend install
+.PHONY: all check check-core check-desktop check-backend install packages app dmg
 
 # Everything is Rust: the facts in crates/core, the computer in crates/system,
 # the window in crates/desktop, and the editor history in backend.
@@ -27,3 +27,14 @@ check-desktop:
 
 check-backend:
 	cargo test --locked --manifest-path backend/Cargo.toml --lib
+
+# Linux packages (deb, rpm and Arch) in target/packages; needs only Docker.
+packages:
+	bash packaging/desktop/build.sh
+
+# Codepick.app for this Mac, in target/.
+app:
+	bash packaging/macos.sh
+# The same as a disk image, in target/packages; needs Docker.
+dmg:
+	bash packaging/desktop/dmg.sh

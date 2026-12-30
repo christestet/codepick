@@ -3,7 +3,7 @@
 # Usage: packaging/desktop/dmg.sh      the result is in target/packages
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+version=$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -1)
 image=target/packages/Codepick-$version-$(uname -m).dmg
 work=$(mktemp -d)
 mounted=

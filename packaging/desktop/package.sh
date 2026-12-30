@@ -2,7 +2,7 @@
 # Builds and packs the desktop app into /out. Runs inside the container of build.sh.
 set -euo pipefail
 cd /src
-VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+VERSION=$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -1)
 ARCH=$(dpkg --print-architecture)
 STAGE=$(mktemp -d)
 export VERSION ARCH STAGE
