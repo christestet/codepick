@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use codepick_core::briefing::key;
-use codepick_core::{Claim, Error, Note, Notebook, Notes, Summary};
+use codepick_core::memo::Progress;
+use codepick_core::{Claim, Error, Memo, Note, Notebook, Notes, Summary};
 use rusqlite::{Connection, OpenFlags, params};
 
 /// As the GTK app creates it. The columns not used here are its own.
@@ -22,6 +23,12 @@ const TABLE: &str = "CREATE TABLE IF NOT EXISTS facts(path TEXT PRIMARY KEY, \
 const NOTICES: &str = "CREATE TABLE IF NOT EXISTS notices(path TEXT NOT NULL, \
     kind TEXT NOT NULL, mark TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(path, kind))";
 
+/// The same. The columns not used here are its own.
+const MEMOS: &str = "CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY, \
+    ide TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', \
+    state INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0, \
+    opened INTEGER NOT NULL DEFAULT 0)";
+
 pub struct NoteFiles {
     /// `None` without a home folder.
     folder: Option<PathBuf>,
@@ -30,6 +37,13 @@ pub struct NoteFiles {
 impl NoteFiles {
     pub fn new() -> Self {
         Self { folder: folder() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn at(folder: &Path) -> Self {
+        Self {
+            folder: Some(folder.to_owned()),
+        }
     }
 
     fn database(&self) -> Option<PathBuf> {
@@ -92,23 +106,23 @@ impl Notebook for NoteFiles {
     #[tracing::instrument(level = "debug", skip_all, fields(projects = projects.len()))]
     fn read(&self, projects: &[PathBuf]) -> Notes {
         let mut problems = Vec::new();
-        let mut understood = HashMap::new();
+        let (mut understood, mut memos) = (HashMap::new(), HashMap::new());
         if let Some(path) = self.database().filter(|path| path.exists()) {
-            understood = read_understood(&path).unwrap_or_else(|error| {
-                let reason = error.to_string();
-                problems.push(Error::NotesUnreadable { path, reason });
-                HashMap::new()
-            });
+            match read_database(&path) {
+                Ok(read) => (understood, memos) = read,
+                Err(error) => problems.push(unreadable(path, &error)),
+            }
         }
         let notes = projects.iter().map(|project| {
             let summary = self.summary(project).unwrap_or_else(|error| {
                 problems.push(error);
                 None
             });
-            let understood = understood.remove(&*project.to_string_lossy());
+            let name = project.to_string_lossy();
             let note = Note {
-                understood,
+                understood: understood.remove(&*name),
                 summary,
+                memo: memos.remove(&*name).unwrap_or_default(),
             };
             (project.clone(), note)
         });
@@ -124,6 +138,39 @@ impl Notebook for NoteFiles {
                 "INSERT INTO facts(path, seen) VALUES(?1, ?2) \
                  ON CONFLICT(path) DO UPDATE SET seen = excluded.seen",
                 params![project.to_string_lossy(), commit],
+            )
+            .map_err(not_saved)?;
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all, fields(project = %project.display()))]
+    fn memo(&self, project: &Path) -> Result<Memo, Error> {
+        let Some(path) = self.database().filter(|path| path.exists()) else {
+            return Ok(Memo::default());
+        };
+        let memos = open(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).and_then(|db| memos(&db));
+        let mut memos = memos.map_err(|error| unreadable(path, &error))?;
+        Ok(memos
+            .remove(&*project.to_string_lossy())
+            .unwrap_or_default())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all, fields(project = %project.display()))]
+    fn set_memo(&self, project: &Path, memo: &Memo) -> Result<(), Error> {
+        let path = self.database().ok_or_else(no_home)?;
+        // Saving without a change does not make it younger.
+        open_to_write(&path, MEMOS)?
+            .execute(
+                "INSERT INTO projects(path, note, state, updated) VALUES(?1, ?2, ?3, ?4) \
+                 ON CONFLICT(path) DO UPDATE SET note = excluded.note, state = excluded.state, \
+                 updated = CASE WHEN note != excluded.note OR state != excluded.state \
+                 THEN excluded.updated ELSE updated END",
+                params![
+                    project.to_string_lossy(),
+                    memo.text,
+                    memo.progress.number(),
+                    memo.at
+                ],
             )
             .map_err(not_saved)?;
         Ok(())
@@ -209,8 +256,37 @@ pub(crate) fn open_to_write(path: &Path, table: &str) -> Result<Connection, Erro
     Ok(database)
 }
 
-fn read_understood(path: &Path) -> rusqlite::Result<HashMap<String, String>> {
+type ByProject<T> = HashMap<String, T>;
+
+fn read_database(path: &Path) -> rusqlite::Result<(ByProject<String>, ByProject<Memo>)> {
     let database = open(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok((understood(&database)?, memos(&database)?))
+}
+
+fn unreadable(path: PathBuf, error: &rusqlite::Error) -> Error {
+    let reason = error.to_string();
+    Error::NotesUnreadable { path, reason }
+}
+
+/// Those that say something.
+pub(crate) fn memos(database: &Connection) -> rusqlite::Result<ByProject<Memo>> {
+    if !database.table_exists(None, "projects")? {
+        return Ok(HashMap::new());
+    }
+    database
+        .prepare("SELECT path, note, state, updated FROM projects WHERE note != '' OR state != 0")?
+        .query_map([], |row| {
+            let memo = Memo {
+                text: row.get(1)?,
+                progress: Progress::from_number(row.get(2)?),
+                at: row.get(3)?,
+            };
+            Ok((row.get(0)?, memo))
+        })?
+        .collect()
+}
+
+fn understood(database: &Connection) -> rusqlite::Result<ByProject<String>> {
     if !database.table_exists(None, "facts")? {
         return Ok(HashMap::new());
     }
@@ -305,6 +381,7 @@ mod tests {
         let expected = Note {
             understood: Some("def5678".into()),
             summary: Some(summary),
+            ..Note::default()
         };
         assert_eq!(read(&notes), (expected, vec![]));
     }
@@ -326,6 +403,37 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_memo_and_what_the_gtk_app_stored_next_to_it() {
+        let (_home, notes) = notes();
+        let project = Path::new("/p");
+        assert_eq!(notes.memo(project).unwrap(), Memo::default());
+        let memo = Memo::new("ask Anna", Progress::Blocked, 100);
+        notes.set_memo(project, &memo).unwrap();
+        let database = Connection::open(notes.database().unwrap()).unwrap();
+        let sql = "UPDATE projects SET ide = 'zed', opened = 7";
+        database.execute(sql, []).unwrap();
+        // The same again is as old as before.
+        let later = |memo: &Memo| Memo {
+            at: 200,
+            ..memo.clone()
+        };
+        notes.set_memo(project, &later(&memo)).unwrap();
+        assert_eq!(notes.memo(project).unwrap(), memo);
+        assert_eq!(read(&notes).0.memo, memo);
+        let done = Memo::new("ask Anna", Progress::Done, 200);
+        notes.set_memo(project, &done).unwrap();
+        assert_eq!(notes.memo(project).unwrap(), done);
+        notes.set_memo(project, &later(&Memo::default())).unwrap();
+        assert_eq!(notes.memo(project).unwrap(), Memo::default());
+        let kept: (String, i64) = database
+            .query_row("SELECT ide, opened FROM projects", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(kept, ("zed".into(), 7));
+    }
+
+    #[test]
     fn damaged_notes_are_reported_and_not_overwritten() {
         let (_home, notes) = notes();
         let (database, summary) = (
@@ -340,6 +448,10 @@ mod tests {
         let error = notes
             .set_understood(Path::new("/p"), "abc1234")
             .unwrap_err();
+        assert_eq!(error.code(), "notes_not_saved");
+        let project = Path::new("/p");
+        assert_eq!(notes.memo(project).unwrap_err().code(), "notes_unreadable");
+        let error = notes.set_memo(project, &Memo::default()).unwrap_err();
         assert_eq!(error.code(), "notes_not_saved");
         assert!(
             fs::read_to_string(&database)

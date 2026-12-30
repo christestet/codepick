@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "helpers of tests")]
 
 mod agents;
+mod notes;
 mod pictures;
 mod presence;
 mod settings;
@@ -15,8 +16,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use codepick_core::git::{Commit, Status};
 use codepick_core::{
     Agent, Briefing, Catalog, Change, Claim, Error, History, Inspector, Kind, Latest, Launcher,
-    Listing, Note, Notebook, Notes, OpenIn, Options, Preferences, Project, ProjectState, Searched,
-    Section, Session, Settings, Summarizer, Summary, Terminal, Transcripts,
+    Listing, Memo, Note, Notebook, Notes, OpenIn, Options, Preferences, Project, ProjectState,
+    Searched, Section, Session, Settings, Summarizer, Summary, Terminal, Transcripts,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
 
@@ -46,6 +47,7 @@ struct Computer {
     no_editor: bool,
     notes: Mutex<HashMap<PathBuf, Note>>,
     notes_are_locked: bool,
+    notes_are_damaged: bool,
     /// What the agent answers; without it, none is installed.
     answer: Option<&'static str>,
     /// What it was sent.
@@ -181,6 +183,28 @@ impl Notebook for Computer {
         }
         let mut notes = self.notes.lock().unwrap();
         notes.entry(project.into()).or_default().understood = Some(commit.to_owned());
+        Ok(())
+    }
+
+    fn memo(&self, project: &Path) -> Result<Memo, Error> {
+        if self.notes_are_damaged {
+            return Err(Error::NotesUnreadable {
+                path: "/notes".into(),
+                reason: "not a database".to_owned(),
+            });
+        }
+        let notes = self.notes.lock().unwrap();
+        Ok(notes.get(project).cloned().unwrap_or_default().memo)
+    }
+
+    fn set_memo(&self, project: &Path, memo: &Memo) -> Result<(), Error> {
+        if self.notes_are_locked {
+            return Err(Error::NotesNotSaved {
+                reason: "database is locked".to_owned(),
+            });
+        }
+        let mut notes = self.notes.lock().unwrap();
+        notes.entry(project.into()).or_default().memo = memo.clone();
         Ok(())
     }
 
@@ -486,7 +510,7 @@ impl<'a> Window<'a> {
         self.palette
             .read_with(self.cx, |palette, cx| match &palette.page.as_ref()?.view {
                 PageView::Sessions(view) => view.read(cx).selected().cloned(),
-                PageView::Briefing(_) | PageView::Settings(_) => None,
+                _ => None,
             })
     }
 
@@ -494,7 +518,7 @@ impl<'a> Window<'a> {
         self.palette
             .read_with(self.cx, |palette, cx| match &palette.page.as_ref()?.view {
                 PageView::Briefing(view) => view.read(cx).briefing().cloned(),
-                PageView::Sessions(_) | PageView::Settings(_) => None,
+                _ => None,
             })
     }
 

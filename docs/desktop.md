@@ -114,7 +114,7 @@ What brings the window back:
 - **Starting the program again.** The new process asks the one that runs for its window and ends (`system/src/instance.rs`). If it is another build, for example after an update, the old one ends and the new one takes over; a summary under way is lost then.
 - On macOS, its icon in the Dock.
 - **Its icon** in the menu bar or panel, see below.
-- **A notification**, which leads to the session or the briefing it is about.
+- **A notification**, which leads to the session, briefing or note it is about.
 
 **Wayland** does not let programs listen for keys everywhere. Bind a key to `codepick-desktop` in the settings of the desktop instead, for Hyprland `bind = CTRL ALT, O, exec, codepick-desktop`. The desktop's activation token is passed on, so that the window can take the focus.
 
@@ -126,13 +126,14 @@ If Codepick cannot find out whether it runs already, it opens a window all the s
 
 The icon has a menu: search, settings, quit. In a Linux panel a click opens the window at once. The settings turn it off. On Linux it is a StatusNotifierItem over D-Bus (`system/src/tray.rs`), which KDE and Waybar show; GNOME needs an extension for it. No GTK is involved. Without a session bus there is none, and the log says `tray_unavailable`.
 
-Codepick looks at all projects one minute after its start and then every ten minutes, and tells three things:
+Codepick looks at all projects one minute after its start and then every ten minutes, and tells four things:
 
 | Notification | When | Again |
 | --- | --- | --- |
 | An agent is waiting | its question is older than ten minutes and younger than a day | for the next question |
 | A summary is ready | it is younger than a day and was not on screen yet | for the next summary |
 | Much has changed | five agent commits or 300 lines not confirmed, and ten minutes without activity | after a day, if there are new commits |
+| A note may be outdated | it is older than a week, and since then there were five commits, or a session more than a week later | after two weeks |
 
 At most one for a project and three at a time; the others follow at the next look. The first look at a project only takes stock, so a new Codepick does not report old things. The rules are in `core/src/notices.rs`. What was told is in the table `notices` of the GTK app, so of the two only one tells it. If that cannot be stored, nothing is told.
 
@@ -142,7 +143,7 @@ On Wayland, a window that opens from a notification or the menu of the icon may 
 
 `CODEPICK_NOTICE_SECONDS=5` looks every five seconds, for trying it out.
 
-**A new kind**: a `Kind` and an `About` with its rule in `core/src/notices.rs`, a setting, its text in `wording.rs`, and where it leads in `watch.rs`.
+**A new kind**: a `Kind` and an `About` with its rule in `core/src/notices.rs`, a setting, its text in `wording/`, and where it leads in `watch.rs`.
 
 ## Settings
 
@@ -187,6 +188,14 @@ The search (`system/src/discovery.rs`) runs in the background at the start and w
 
 Rules and tables (`found`, `hidden`, the settings `roots` and `from_sessions`) are those of the GTK app, so both show the same.
 
+## Notes
+
+Cmd+M or Ctrl+M opens the note on the selected project: one line for what Git and sessions do not show, and a status. Both stand in the list, and the search finds them. A note is never sent to an agent.
+
+They are in the table `projects` of the GTK app, so both show the same. What the GTK app keeps in the same row, such as the editor, stays as it is. The rules are in `core/src/memo.rs`; in the code a note of the user is a `Memo`, because `Note` is everything Codepick remembers about a project.
+
+A project with a note stays in the list, even if no editor remembers it any more, and counts as one the user works on, not as merely found. If the note cannot be read, the page does not open: saving would overwrite it.
+
 ## The briefing
 
 `core/src/briefing.rs` has the rules: what is told to an agent (`material`), the request, how its answer is read, and when a summary is outdated (`mark`).
@@ -224,4 +233,4 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Still missing compared to the GTK app
 
-Notes, packages. Windows has never been built.
+Packages, the choice of the editor for a project, and adding a single folder by hand. Windows has never been built.

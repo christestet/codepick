@@ -32,6 +32,7 @@ pub struct Settings {
     pub notify_waiting: bool,
     pub notify_review: bool,
     pub notify_summary: bool,
+    pub notify_memo: bool,
     /// Whether summaries are renewed without being asked for. This sends data to an agent, so
     /// it is off until the user turns it on.
     pub renew_summaries: bool,
@@ -81,6 +82,7 @@ pub const NOTIFY: &str = "notify";
 pub const NOTIFY_WAITING: &str = "notify_waiting";
 pub const NOTIFY_REVIEW: &str = "notify_review";
 pub const NOTIFY_SUMMARY: &str = "notify_brief";
+pub const NOTIFY_MEMO: &str = "notify_note";
 pub const RENEW_SUMMARIES: &str = "auto_brief";
 const NO_SHORTCUT: &str = "none";
 
@@ -113,6 +115,7 @@ impl Settings {
             notify_waiting: is_on(NOTIFY_WAITING),
             notify_review: is_on(NOTIFY_REVIEW),
             notify_summary: is_on(NOTIFY_SUMMARY),
+            notify_memo: is_on(NOTIFY_MEMO),
             renew_summaries: chosen(RENEW_SUMMARIES).as_deref() == Some("1"),
         }
     }
@@ -168,6 +171,7 @@ impl Settings {
                 Kind::Waiting => switch(&mut self.notify_waiting, NOTIFY_WAITING, *on),
                 Kind::Review => switch(&mut self.notify_review, NOTIFY_REVIEW, *on),
                 Kind::Summary => switch(&mut self.notify_summary, NOTIFY_SUMMARY, *on),
+                Kind::Memo => switch(&mut self.notify_memo, NOTIFY_MEMO, *on),
             },
             Change::Hide { .. } | Change::StartAtLogin(_) => None,
         }
@@ -194,6 +198,7 @@ impl Settings {
                 Kind::Waiting => self.notify_waiting,
                 Kind::Review => self.notify_review,
                 Kind::Summary => self.notify_summary,
+                Kind::Memo => self.notify_memo,
             }
     }
 

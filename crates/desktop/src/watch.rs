@@ -10,7 +10,7 @@ use gpui::{
     App, Context, Entity, SharedString, SystemNotification, SystemNotificationAction, Task,
 };
 
-use crate::store::ProjectStore;
+use crate::store::{ProjectStore, unix_now};
 use crate::wording;
 
 /// A place in the window.
@@ -19,6 +19,7 @@ pub enum Place {
     Settings,
     Sessions(Arc<Project>),
     Briefing(Arc<Project>),
+    Note(Arc<Project>),
 }
 
 pub struct Watch {
@@ -108,7 +109,7 @@ impl Watch {
 
     fn tell(&mut self, notice: Notice, cx: &App) {
         let path = notice.project.path.display();
-        let (title, body) = wording::notice(&notice);
+        let (title, body) = wording::notice(&notice, unix_now());
         let project = Arc::new(notice.project.clone());
         // One of the same kind replaces the one before.
         let (tag, place, button) = match notice.about {
@@ -126,6 +127,11 @@ impl Watch {
                 format!("summary {path}"),
                 Place::Briefing(project),
                 wording::texts().open_briefing,
+            ),
+            About::Memo(_) => (
+                format!("note {path}"),
+                Place::Note(project),
+                wording::texts().edit_note,
             ),
         };
         tracing::info!(tag, "notice");

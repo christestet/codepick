@@ -9,7 +9,10 @@ mod german;
 use std::fmt::Display;
 use std::path::Path;
 
-use codepick_core::{About, Agent, Error, Kind, Notice, ProjectState, Section, Session, Summary};
+use codepick_core::memo::Progress;
+use codepick_core::{
+    About, Agent, Error, Kind, Memo, Notice, ProjectState, Section, Session, Summary,
+};
 use codepick_system::TrayTexts;
 
 pub use english::{ENGLISH, Texts};
@@ -167,7 +170,7 @@ pub fn session_origin(session: &Session, now: i64) -> String {
 }
 
 /// Title and text of a notice.
-pub fn notice(notice: &Notice) -> (String, String) {
+pub fn notice(notice: &Notice, now: i64) -> (String, String) {
     let project = &notice.project.name;
     match &notice.about {
         About::Waiting(session) => (waiting(session), format!("{project}: {}", session.title)),
@@ -180,7 +183,33 @@ pub fn notice(notice: &Notice) -> (String, String) {
             (texts().not_confirmed)(*commits, *capped, *outdated),
         ),
         About::Summary { next } => ((texts().new_briefing)(project), next_step(next)),
+        About::Memo(memo) => (
+            (texts().note_doubted)(project),
+            (texts().note_written)(&memo.text, &ago(now - memo.at)),
+        ),
     }
+}
+
+pub fn progress(progress: Progress) -> &'static str {
+    match progress {
+        Progress::Unsaid => texts().no_status,
+        Progress::Going => texts().in_progress,
+        Progress::Paused => texts().paused,
+        Progress::Blocked => texts().blocked,
+        Progress::Done => texts().done,
+    }
+}
+
+/// One line for the list, if there is anything to say.
+pub fn memo(memo: &Memo) -> Option<String> {
+    let status = (memo.progress != Progress::Unsaid).then(|| progress(memo.progress));
+    let text = Some(&*memo.text).filter(|text| !text.is_empty());
+    let parts: Vec<_> = status.into_iter().chain(text).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+pub fn note_too_long(excess: usize) -> String {
+    (texts().note_too_long)(excess)
 }
 
 fn waiting(session: &Session) -> String {

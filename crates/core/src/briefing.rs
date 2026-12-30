@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::session::{clip, one_line};
-use crate::{Agent, Error, Project, ProjectState, Section, Session};
+use crate::{Agent, Error, Memo, Project, ProjectState, Section, Session};
 
 /// Sessions that go into a briefing.
 pub const SESSIONS: usize = 3;
@@ -27,6 +27,7 @@ pub struct Facts {
     /// The newest one.
     pub session: Option<Session>,
     pub summary: Option<Summary>,
+    pub memo: Memo,
 }
 
 impl Facts {
@@ -412,6 +413,7 @@ mod tests {
                     mark,
                     ..Summary::default()
                 }),
+                memo: Memo::default(),
             }
         };
         let names = |facts: &[Facts], tried: &[&str]| -> Vec<String> {

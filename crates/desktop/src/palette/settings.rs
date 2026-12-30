@@ -567,6 +567,11 @@ fn notice_rows(settings: &Settings, possible: bool) -> Vec<Row> {
             wording::texts().notify_summary,
             wording::texts().notify_summary_hint,
         ));
+        rows.push(about(
+            Kind::Memo,
+            wording::texts().notify_memo,
+            wording::texts().notify_memo_hint,
+        ));
     }
     rows
 }

@@ -1,5 +1,6 @@
 //! The project list: what the editors remember, then what a search found, without what the
-//! user has hidden. Found and hidden projects are in the tables of the GTK app.
+//! user has hidden. Found and hidden projects are in the tables of the GTK app. A project
+//! the user noted something about stays, even if no editor remembers it any more.
 
 use std::collections::HashSet;
 use std::env;
@@ -38,38 +39,48 @@ impl ProjectCatalog {
         }
     }
 
-    /// Adds what the search found below everything known.
+    /// Adds what the user noted something about, and below it what the search found.
     fn complete(&self, listing: &mut Listing, editor: &str) -> Result<(), Error> {
         let Some(path) = self.database.as_ref().filter(|path| path.exists()) else {
             return Ok(());
         };
-        let (found, hidden) = read(path).map_err(|error| Error::NotesUnreadable {
+        let Stored {
+            noted,
+            found,
+            hidden,
+        } = read(path).map_err(|error| Error::NotesUnreadable {
             path: path.clone(),
             reason: error.to_string(),
         })?;
         // The same folder may be known under a link.
-        let known: HashSet<_> = listing
+        let mut known: HashSet<_> = listing
             .projects
             .iter()
             .filter_map(|project| project.path.canonicalize().ok())
             .collect();
-        let found = found
-            .into_iter()
-            .map(|(path, _)| path)
-            .filter(|path| !known.contains(path) && path.exists());
-        listing.projects.extend(found.map(|path| {
-            Project {
+        let noted = noted.into_iter().map(|path| (path, Section::Recent));
+        let found = found.into_iter().map(|(path, _)| (path, Section::Found));
+        for (path, section) in noted.chain(found) {
+            // Also `false` for what is gone.
+            if !path.canonicalize().is_ok_and(|real| known.insert(real)) {
+                continue;
+            }
+            listing.projects.push(Project {
                 name: path
                     .file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into(),
+                kind: if path.extension().is_some_and(|end| end == "code-workspace") {
+                    Kind::Workspace
+                } else {
+                    Kind::Folder
+                },
                 path,
                 editor: editor.to_owned(),
-                kind: Kind::Folder,
-                section: Section::Found,
-            }
-        }));
+                section,
+            });
+        }
         listing
             .projects
             .retain(|project| project.pinned() || !hidden.contains(&project.path));
@@ -154,9 +165,23 @@ fn replace(database: &mut Connection, places: &[(PathBuf, i64)]) -> rusqlite::Re
 
 type Found = Vec<(PathBuf, i64)>;
 
-fn read(path: &Path) -> rusqlite::Result<(Found, HashSet<PathBuf>)> {
+struct Stored {
+    /// What was noted last comes first.
+    noted: Vec<PathBuf>,
+    found: Found,
+    hidden: HashSet<PathBuf>,
+}
+
+fn read(path: &Path) -> rusqlite::Result<Stored> {
     let database = notes::open(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    Ok((found(&database)?, hidden(&database)?))
+    let mut memos: Vec<_> = notes::memos(&database)?.into_iter().collect();
+    memos.sort_by(|(a, one), (b, other)| other.at.cmp(&one.at).then_with(|| a.cmp(b)));
+    let noted = memos.into_iter().map(|(path, _)| PathBuf::from(path));
+    Ok(Stored {
+        noted: noted.filter(|path| path.is_absolute()).collect(),
+        found: found(&database)?,
+        hidden: hidden(&database)?,
+    })
 }
 
 /// Newest first, as [`Discovery::finish`] orders them.
@@ -208,7 +233,8 @@ pub(crate) fn set_hidden(database: &Path, project: &Path, is_hidden: bool) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codepick_core::Settings;
+    use codepick_core::memo::Progress;
+    use codepick_core::{Memo, Notebook, Settings};
     use std::fs;
 
     struct Home {
@@ -316,6 +342,37 @@ mod tests {
         assert_eq!(hidden_projects(database), std::slice::from_ref(&atlas));
         set_hidden(database, &atlas, false).unwrap();
         assert_eq!(home.listed(&[]), [(atlas, Section::Found)]);
+    }
+
+    #[test]
+    fn a_noted_project_stays_even_if_no_editor_remembers_it() {
+        let home = Home::new();
+        let [atlas, signal] = ["work/atlas", "elsewhere/signal"].map(|name| home.project(name));
+        home.catalog.search();
+        let database = home.catalog.database.as_ref().unwrap();
+        let store = notes::NoteFiles::at(&home.path);
+        let note = |path: &Path, text, at| {
+            let memo = Memo::new(text, Progress::Unsaid, at);
+            store.set_memo(path, &memo).unwrap();
+        };
+        note(&signal, "ask Anna", 1);
+        note(&home.path.join("gone"), "ask Anna", 1);
+        let found = (atlas.clone(), Section::Found);
+        assert_eq!(
+            home.listed(&[]),
+            [(signal.clone(), Section::Recent), found.clone()]
+        );
+        // Not twice.
+        assert_eq!(
+            home.listed(&[(&signal, Section::Pinned)]),
+            [(signal.clone(), Section::Pinned), found.clone()]
+        );
+        // The newest note comes first.
+        note(&atlas, "ask Ben", 2);
+        assert_eq!(home.listed(&[])[0], (atlas.clone(), Section::Recent));
+        note(&atlas, "", 3);
+        set_hidden(database, &signal, true).unwrap();
+        assert_eq!(home.listed(&[]), [found]);
     }
 
     #[test]

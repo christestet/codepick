@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::git::Commit;
 use crate::notices::Claim;
-use crate::{Agent, Change, Error, Project, ProjectState, Session, Settings, Summary};
+use crate::{Agent, Change, Error, Memo, Project, ProjectState, Session, Settings, Summary};
 
 /// Where the project list comes from.
 pub trait Catalog: Send + Sync {
@@ -77,6 +77,9 @@ pub trait Notebook: Send + Sync {
     /// The user knows everything up to this commit.
     fn set_understood(&self, project: &Path, commit: &str) -> Result<(), Error>;
     fn save_summary(&self, summary: &Summary) -> Result<(), Error>;
+    /// To be changed. Unlike in [`Self::read`], an empty one means that there is none.
+    fn memo(&self, project: &Path) -> Result<Memo, Error>;
+    fn set_memo(&self, project: &Path, memo: &Memo) -> Result<(), Error>;
     /// Whether nobody tried to summarize this project unasked for so many seconds. If so, that
     /// counts as a try. Only one of several programs gets it.
     fn claim_summary(&self, project: &Path, pause: i64, now: i64) -> Result<bool, Error>;
@@ -94,6 +97,7 @@ pub struct Notes {
 pub struct Note {
     pub understood: Option<String>,
     pub summary: Option<Summary>,
+    pub memo: Memo,
 }
 
 /// What the user chose.
