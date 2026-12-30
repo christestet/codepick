@@ -20,15 +20,7 @@ fn pictures() {
         gpui_platform::current_headless_renderer,
     );
     cx.update(app::init);
-    let computer = Arc::new(demo());
-    let services = Services {
-        catalog: computer.clone(),
-        inspector: computer.clone(),
-        launcher: computer.clone(),
-        transcripts: computer.clone(),
-        notebook: computer.clone(),
-        summarizer: computer,
-    };
+    let services = services(&Arc::new(demo()));
     let store = cx.update(|cx| cx.new(|cx| ProjectStore::new(services, cx)));
     let window = cx
         .open_window(size(gpui::px(720.), gpui::px(640.)), |window, cx| {

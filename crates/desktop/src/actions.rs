@@ -33,6 +33,9 @@ actions!(
         Dismiss,
         /// Runs the marked menu entry.
         Confirm,
+        /// Whatever is open in it. Codepick stays in the background.
+        CloseWindow,
+        /// Ends Codepick, also in the background.
         Quit,
     ]
 );
@@ -124,7 +127,7 @@ pub fn bind_keys(cx: &mut App) {
             .map(|(index, keys)| KeyBinding::new(keys, OpenResult(index), palette)),
     );
     if cfg!(target_os = "macos") {
-        cx.bind_keys([KeyBinding::new("cmd-w", Quit, None)]);
+        cx.bind_keys([KeyBinding::new("cmd-w", CloseWindow, None)]);
     }
 }
 

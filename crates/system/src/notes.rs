@@ -57,7 +57,7 @@ impl NoteFiles {
 }
 
 /// The usual place of each platform.
-fn folder() -> Option<PathBuf> {
+pub(crate) fn folder() -> Option<PathBuf> {
     let variable = |name| {
         env::var_os(name)
             .map(PathBuf::from)
@@ -178,8 +178,9 @@ fn create_folder(folder: &Path) -> std::io::Result<()> {
     builder.create(folder)
 }
 
-/// An empty file only the user can read; SQLite accepts it as a new database.
-fn create_private(path: &Path) -> std::io::Result<()> {
+/// An empty file only the user can read, unless it exists; SQLite accepts it as a new
+/// database.
+pub(crate) fn create_private(path: &Path) -> std::io::Result<()> {
     create_folder(path.parent().unwrap_or(path))?;
     let mut options = OpenOptions::new();
     options.append(true).create(true);

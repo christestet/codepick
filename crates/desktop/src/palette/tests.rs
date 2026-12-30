@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "helpers of tests")]
 
 mod pictures;
+mod presence;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -227,6 +228,17 @@ impl Launcher for Computer {
     }
 }
 
+fn services(computer: &Arc<Computer>) -> Services {
+    Services {
+        catalog: computer.clone(),
+        inspector: computer.clone(),
+        launcher: computer.clone(),
+        transcripts: computer.clone(),
+        notebook: computer.clone(),
+        summarizer: computer.clone(),
+    }
+}
+
 struct Window<'a> {
     computer: Arc<Computer>,
     store: Entity<ProjectStore>,
@@ -239,14 +251,7 @@ impl<'a> Window<'a> {
         Log::shared();
         cx.update(app::init);
         let computer = Arc::new(computer);
-        let services = Services {
-            catalog: computer.clone(),
-            inspector: computer.clone(),
-            launcher: computer.clone(),
-            transcripts: computer.clone(),
-            notebook: computer.clone(),
-            summarizer: computer.clone(),
-        };
+        let services = services(&computer);
         let store = cx.new(|cx| ProjectStore::new(services, cx));
         let (palette, cx) = cx.add_window_view({
             let store = store.clone();

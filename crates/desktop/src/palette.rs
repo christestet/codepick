@@ -9,15 +9,14 @@ mod sessions;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use codepick_core::{Briefing, OpenIn, Project};
 use gpui::{
-    App, ClipboardItem, Context, DismissEvent, Entity, FocusHandle, Focusable, FontWeight,
-    IntoElement, ListAlignment, ListState, MouseButton, Render, Role, SharedString, Subscription,
-    Task, Window, div, img, list, prelude::*, px,
+    App, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
+    FontWeight, IntoElement, ListAlignment, ListState, MouseButton, Render, Role, SharedString,
+    Subscription, Task, Window, div, img, list, prelude::*, px,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
@@ -40,8 +39,6 @@ pub struct Palette {
     list: ListState,
     menu: Option<OpenMenu>,
     page: Option<Page>,
-    /// Projects an agent is summarizing, whether or not their page is still open.
-    summarizing: HashSet<PathBuf>,
     /// Short feedback at the bottom, until the next key press changes something.
     notice: Option<SharedString>,
     home: Option<PathBuf>,
@@ -63,6 +60,9 @@ struct OpenMenu {
     view: Entity<ActionsMenu>,
     _subscriptions: [Subscription; 2],
 }
+
+/// The user is done with the window.
+impl EventEmitter<DismissEvent> for Palette {}
 
 impl Focusable for Palette {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -93,6 +93,9 @@ impl Palette {
                     this.find(keep, cx);
                 }
                 StoreEvent::Failed(failure) => this.tell(wording::failure(failure), cx),
+                StoreEvent::Summarized(project, briefing) => {
+                    this.summarized(project, briefing.as_deref(), cx);
+                }
             }),
         ];
         let mut palette = Self {
@@ -102,7 +105,6 @@ impl Palette {
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             menu: None,
             page: None,
-            summarizing: HashSet::new(),
             notice: None,
             home: std::env::home_dir(),
             _subscriptions: subscriptions,
@@ -141,7 +143,7 @@ impl Palette {
         cx.notify();
     }
 
-    fn tell(&mut self, notice: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn tell(&mut self, notice: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.notice = Some(notice.into());
         cx.notify();
     }
@@ -150,7 +152,7 @@ impl Palette {
         self.results.selected_project().cloned()
     }
 
-    /// Closes Codepick once the program has started; a failure stays on screen.
+    /// Closes the window once the program has started; a failure stays on screen.
     fn open(&mut self, hit: usize, how: OpenIn, cx: &mut Context<Self>) {
         let Some(project) = self.results.project(hit).cloned() else {
             return;
@@ -164,7 +166,7 @@ impl Palette {
         cx.spawn(async move |this, cx| {
             let started = starting.await;
             this.update(cx, |this, cx| match started {
-                Ok(()) => cx.quit(),
+                Ok(()) => cx.emit(DismissEvent),
                 Err(failure) => this.tell(wording::failure(&failure), cx),
             })
             .ok();
@@ -189,6 +191,7 @@ impl Palette {
             MenuItem::new(pin, TogglePin),
             MenuItem::new(wording::REVEAL, Reveal),
             MenuItem::new(wording::COPY_PATH, CopyPath),
+            MenuItem::new(wording::QUIT, Quit),
         ];
         let view = cx.new(|cx| ActionsMenu::new(items, cx));
         view.focus_handle(cx).focus(window, cx);
@@ -248,7 +251,7 @@ impl Palette {
         };
         self.notice = None;
         let preparing = self.store.read(cx).briefing(project.clone(), cx);
-        let summarizing = self.summarizing.contains(&project.path);
+        let summarizing = self.store.read(cx).is_summarizing(&project.path);
         let view = cx.new(|cx| BriefingView::new(&project, summarizing, cx));
         view.focus_handle(cx).focus(window, cx);
         let shown = view.downgrade();
@@ -292,18 +295,9 @@ impl Palette {
         self.notice = None;
         match event {
             BriefingEvent::Summarize(briefing, agent) => {
-                let summarizing = self
-                    .store
-                    .read(cx)
-                    .summarize((**briefing).clone(), agent, cx);
-                self.summarizing.insert(project.path.clone());
-                // Goes on if the user leaves the page: the summary is kept for next time.
-                cx.spawn(async move |this, cx| {
-                    let result = summarizing.await;
-                    this.update(cx, |this, cx| this.summarized(&project.path, result, cx))
-                        .ok();
-                })
-                .detach();
+                self.store.update(cx, |store, cx| {
+                    store.summarize((**briefing).clone(), agent, cx);
+                });
             }
             BriefingEvent::Understood(commit) => {
                 let saving = self.store.read(cx).understood(project, commit.clone(), cx);
@@ -324,22 +318,12 @@ impl Palette {
         }
     }
 
-    fn summarized(
-        &mut self,
-        project: &Path,
-        result: Result<Briefing, Failure>,
-        cx: &mut Context<Self>,
-    ) {
-        self.summarizing.remove(project);
-        match &result {
-            Ok(_) => self.store.update(cx, |store, cx| store.reload(cx)),
-            Err(failure) => self.tell(wording::failure(failure), cx),
-        }
+    fn summarized(&mut self, project: &Path, briefing: Option<&Briefing>, cx: &mut Context<Self>) {
         // Perhaps opened anew since then, perhaps another project's.
         if let Some(PageView::Briefing(view)) = self.page.as_ref().map(|page| &page.view)
             && view.read(cx).is_about(project)
         {
-            view.update(cx, |view, cx| view.summarized(result.ok(), cx));
+            view.update(cx, |view, cx| view.summarized(briefing.cloned(), cx));
         }
     }
 
@@ -647,7 +631,8 @@ impl Render for Palette {
             .on_action(
                 cx.listener(|this, _: &ShowBriefing, window, cx| this.show_briefing(window, cx)),
             )
-            .on_action(|_: &Dismiss, _, cx| cx.quit())
+            .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
+            .on_action(cx.listener(|_, _: &CloseWindow, _, cx| cx.emit(DismissEvent)))
             .map(|root| match self.page.as_ref().map(|page| &page.view) {
                 Some(PageView::Sessions(view)) => root.child(view.clone()),
                 Some(PageView::Briefing(view)) => root.child(view.clone()),

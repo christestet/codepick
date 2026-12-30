@@ -17,6 +17,7 @@ Inside `desktop`:
 | File | Job |
 | --- | --- |
 | `store.rs` | the projects and everything that happens to them, all slow work in the background |
+| `presence.rs` | when the window is there, and what calls it |
 | `palette.rs`, `palette/` | the window: search field, list, menu, and the pages that take the place of the list |
 | `actions.rs` | all keys. The key caps in the window are read from here |
 | `wording.rs` | every text on screen |
@@ -98,6 +99,22 @@ An agent waits for an answer if its last text ends with a question, or if it ask
 
 Sessions are continued in the first terminal found, see `terminals.rs`. `CODEPICK_TERMINAL=kitty` chooses another. iTerm must be chosen like this, as it asks for a confirmation each time. `CODEPICK_WITHOUT=codex,opencode` leaves agents out.
 
+## In the background
+
+Closing the window (Esc, or opening a project) leaves Codepick running, so that it is back at once and a summary under way is not lost. “Quit Codepick” (Cmd+Q, Ctrl+Q) ends it.
+
+What brings the window back:
+
+- **Ctrl+Alt+O**, on macOS and X11. If the window is in front, the same keys close it. `CODEPICK_SHORTCUT="Cmd+Shift+P"` chooses others, `none` turns it off.
+- **Starting the program again.** The new process asks the one that runs for its window and ends (`system/src/instance.rs`). If it is another build, for example after an update, the old one ends and the new one takes over; a summary under way is lost then.
+- On macOS, its icon in the Dock.
+
+**Wayland** does not let programs listen for keys everywhere. Bind a key to `codepick-desktop` in the settings of the desktop instead, for Hyprland `bind = CTRL ALT, O, exec, codepick-desktop`. The desktop's activation token is passed on, so that the window can take the focus.
+
+Nothing starts Codepick at login yet, so on macOS and X11 the keys work from the first start on.
+
+If Codepick cannot find out whether it runs already, it opens a window all the same and ends with it; the log says why (`instance_unclear`). `--doctor` shows the shortcut and whether one runs.
+
 ## The briefing
 
 `core/src/briefing.rs` has the rules: what is told to an agent (`material`), the request, how its answer is read, and when a summary is outdated (`mark`).
@@ -111,7 +128,7 @@ Sessions are continued in the first terminal found, see `terminals.rs`. `CODEPIC
 
 Summaries and understood commits are kept where the GTK app keeps them and in the same form (`system/src/notes.rs`), so both apps can be used side by side: `~/.local/share/codepick`, on macOS `~/Library/Application Support/codepick`.
 
-A summary goes on if the user leaves its page, but ends without a result if the window is closed.
+A summary goes on if the user leaves its page or closes the window, but not after quitting.
 
 ## Adding something
 
@@ -134,4 +151,4 @@ A summary goes on if the user leaves its page, but ends without a result if the 
 
 ## Still missing compared to the GTK app
 
-Automatic summaries, starting a new agent session, settings, tray, global shortcut, a single instance, finding projects on disk, translations, packages. Windows has never been built.
+Automatic summaries, starting a new agent session, settings, tray, starting at login, finding projects on disk, translations, packages. Windows has never been built.

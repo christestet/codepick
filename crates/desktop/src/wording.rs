@@ -23,6 +23,7 @@ pub const COPY_PATH: &str = "Copy path";
 pub const ACTIONS: &str = "Actions";
 pub const CLOSE: &str = "Close";
 pub const BACK: &str = "Back";
+pub const QUIT: &str = "Quit Codepick";
 pub const SESSIONS: &str = "Agent sessions";
 pub const BRIEFING: &str = "Briefing";
 pub const SUMMARIZE: &str = "Summarize";
@@ -188,6 +189,11 @@ fn error(error: &Error) -> String {
         Error::TerminalMissing => "No known terminal was found".to_owned(),
         Error::SessionIdInvalid { agent } => {
             format!("This session of {agent} cannot be continued")
+        }
+        Error::InstanceUnclear { .. } => "Codepick cannot stay in the background".to_owned(),
+        Error::ShortcutInvalid { keys, .. } => format!("“{keys}” cannot be a shortcut"),
+        Error::ShortcutUnavailable { keys, .. } => {
+            format!("{keys} is not available, another program may use it")
         }
         Error::NotesUnreadable { .. } => "Codepick's notes could not be read".to_owned(),
         Error::NotesNotSaved { .. } => "This could not be saved".to_owned(),
