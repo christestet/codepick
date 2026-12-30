@@ -13,15 +13,17 @@ pub mod ports;
 pub mod project;
 pub mod search;
 pub mod session;
+pub mod settings;
 pub mod state;
 
 pub use briefing::{Briefing, Summary};
 pub use editor::Editor;
 pub use error::Error;
 pub use ports::{
-    Catalog, History, Inspector, Latest, Launcher, Listing, Note, Notebook, Notes, OpenIn,
-    Summarizer, Transcripts,
+    Catalog, History, Inspector, Latest, Launcher, Listing, Note, Notebook, Notes, OpenIn, Options,
+    Preferences, Summarizer, Terminal, Transcripts,
 };
 pub use project::{Kind, Project, Section};
 pub use session::{Agent, Session};
+pub use settings::{Change, Settings};
 pub use state::{Level, ProjectState};

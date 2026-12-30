@@ -20,11 +20,13 @@ fn pictures() {
         gpui_platform::current_headless_renderer,
     );
     cx.update(app::init);
-    let services = services(&Arc::new(demo()));
+    let computer = Arc::new(demo());
+    let services = services(&computer);
+    let settings = cx.update(|cx| cx.new(|_| settings_store(&computer)));
     let store = cx.update(|cx| cx.new(|cx| ProjectStore::new(services, cx)));
     let window = cx
         .open_window(size(gpui::px(720.), gpui::px(640.)), |window, cx| {
-            let palette = cx.new(|cx| Palette::new(store, window, cx));
+            let palette = cx.new(|cx| Palette::new(store, settings, window, cx));
             palette.focus_handle(cx).focus(window, cx);
             palette
         })
@@ -36,7 +38,9 @@ fn pictures() {
         ("dark", WindowAppearance::Dark),
     ] {
         cx.update(|cx| Theme::install(appearance, cx));
-        for view in ["palette", "menu", "sessions", "briefing", "facts"] {
+        for view in [
+            "palette", "menu", "sessions", "briefing", "facts", "settings",
+        ] {
             window
                 .update(&mut cx, |palette, window, cx| {
                     palette.close_menu(window, cx);
@@ -46,6 +50,7 @@ fn pictures() {
                     match view {
                         "menu" => palette.show_actions(window, cx),
                         "sessions" => palette.show_sessions(window, cx),
+                        "settings" => palette.show_settings(window, cx),
                         "briefing" | "facts" => palette.show_briefing(window, cx),
                         _ => {}
                     }

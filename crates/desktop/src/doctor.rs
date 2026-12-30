@@ -46,22 +46,29 @@ pub fn examine(services: &Services) -> Report {
         let place = place.map_or_else(|| "not installed".into(), |path| path.display().to_string());
         report.line(format_args!("agent     {}: {place}", agent.name));
     }
-    let terminal = codepick_system::terminal();
+    let settings = services.preferences.settings();
+    let options = services.preferences.options();
+    let terminal = codepick_system::terminal(settings.terminal.as_deref());
     let terminal = terminal.map_or_else(
         || "none".into(),
         |(name, path)| format!("{name}: {}", path.display()),
     );
     report.line(format_args!("terminal  {terminal}"));
 
-    let keys = match codepick_system::shortcut_keys() {
+    let keys = match settings.shortcut {
         None => "off".to_owned(),
-        Some(keys) if codepick_system::shortcut_is_possible() => keys,
+        Some(keys) if options.shortcut => keys,
         Some(_) => "left to the desktop: bind a key to this program there".to_owned(),
     };
     report.line(format_args!("shortcut  {keys}"));
     let running = codepick_system::is_running();
     let running = if running { "yes" } else { "no" };
     report.line(format_args!("running   {running}"));
+    let login = if options.starts_at_login { "yes" } else { "no" };
+    report.line(format_args!("at login  {login}"));
+    if !settings.agents_off.is_empty() {
+        report.line(format_args!("left out  {}", settings.agents_off.join(", ")));
+    }
 
     let summarizer = services.summarizer.agent();
     let summarizer = summarizer.map_or("none", |agent| agent.name);

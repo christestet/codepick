@@ -4,12 +4,20 @@ use std::process::Command;
 
 use codepick_core::{Editor, Error, Launcher, OpenIn, Project, Session};
 
+use crate::Choices;
 use crate::programs::{is_program, locate_command, start};
 use crate::terminals;
 
 /// Starts editors, and agents in a terminal.
-#[derive(Default)]
-pub struct ProgramLauncher;
+pub struct ProgramLauncher {
+    choices: Choices,
+}
+
+impl ProgramLauncher {
+    pub fn new(choices: Choices) -> Self {
+        Self { choices }
+    }
+}
 
 impl Launcher for ProgramLauncher {
     #[tracing::instrument(level = "debug", skip_all, fields(editor = project.editor().id))]
@@ -27,7 +35,8 @@ impl Launcher for ProgramLauncher {
 
     #[tracing::instrument(level = "debug", skip_all, fields(agent = session.agent.id))]
     fn resume(&self, project: &Project, session: &Session) -> Result<(), Error> {
-        terminals::resume(project.folder(), session)
+        let wanted = self.choices.get().terminal;
+        terminals::resume(project.folder(), session, wanted.as_deref())
     }
 }
 

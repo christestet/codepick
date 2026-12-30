@@ -19,5 +19,10 @@ time = { version = "0.3", features = ["parsing"] }
 tracing.workspace = true
 vscode-history = { package = "omarchy-vscode-projects", path = "../../backend" }
 
+# Already part of GPUI. For the place of a pressed key.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder"] }
+
 [lints]
 workspace = true

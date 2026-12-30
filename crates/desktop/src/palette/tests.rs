@@ -4,6 +4,7 @@
 
 mod pictures;
 mod presence;
+mod settings;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -12,14 +13,15 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use codepick_core::git::{Commit, Status};
 use codepick_core::{
-    Agent, Briefing, Catalog, Error, History, Inspector, Kind, Latest, Launcher, Listing, Note,
-    Notebook, Notes, OpenIn, Project, ProjectState, Section, Session, Summarizer, Summary,
-    Transcripts,
+    Agent, Briefing, Catalog, Change, Error, History, Inspector, Kind, Latest, Launcher, Listing,
+    Note, Notebook, Notes, OpenIn, Options, Preferences, Project, ProjectState, Section, Session,
+    Settings, Summarizer, Summary, Terminal, Transcripts,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
 
 use super::{PageView, Palette};
 use crate::app;
+use crate::settings::{Keys, SettingsStore};
 use crate::store::{Inspection, ProjectStore, Services, unix_now};
 
 /// Everything outside the window, and what the window did to it.
@@ -43,6 +45,57 @@ struct Computer {
     answer: Option<&'static str>,
     /// What it was sent.
     requests: Mutex<Vec<String>>,
+    settings: Mutex<Settings>,
+    starts_at_login: Mutex<bool>,
+    /// The keys that are listened for.
+    keys: Mutex<Option<String>>,
+    keys_of_desktop: bool,
+}
+
+impl Preferences for Computer {
+    fn settings(&self) -> Settings {
+        self.settings.lock().unwrap().clone()
+    }
+
+    fn options(&self) -> Options {
+        Options {
+            agents: vec![&AGENT],
+            summarizers: vec![&AGENT],
+            terminals: [("one", "One"), ("two", "Two")]
+                .map(|(id, name)| Terminal { id, name })
+                .into(),
+            shortcut: !self.keys_of_desktop,
+            starts_at_login: *self.starts_at_login.lock().unwrap(),
+        }
+    }
+
+    fn change(&self, change: &Change) -> Result<(), Error> {
+        if self.notes_are_locked {
+            return Err(Error::NotesNotSaved {
+                reason: "database is locked".to_owned(),
+            });
+        }
+        if let Change::StartAtLogin(on) = change {
+            *self.starts_at_login.lock().unwrap() = *on;
+        }
+        self.settings.lock().unwrap().apply(change);
+        Ok(())
+    }
+}
+
+struct FakeKeys(Arc<Computer>);
+
+impl Keys for FakeKeys {
+    fn set(&mut self, keys: Option<&str>) -> Result<(), Error> {
+        if let Some(keys) = keys.filter(|keys| !keys.contains('+')) {
+            return Err(Error::ShortcutInvalid {
+                keys: keys.to_owned(),
+                reason: "only one key".to_owned(),
+            });
+        }
+        *self.0.keys.lock().unwrap() = keys.map(str::to_owned);
+        Ok(())
+    }
 }
 
 impl Notebook for Computer {
@@ -178,6 +231,8 @@ impl Transcripts for Computer {
     fn latest(&self, folders: &[PathBuf]) -> Latest {
         let newest =
             |folder: &PathBuf| Some((folder.clone(), self.sessions_in(folder).first()?.clone()));
+        let used = self.settings.lock().unwrap().uses(&AGENT);
+        let folders = if used { folders } else { &[] };
         Latest {
             sessions: folders.iter().filter_map(newest).collect(),
             problems: self.problems(),
@@ -236,7 +291,15 @@ fn services(computer: &Arc<Computer>) -> Services {
         transcripts: computer.clone(),
         notebook: computer.clone(),
         summarizer: computer.clone(),
+        preferences: computer.clone(),
     }
+}
+
+fn settings_store(computer: &Arc<Computer>) -> SettingsStore {
+    let keys = Box::new(FakeKeys(computer.clone()));
+    let mut settings = SettingsStore::new(computer.clone(), Some(keys));
+    settings.listen().unwrap();
+    settings
 }
 
 struct Window<'a> {
@@ -253,9 +316,10 @@ impl<'a> Window<'a> {
         let computer = Arc::new(computer);
         let services = services(&computer);
         let store = cx.new(|cx| ProjectStore::new(services, cx));
+        let settings = cx.new(|_| settings_store(&computer));
         let (palette, cx) = cx.add_window_view({
             let store = store.clone();
-            |window, cx| Palette::new(store, window, cx)
+            |window, cx| Palette::new(store, settings, window, cx)
         });
         cx.update(|window, cx| palette.focus_handle(cx).focus(window, cx));
         cx.run_until_parked();
@@ -312,7 +376,7 @@ impl<'a> Window<'a> {
         self.palette
             .read_with(self.cx, |palette, cx| match &palette.page.as_ref()?.view {
                 PageView::Sessions(view) => view.read(cx).selected().cloned(),
-                PageView::Briefing(_) => None,
+                PageView::Briefing(_) | PageView::Settings(_) => None,
             })
     }
 
@@ -320,7 +384,7 @@ impl<'a> Window<'a> {
         self.palette
             .read_with(self.cx, |palette, cx| match &palette.page.as_ref()?.view {
                 PageView::Briefing(view) => view.read(cx).briefing().cloned(),
-                PageView::Sessions(_) => None,
+                PageView::Sessions(_) | PageView::Settings(_) => None,
             })
     }
 

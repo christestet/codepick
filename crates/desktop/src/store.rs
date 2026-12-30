@@ -7,8 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codepick_core::search::{Candidate, search};
 use codepick_core::{
-    Agent, Briefing, Catalog, Error, History, Inspector, Launcher, Note, Notebook, OpenIn, Project,
-    ProjectState, Session, Summarizer, Transcripts, briefing,
+    Agent, Briefing, Catalog, Error, History, Inspector, Launcher, Note, Notebook, OpenIn,
+    Preferences, Project, ProjectState, Session, Summarizer, Transcripts, briefing,
 };
 use futures::StreamExt;
 use futures::stream;
@@ -31,6 +31,7 @@ pub struct Services {
     pub transcripts: Arc<dyn Transcripts>,
     pub notebook: Arc<dyn Notebook>,
     pub summarizer: Arc<dyn Summarizer>,
+    pub preferences: Arc<dyn Preferences>,
 }
 
 /// What is known about a project so far.

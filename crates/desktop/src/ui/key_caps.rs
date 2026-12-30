@@ -1,5 +1,6 @@
 use gpui::{
-    Action, App, IntoElement, Keystroke, RenderOnce, SharedString, Window, div, prelude::*, px,
+    Action, App, IntoElement, Keystroke, Modifiers, RenderOnce, SharedString, Window, div,
+    prelude::*, px,
 };
 
 use crate::actions::shortcut;
@@ -13,6 +14,26 @@ pub struct KeyCaps(Vec<SharedString>);
 impl KeyCaps {
     pub fn of(action: &dyn Action, cx: &App) -> Self {
         Self(shortcut(action, cx).map_or_else(Vec::new, |keys| labels(&keys)))
+    }
+
+    /// Written as `Ctrl+Alt+O`.
+    pub fn named(keys: &str) -> Self {
+        let (held, key) = keys.rsplit_once('+').unwrap_or(("", keys));
+        let held: Vec<_> = held.split('+').map(str::to_ascii_lowercase).collect();
+        let is_held = |names: &[&str]| held.iter().any(|held| names.contains(&&**held));
+        let modifiers = Modifiers {
+            control: is_held(&["ctrl", "control"]),
+            alt: is_held(&["alt", "option"]),
+            shift: is_held(&["shift"]),
+            platform: is_held(&["super", "cmd", "command", "meta"]),
+            ..Modifiers::default()
+        };
+        let keys = Keystroke {
+            modifiers,
+            key: key.to_lowercase(),
+            key_char: None,
+        };
+        Self(labels(&keys))
     }
 
     /// One text, such as for a screen reader.
@@ -63,6 +84,7 @@ fn labels(keys: &Keystroke) -> Vec<SharedString> {
     labels.push(match keys.key.as_str() {
         "enter" => "↵".into(),
         "escape" => "Esc".into(),
+        "space" => "Space".into(),
         key => key.to_uppercase().into(),
     });
     labels

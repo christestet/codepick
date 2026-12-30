@@ -17,6 +17,7 @@ Inside `desktop`:
 | File | Job |
 | --- | --- |
 | `store.rs` | the projects and everything that happens to them, all slow work in the background |
+| `settings.rs` | what the user chose, and the shortcut that goes with it |
 | `presence.rs` | when the window is there, and what calls it |
 | `palette.rs`, `palette/` | the window: search field, list, menu, and the pages that take the place of the list |
 | `actions.rs` | all keys. The key caps in the window are read from here |
@@ -97,7 +98,7 @@ They change often, and new ones appear. So nothing outside of `crates/system/src
 
 An agent waits for an answer if its last text ends with a question, or if it asked with a tool (`QUESTIONS` in each adapter) and there is no result yet.
 
-Sessions are continued in the first terminal found, see `terminals.rs`. `CODEPICK_TERMINAL=kitty` chooses another. iTerm must be chosen like this, as it asks for a confirmation each time. `CODEPICK_WITHOUT=codex,opencode` leaves agents out.
+Sessions are continued in the first terminal found, see `terminals.rs`. The settings choose another. iTerm is only used if chosen there, as it asks for a confirmation each time.
 
 ## In the background
 
@@ -105,15 +106,34 @@ Closing the window (Esc, or opening a project) leaves Codepick running, so that 
 
 What brings the window back:
 
-- **Ctrl+Alt+O**, on macOS and X11. If the window is in front, the same keys close it. `CODEPICK_SHORTCUT="Cmd+Shift+P"` chooses others, `none` turns it off.
+- **Ctrl+Alt+O**, on macOS and X11, or the keys chosen in the settings. If the window is in front, the same keys close it.
 - **Starting the program again.** The new process asks the one that runs for its window and ends (`system/src/instance.rs`). If it is another build, for example after an update, the old one ends and the new one takes over; a summary under way is lost then.
 - On macOS, its icon in the Dock.
 
 **Wayland** does not let programs listen for keys everywhere. Bind a key to `codepick-desktop` in the settings of the desktop instead, for Hyprland `bind = CTRL ALT, O, exec, codepick-desktop`. The desktop's activation token is passed on, so that the window can take the focus.
 
-Nothing starts Codepick at login yet, so on macOS and X11 the keys work from the first start on.
+The keys only work while Codepick runs. “Start at login” in the settings takes care of that: it writes a file that starts `codepick-desktop --background`, which opens no window (`system/src/autostart.rs`; `~/Library/LaunchAgents` on macOS, `~/.config/autostart` on Linux). The file names the program where it is now, so turn it off and on again after moving it.
 
 If Codepick cannot find out whether it runs already, it opens a window all the same and ends with it; the log says why (`instance_unclear`). `--doctor` shows the shortcut and whether one runs.
+
+## Settings
+
+Cmd+, or Ctrl+, opens them. A choice counts at once and without a restart, but only if it could be saved.
+
+They are in the table `settings` of the GTK app (`projects.sqlite3`), so agent, terminal and the agents left out are the same in both. The shortcut is Codepick's own (`shortcut_everywhere`). Whether it starts at login is not stored: the file for it is the answer.
+
+macOS knows such shortcuts by the place of a key, not by its letter. `Ctrl+Alt+Z@KeyY` is Z on a German keyboard, which is where Y is on a US one; the window shows only the part before the `@`.
+
+For trying something out, variables win over what is stored until something else is chosen in the window:
+
+| Variable | Setting |
+| --- | --- |
+| `CODEPICK_SHORTCUT` | keys such as `Cmd+Shift+P`, or `none` |
+| `CODEPICK_SUMMARIZER` | id of the agent that summarizes |
+| `CODEPICK_TERMINAL` | id of the terminal |
+| `CODEPICK_WITHOUT` | ids of agents to leave out, separated by commas |
+
+**A new setting**: a field and a `Change` in `core/src/settings.rs`, a row in `palette/settings.rs`. Adapters read it from `Choices` each time they need it.
 
 ## The briefing
 
@@ -122,7 +142,7 @@ If Codepick cannot find out whether it runs already, it opens a window all the s
 - **Nothing leaves the computer until the user presses “Summarize”.** `Summarizer` is the only port that sends anything, and `ProjectStore::summarize` its only caller in the window.
 - Sent are: name of the project, branch, names of uncommitted files, commit texts, and excerpts of the last three sessions (requests, edited files, last answer). No contents of files are read for it, but a session may quote some. Known forms of keys are masked, which is no guarantee.
 - The agent runs in an empty temporary folder, Claude Code without tools, Codex in its read-only sandbox. After three minutes it is stopped.
-- The first installed agent that can do this is asked. `CODEPICK_SUMMARIZER=codex` chooses another.
+- The first installed agent that can do this is asked, or the one chosen in the settings.
 - “Understood” remembers the commit shown, not one that was added meanwhile. If that commit is gone after a rebase, the last 14 days count again.
 - The log has the agent, the sizes and the time, never the texts.
 
@@ -151,4 +171,4 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Still missing compared to the GTK app
 
-Automatic summaries, starting a new agent session, settings, tray, starting at login, finding projects on disk, translations, packages. Windows has never been built.
+Automatic summaries, starting a new agent session, tray, finding projects on disk, translations, packages. Windows has never been built.

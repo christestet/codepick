@@ -6,6 +6,7 @@ use gpui::{App, Context, DismissEvent, Entity, Subscription, Task, WindowHandle}
 
 use crate::app;
 use crate::palette::Palette;
+use crate::settings::SettingsStore;
 use crate::store::ProjectStore;
 use crate::trace::Failure;
 use crate::wording;
@@ -23,6 +24,7 @@ pub enum Wish {
 
 pub struct Presence {
     store: Entity<ProjectStore>,
+    settings: Entity<SettingsStore>,
     window: Option<WindowHandle<Palette>>,
     /// While a window is on its way.
     opening: Option<Task<()>>,
@@ -38,11 +40,13 @@ pub struct Presence {
 impl Presence {
     pub fn new(
         store: Entity<ProjectStore>,
+        settings: Entity<SettingsStore>,
         failure: Option<Failure>,
         closed: fn(&mut App),
     ) -> Self {
         Self {
             store,
+            settings,
             window: None,
             opening: None,
             closed,
@@ -89,10 +93,10 @@ impl Presence {
             self.store.update(cx, |store, cx| store.reload(cx));
         }
         self.seen = true;
-        let store = self.store.clone();
+        let (store, settings) = (self.store.clone(), self.settings.clone());
         self.opening = Some(cx.spawn(async move |this, cx| {
             app::connect(token, cx).await;
-            let opening = cx.update(|cx| app::open_window(store, cx));
+            let opening = cx.update(|cx| app::open_window(store, settings, cx));
             let opened = opening.await;
             this.update(cx, |this, cx| {
                 this.opening = None;

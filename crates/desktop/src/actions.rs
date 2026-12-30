@@ -33,6 +33,11 @@ actions!(
         Dismiss,
         /// Runs the marked menu entry.
         Confirm,
+        ShowSettings,
+        SelectLeft,
+        SelectRight,
+        /// Waits for new keys for the shortcut that works everywhere.
+        ChangeKeys,
         /// Whatever is open in it. Codepick stays in the background.
         CloseWindow,
         /// Ends Codepick, also in the background.
@@ -77,6 +82,7 @@ pub const PALETTE: &str = "Palette";
 pub const MENU: &str = "ActionsMenu";
 pub const SESSIONS: &str = "Sessions";
 pub const BRIEFING: &str = "Briefing";
+pub const SETTINGS: &str = "Settings";
 /// Instead of [`PALETTE`] while a page is open, so that keys for the hidden list are off.
 pub const PAGE: &str = "Page";
 
@@ -85,6 +91,7 @@ pub fn bind_keys(cx: &mut App) {
     let menu = Some(MENU);
     let sessions = Some(SESSIONS);
     let briefing = Some(BRIEFING);
+    let settings = Some(SETTINGS);
     let page = Some(PAGE);
     cx.bind_keys([
         KeyBinding::new("enter", Open, palette),
@@ -116,6 +123,15 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("u"), Understood, briefing),
         KeyBinding::new(secondary!("s"), ShowSessions, briefing),
         KeyBinding::new(secondary!("b"), Dismiss, briefing),
+        KeyBinding::new(secondary!(","), ShowSettings, palette),
+        KeyBinding::new(secondary!(","), Dismiss, settings),
+        KeyBinding::new("down", SelectNext, settings),
+        KeyBinding::new("up", SelectPrevious, settings),
+        KeyBinding::new("left", SelectLeft, settings),
+        KeyBinding::new("right", SelectRight, settings),
+        KeyBinding::new("enter", Confirm, settings),
+        KeyBinding::new("space", Confirm, settings),
+        KeyBinding::new(secondary!("r"), ChangeKeys, settings),
         KeyBinding::new("enter", ContinueSession, sessions),
         KeyBinding::new(secondary!("s"), Dismiss, sessions),
         KeyBinding::new(secondary!("q"), Quit, None),
