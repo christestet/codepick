@@ -2,6 +2,10 @@
 
 [English](guide.md) · [Zurück zur README](../README.de.md)
 
+> Diese Anleitung beschreibt die veröffentlichten Versionen bis 0.8 mit ihrer
+> Kommandozeile. Die Rust-App in `crates/` arbeitet im Fenster genauso; ihre Tasten und
+> Seiten stehen in [desktop.md](desktop.md) (Englisch).
+
 ## Wieder einsteigen
 
 Codepick leitet den Stand jedes Projekts selbst ab. Nichts davon musst du pflegen.

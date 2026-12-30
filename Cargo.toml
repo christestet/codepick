@@ -5,7 +5,7 @@ members = ["crates/core", "crates/system", "crates/desktop"]
 exclude = ["backend"]
 
 [workspace.package]
-version = "0.0.0" # the released version lives in package.blood
+version = "0.8.0" # the released version; the packaging scripts read it from here
 edition = "2024"
 rust-version = "1.101" # GPUI follows the latest stable Rust
 license = "MIT"

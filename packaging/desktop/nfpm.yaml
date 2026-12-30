@@ -1,10 +1,10 @@
-# The preview, next to the GTK app `codepick` and not instead of it. Called by package.sh.
+# The desktop app. Called by package.sh.
 name: codepick-desktop
 arch: ${ARCH}
 platform: linux
 version: ${VERSION}
 maintainer: christestet <25032451+christestet@users.noreply.github.com>
-description: Open projects from the keyboard and see where they stand (preview of the new app)
+description: Open projects from the keyboard and see where they stand
 homepage: https://github.com/christestet/codepick
 license: MIT
 section: devel

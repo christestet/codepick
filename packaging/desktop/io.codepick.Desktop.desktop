@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Codepick Preview
+Name=Codepick
 Comment=Open projects and see where they stand
 Comment[de]=Projekte öffnen und ihren Stand sehen
 Exec=codepick-desktop

@@ -9,10 +9,6 @@ repository = "https://github.com/christestet/codepick"
 readme = "README.md"
 publish = false
 
-[[bin]]
-name = "vsc-recent-projects"
-path = "src/main.rs"
-
 [dependencies]
 libc = "0.2"
 rusqlite = { version = "0.40", features = ["hooks", "limits"] }

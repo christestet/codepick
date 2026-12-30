@@ -2,6 +2,10 @@
 
 [Deutsch](guide.de.md) · [Back to the README](../README.md)
 
+> This guide describes the released versions up to 0.8 with their command line. The Rust
+> app in `crates/` works the same in its window; its keys and pages are in
+> [desktop.md](desktop.md).
+
 ## Getting back into a project
 
 Codepick derives the state of every project itself. There is nothing to maintain.

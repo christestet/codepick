@@ -1,54 +1,48 @@
 # Architecture
 
-    Front end (today GTK 3, src/*.c, src/*.h)
-        │ starts processes, reads JSON
-        ├── codepick-core         Blood  src/core/   state, briefing, agents, start plan
-        ├── vsc-recent-projects   Rust   backend/    project list and pins
-        └── resume.py             Python             editor history and cursor line
+    Front end (crates/desktop, GPUI)
+        │ traits in crates/core/src/ports.rs
+        ├── codepick-core    Rust   facts: projects, state, briefings, agents, search
+        ├── codepick-system  Rust   adapters: Git, editor history, editors, agents, notes
+        └── backend          Rust   the VS Code family: project list, pins, editor history
 
-The core decides, the front end shows. `codepick-core` knows neither GTK nor a database of
-its own. Calls: `tools`, `discover`, `context`, `overview`, `sessions`, `brief`, `material`,
-`plan`. A new agent or terminal is one entry in `src/core/tools.blood`. To read the sessions
-of another agent, add a reader in `src/core/sessions.blood`.
+Everything is Rust. The core decides, the front end shows. `codepick-core` knows neither
+the window nor the computer: no files, no processes, no clock. Whatever has to touch the
+computer is a trait in `ports`, implemented by `codepick-system`; `desktop/src/app.rs` is
+the only place that plugs the real adapters in. A new agent or editor is one file in
+`crates/system/src/agents/` or an entry in `crates/core/src/editor.rs`.
+
+Details of the window, its adapters and its error trails are in
+[docs/desktop.md](docs/desktop.md).
+
+## The file to continue in
+
+`EditorHistory` in the core, implemented through `backend`: the workspace storage of the
+VS Code family says which file the cursor stood on and in which line; if nothing is stored
+there, Git's newest change answers instead. Nothing is written into the editor.
 
 ## Sessions
 
-They are only read, never written: Claude Code and Codex as JSONL, OpenCode from its SQLite
-file through the Blood package `bsqlite`. None of these formats is a promised interface, so
-anything unreadable is skipped. Commits are matched by time, from the start of a session
-until 15 minutes after its end. That is an approximation.
+They are only read, never written: Claude Code and Codex as JSONL, OpenCode from its
+SQLite file. None of these formats is a promised interface, so anything unreadable is
+skipped. Commits are matched by time, from the start of a session until 15 minutes after
+its end. That is an approximation.
 
 ## Finding projects
 
-`codepick-core discover` receives the search folders (setting `roots`) as lines and returns
-Git projects, with `--sessions` also those from sessions of enabled agents. An agent's
-worktree leads to the project it belongs to; places below /tmp and hidden folders do not
-count there. The result is kept in `found`, so the next start shows it at once while a new
-search runs in the background. `hidden` holds what the user removed from the list.
+The catalog asks the history of the installed editors, the shared pins, and a search
+through the folders the user chose (setting `roots`). An agent's worktree leads to the
+project it belongs to; places below /tmp and hidden folders do not count there. The
+result is kept, so the next start shows it at once while a new search runs in the
+background. `hidden` holds what the user removed from the list.
 
-## Settings and notifications
+## Settings and wording
 
-Settings live in the table `settings`. What is stored is what was switched off (`agents_off`,
-`ides_off`), so new tools join by themselves. The core learns about disabled agents through
-`CODEPICK_WITHOUT`. Shortcuts are one table in `src/keys.h`; key presses, key caps, menus and
-settings all read it. A change is stored as `key.<id>`, `-` means switched off.
-
-`codepick --due` decides what is worth telling, claims it in `notices` and prints it as a
-GVariant text `a(sssss)`: title, body, call, path, button. The panel icon runs this
-regularly, sends the notification and opens `codepick --briefing|--sessions|--edit PATH`
-on a click. That way it needs no database itself.
-
-## Languages
-
-Source texts are English, translations are GNU gettext catalogs in `po/`. The core returns
-only facts and error codes, the wording happens in the front end. The prompt for the AI is
-English and names the target language.
-
-To add a language, for example French: put `fr` into `po/LINGUAS`, run
-`msginit -l fr -i po/codepick.pot -o po/fr.po`, translate, run `make check-po`. After
-changing texts, `make po-update` collects them into all catalogs. The entry “English” with
-the context “language for AI briefings” becomes the English name of your language, such
-as “French”.
+Settings live in a local SQLite file. What is stored is what was switched off
+(`agents_off`, `editors_off`), so new tools join by themselves. Every sentence the window
+shows is in `crates/desktop/src/wording/`, one file per language; the core returns only
+facts. To add a language, copy `wording/english.rs`, translate it, and add it to
+`LANGUAGES` in `wording.rs` — the compiler finds what is missing.
 
 ## Why it works this way: cognitive debt
 
@@ -65,6 +59,5 @@ it. Agents widen it, because code appears faster than understanding.
 
 ## Platforms
 
-Runs and is tested on Linux. What is missing for macOS, Windows and other Linux toolkits is
-in [ROADMAP.md](ROADMAP.md). `crates/` holds a prototype for macOS and Linux in Rust and GPUI, described
-in [docs/desktop.md](docs/desktop.md).
+Runs and is tested on Linux (Wayland and X11) and macOS. What is missing for Windows and
+other toolkits is in [ROADMAP.md](ROADMAP.md).

@@ -77,38 +77,31 @@ Editoren, Terminal, Suchordner, Kürzel und Benachrichtigungen stehen in den Ein
   Kate, Emacs, Vim, Neovim, Helix, micro, nano oder ein beliebiges eigenes Programm
 - **Terminals**: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal,
   Konsole, XTerm
-- **Desktops**: Linux mit GTK 3 unter Wayland und X11. Entwickelt und getestet auf GNOME.
-  macOS, Windows und weitere Linux-Toolkits sind [der nächste große Schritt](ROADMAP.md).
+- **Desktops**: Linux unter Wayland und X11, und macOS. Entwickelt und getestet auf GNOME.
+  Windows und weitere Toolkits sind [der nächste große Schritt](ROADMAP.md).
 
 ## Installation
 
-Für Linux auf x86_64 mit glibc ab 2.36, etwa Debian 12, Ubuntu 24.04, aktuelles Fedora oder
-Arch.
+Codepick ist in Rust geschrieben. Selbst bauen:
 
-**Jede Distribution**, in deinen Home-Ordner und ohne Root:
+    cargo install --path crates/desktop
 
-    curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh
+Unter macOS baut `make app` ein richtiges `Codepick.app` mit Icon und Benachrichtigungen.
 
-Dieselbe Zeile aktualisiert auch. Das Skript prüft den Download gegen seine Prüfsumme,
-meldet fehlende Bibliotheken und richtet das Panel-Symbol ein (`sh -s -- --no-tray` lässt es
-weg). Du kannst es [vorher lesen](install.sh).
+Linux-Pakete (deb, rpm, Arch) bauen in Docker, für den Prozessor dieses Rechners:
 
-**Als Paket** aus der [neuesten Version](https://github.com/christestet/codepick/releases/latest):
+    make packages
 
 | System | Installieren |
 |---|---|
-| Debian, Ubuntu | `sudo apt install ./codepick_*_amd64.deb` |
-| Fedora | `sudo dnf install ./codepick-*.x86_64.rpm` |
-| Arch, CachyOS | `sudo pacman -U codepick-*-x86_64.pkg.tar.zst` |
+| Debian, Ubuntu | `sudo apt install ./target/packages/codepick-desktop_*_amd64.deb` |
+| Fedora | `sudo dnf install ./target/packages/codepick-desktop-*.x86_64.rpm` |
+| Arch, CachyOS | `sudo pacman -U target/packages/codepick-desktop-*-x86_64.pkg.tar.zst` |
 
-Beim Paket schaltest du das Panel-Symbol unter Einstellungen → Benachrichtigungen ein. Es
-öffnet Codepick und schickt die Benachrichtigungen. GNOME zeigt es mit der Erweiterung
-„AppIndicator and KStatusNotifierItem Support“.
+Danach **Codepick** starten, **Strg+Komma** drücken und unter „Tastenkürzel“ ein systemweites
+Kürzel setzen. Außerhalb von GNOME und macOS eine Taste mit `codepick-desktop` belegen.
 
-Danach **Codepick** öffnen, **Strg+Komma** drücken und unter „Tastenkürzel“ ein systemweites
-Kürzel setzen. Außerhalb von GNOME eine Taste mit `codepick` belegen.
-
-Selbst bauen: siehe [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test) (Englisch).
+Am Code arbeiten: siehe [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test) (Englisch).
 
 ## Erste Schritte
 
@@ -135,9 +128,9 @@ Alle Kürzel lassen sich ändern. Den Rest erklärt die [Anleitung](docs/guide.d
 
 ## Roadmap
 
-Der nächste große Schritt ist **plattformübergreifend**: macOS und Windows, und unter Linux
-mehr als nur GTK. Der Kern kennt schon heute kein GTK und spricht JSON, das ist die
-Grundlage dafür. Mehr in [ROADMAP.md](ROADMAP.md) (Englisch).
+Die nächsten großen Schritte sind **Pakete bei jeder Veröffentlichung** und **Windows**.
+Der Kern kennt weder Fenster noch Rechner, das ist die Grundlage dafür. Mehr in
+[ROADMAP.md](ROADMAP.md) (Englisch).
 
 ## Mitmachen
 

@@ -9,7 +9,7 @@
 [Deutsch](README.de.md) · [Guide](docs/guide.md) · [Roadmap](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-5b5bd6)
-![Platform: Linux](https://img.shields.io/badge/platform-Linux-5b5bd6)
+![Platform: Linux, macOS](https://img.shields.io/badge/platform-Linux%20%26%20macOS-5b5bd6)
 ![Languages: English, German](https://img.shields.io/badge/languages-en%20%7C%20de-5b5bd6)
 
 <img src="docs/images/demo.gif" alt="Searching a project, reading its briefing and browsing past agent sessions" width="820">
@@ -79,38 +79,31 @@ editors, terminal, search folders, shortcuts and notifications are all in the se
   Kate, Emacs, Vim, Neovim, Helix, micro, nano, or any program of your choice
 - **Terminals**: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal,
   Konsole, XTerm
-- **Desktops**: Linux with GTK 3, on Wayland and X11. Developed and tested on GNOME.
-  macOS, Windows and more Linux toolkits are [the next big step](ROADMAP.md).
+- **Desktops**: Linux on Wayland and X11, and macOS. Developed and tested on GNOME.
+  Windows and more toolkits are [the next big step](ROADMAP.md).
 
 ## Installation
 
-For Linux on x86_64 with glibc 2.36 or newer, such as Debian 12, Ubuntu 24.04, current Fedora
-or Arch.
+Codepick is written in Rust. Build it yourself:
 
-**Any distribution**, into your home folder and without root:
+    cargo install --path crates/desktop
 
-    curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh
+On macOS, `make app` builds a proper `Codepick.app` with icon and notifications.
 
-Run the same line again to update. The script checks the download against its checksum,
-tells you if a library is missing and sets up the panel icon (`sh -s -- --no-tray` leaves it
-out). You can [read it first](install.sh).
+Linux packages (deb, rpm, Arch) build in Docker, for the processor of this computer:
 
-**As a package** from the [latest release](https://github.com/christestet/codepick/releases/latest):
+    make packages
 
 | System | Install |
 |---|---|
-| Debian, Ubuntu | `sudo apt install ./codepick_*_amd64.deb` |
-| Fedora | `sudo dnf install ./codepick-*.x86_64.rpm` |
-| Arch, CachyOS | `sudo pacman -U codepick-*-x86_64.pkg.tar.zst` |
+| Debian, Ubuntu | `sudo apt install ./target/packages/codepick-desktop_*_amd64.deb` |
+| Fedora | `sudo dnf install ./target/packages/codepick-desktop-*.x86_64.rpm` |
+| Arch, CachyOS | `sudo pacman -U target/packages/codepick-desktop-*-x86_64.pkg.tar.zst` |
 
-With a package, switch the panel icon on under Settings → Notifications. It opens Codepick and
-sends the notifications. GNOME shows it with the extension “AppIndicator and
-KStatusNotifierItem Support”.
+Then start **Codepick**, press **Ctrl+comma** and set a system-wide shortcut under
+“Shortcuts”. Outside GNOME and macOS, bind a key to `codepick-desktop` in your desktop.
 
-Then open **Codepick**, press **Ctrl+comma** and set a system-wide shortcut under
-“Shortcuts”. Outside GNOME, bind a key to `codepick` in your desktop.
-
-To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test).
+To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test).
 
 ## First steps
 
@@ -137,8 +130,8 @@ All shortcuts can be changed. The [guide](docs/guide.md) covers the rest.
 
 ## Roadmap
 
-The next big step is **cross-platform**: macOS and Windows, and on Linux more than GTK. The
-core already knows nothing about GTK and speaks JSON, which is the foundation for that.
+The next big steps are **packages on every release** and **Windows**. The core knows
+nothing about the window and the computer, which is the foundation for that.
 See [ROADMAP.md](ROADMAP.md).
 
 ## Contributing

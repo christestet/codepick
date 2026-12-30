@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 (2026-12-30)
+
+### Changed
+
+- **Codepick is now all Rust.** The GTK front end, the Blood core and the Python helpers
+  are gone; the window built with GPUI (`crates/desktop`) is the one app, on Linux and
+  macOS. Its packages are named `codepick-desktop`.
+- **Where you left off** now comes from the editor history in Rust (`backend/`), not from
+  `resume.py`: the file the cursor stood on, its line, or Git's newest change.
+- The version lives in `Cargo.toml`; the window, the packages and the macOS app read it
+  from there.
+
 ## 0.7.0 (2026-12-29)
 
 ### Added

@@ -1,6 +1,6 @@
-# The cross-platform app
+# The desktop app
 
-A prototype of Codepick in Rust with [GPUI](https://gpui.rs), for macOS and Linux. The GTK app remains the released one until this one can do the same.
+Codepick in Rust with [GPUI](https://gpui.rs), for macOS and Linux.
 
 ```
 crates/core      what a project, its state and an error are; search. No files, no processes, no window.
