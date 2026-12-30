@@ -54,6 +54,15 @@ impl Launcher for ProgramLauncher {
         start(&mut command, opener.name())
     }
 
+    fn find(&self, typed: &str) -> Result<String, Error> {
+        let settings = self.choices.get();
+        named(typed, env::home_dir().as_deref(), |id| settings.offers(id)).ok_or_else(|| {
+            Error::ProgramUnknown {
+                command: typed.to_owned(),
+            }
+        })
+    }
+
     #[tracing::instrument(level = "debug", skip_all, fields(agent = agent.id))]
     fn start(&self, project: &Project, agent: &'static Agent) -> Result<(), Error> {
         let wanted = self.choices.get().terminal;
@@ -130,10 +139,36 @@ fn in_bundle(editor: &Editor, home: Option<&Path>) -> Option<Place> {
     })
 }
 
+fn is_app(path: &Path) -> bool {
+    let is_named_so = path.extension().is_some_and(|extension| extension == "app");
+    cfg!(target_os = "macos") && is_named_so && path.is_dir()
+}
+
+/// How to keep what the user typed as their own program.
+fn named(typed: &str, home: Option<&Path>, offers: impl Fn(&str) -> bool) -> Option<String> {
+    let typed = typed.trim();
+    // As the shell would understand it.
+    let command = match (typed.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => home.join(rest).to_str()?.to_owned(),
+        _ => typed.to_owned(),
+    };
+    let place = editor::known(&command).and_then(locate);
+    let place = place.or_else(|| locate_own(&command))?;
+    if offers(&command) {
+        return Some(command);
+    }
+    // Editors the user left out do not count by their name.
+    let (Place::Program(path) | Place::App(path)) = place;
+    Some(path.to_str()?.to_owned())
+}
+
 /// A command the user named, see [`Opener::Program`].
 fn locate_own(command: &str) -> Option<Place> {
     let path = Path::new(command);
     let program = if path.is_absolute() {
+        if is_app(path) {
+            return Some(Place::App(path.to_owned()));
+        }
         Some(path.to_owned()).filter(|path| is_program(path))
     } else if path.file_name() == Some(OsStr::new(command)) {
         locate_command(command)
@@ -201,6 +236,37 @@ mod tests {
         let gone = open("gone", OpenIn::SameWindow).unwrap_err();
         assert_eq!(gone.code(), "editor_missing");
         assert_eq!(locate_own("../own"), None);
+    }
+
+    #[test]
+    fn only_a_program_that_is_there_can_be_named() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("tools/my editor");
+        program(&file);
+        fs::write(home.path().join("text"), "").unwrap();
+        let named = |typed: &str| super::named(typed, Some(home.path()), |id| id != "sh");
+        let path = file.to_str().unwrap();
+        assert_eq!(named(path).as_deref(), Some(path));
+        assert_eq!(named(" ~/tools/my editor ").as_deref(), Some(path));
+        assert_eq!(named("ls").as_deref(), Some("ls"));
+        // One that was left out.
+        let place = named("sh").unwrap();
+        assert!(place.starts_with('/') && place.ends_with("/sh"), "{place}");
+        for wrong in ["", "~/text", "~/tools", "./sh", "ls -l", "agent:claude"] {
+            assert_eq!(named(wrong), None, "{wrong}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_can_be_named() {
+        let home = tempfile::tempdir().unwrap();
+        let app = home.path().join("Nova.app");
+        fs::create_dir(&app).unwrap();
+        let path = app.to_str().unwrap();
+        let named = named("~/Nova.app", Some(home.path()), |_| true);
+        assert_eq!(named.as_deref(), Some(path));
+        assert_eq!(locate_own(path), Some(Place::App(app)));
     }
 
     #[cfg(target_os = "macos")]

@@ -198,6 +198,7 @@ pub static GERMAN: Texts = Texts {
     hours_ago: |count| format!("vor {}", counted(count, "Stunde", "Stunden")),
     days_ago: |count| format!("vor {}", counted(count, "Tag", "Tagen")),
     missing: |name| format!("{name} fehlt"),
+    program_unknown: |command| format!("Es gibt kein Programm „{command}“"),
     not_started: |name, reason| format!("{name} konnte nicht gestartet werden: {reason}"),
     history_unreadable: |editor| format!("Der Verlauf von {editor} konnte nicht gelesen werden"),
     sessions_unreadable: |agent| {
@@ -238,4 +239,10 @@ pub static GERMAN: Texts = Texts {
     add_project: "Projekt hinzufügen …",
     add: "Hinzufügen",
     added: "Hinzugefügt",
+    name_opener: "Eigenes Programm …",
+    own_command: "Eigenes Programm für Enter",
+    program: "Programm",
+    all_projects: "Alle Projekte",
+    command_placeholder: "Name oder ganzer Pfad",
+    command_hint: "Ein Programm oder eine App, ohne Argumente. Es bekommt den Ordner des Projekts.",
 };

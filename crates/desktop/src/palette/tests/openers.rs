@@ -24,8 +24,9 @@ fn a_project_can_have_its_own(cx: &mut TestAppContext) {
     window.press("down enter");
     window.press("enter");
     assert_eq!(window.openers()[2..], ["agent:agent"]);
+    // Past the end, automatic comes again.
     window.press("secondary-e");
-    window.press("down enter");
+    window.press("down down enter");
     window.press("enter");
     assert_eq!(window.openers()[3..], ["code"]);
     assert!(window.computer.own_openers.lock().unwrap().is_empty());
@@ -83,4 +84,60 @@ fn a_choice_that_could_not_be_saved_is_told(cx: &mut TestAppContext) {
             .unwrap()
             .starts_with("This could not be saved")
     );
+}
+
+#[gpui::test]
+fn a_project_can_have_a_program_of_the_users(cx: &mut TestAppContext) {
+    let mut window = Window::open(three(), cx);
+    // The last one in the menu.
+    window.press("down secondary-e");
+    window.press("up enter");
+    // Nothing yet.
+    window.press("enter");
+    window.write("ed --wait");
+    window.press("enter");
+    let notice = window.notice().unwrap();
+    assert!(notice.contains("ed --wait"), "{notice}");
+    // What was typed is still there.
+    window.press("secondary-a");
+    window.write("my-editor");
+    window.press("enter");
+    assert_eq!(window.notice().as_deref(), Some("Saved"));
+    assert_eq!(window.selected().as_deref(), Some("signal"));
+    window.press("enter");
+    assert_eq!(window.openers(), ["/opt/my-editor"]);
+    // It can be changed, and going back changes nothing.
+    window.press("secondary-e");
+    window.press("down enter");
+    window.write("-2");
+    window.press("escape");
+    window.press("enter");
+    window.press("secondary-e");
+    window.press("down enter");
+    window.press("secondary-a");
+    window.write("my-other");
+    window.press("enter");
+    window.press("enter");
+    assert_eq!(window.openers()[1..], ["/opt/my-editor", "/opt/my-other"]);
+}
+
+#[gpui::test]
+fn all_projects_can_have_a_program_of_the_users(cx: &mut TestAppContext) {
+    let mut window = Window::open(three(), cx);
+    window.press("secondary-,");
+    window.go_to("Enter opens projects in");
+    // Automatic, VS Code, Zed, Agent
+    for _ in 0..4 {
+        window.press("right");
+    }
+    window.write("my-editor");
+    window.press("enter");
+    let opener = window.computer.settings().opener;
+    assert_eq!(opener.as_deref(), Some("/opt/my-editor"));
+    // Back where it was, also after changing one's mind.
+    window.press("right");
+    window.press("escape");
+    window.press("left");
+    let opener = window.computer.settings().opener;
+    assert_eq!(opener.as_deref(), Some("agent:agent"));
 }

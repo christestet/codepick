@@ -40,12 +40,16 @@ struct Choice {
 enum Act {
     Change(Change),
     ChooseFolder,
+    NameOpener,
 }
 
 enum Label {
     Text(SharedString),
     Keys(SharedString),
 }
+
+/// The user wants to name a program of their own.
+pub struct NameOpener;
 
 pub struct SettingsView {
     settings: Entity<SettingsStore>,
@@ -62,6 +66,7 @@ pub struct SettingsView {
 
 impl EventEmitter<DismissEvent> for SettingsView {}
 impl EventEmitter<NoFolderDialog> for SettingsView {}
+impl EventEmitter<NameOpener> for SettingsView {}
 
 impl Focusable for SettingsView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -136,18 +141,24 @@ impl SettingsView {
             takes_keys: false,
         });
         let opener = settings.opener.as_deref();
+        let mut openers = one_of(
+            store
+                .openers(opener)
+                .iter()
+                .map(|opener| (opener.id(), wording::opener(opener))),
+            opener,
+            Change::Opener,
+        );
+        openers.push(Choice {
+            label: Label::Text(wording::texts().name_opener.into()),
+            act: Act::NameOpener,
+            in_effect: false,
+        });
         rows.push(Row {
             heading: None,
             title: wording::texts().opener.into(),
             hint: wording::texts().opener_hint.into(),
-            choices: one_of(
-                store
-                    .openers(opener)
-                    .iter()
-                    .map(|opener| (opener.id(), wording::opener(opener))),
-                opener,
-                Change::Opener,
-            ),
+            choices: openers,
             takes_keys: false,
         });
         rows.extend(notice_rows(settings, options.notices));
@@ -291,6 +302,7 @@ impl SettingsView {
         match act {
             Act::Change(change) => self.change(change, cx),
             Act::ChooseFolder => self.choose_folder(cx),
+            Act::NameOpener => cx.emit(NameOpener),
         }
     }
 
@@ -378,7 +390,6 @@ impl SettingsView {
         self.settings.read(cx).options().shortcut
     }
 
-    #[cfg(test)]
     pub fn select_title(&mut self, title: &str, cx: &mut Context<Self>) {
         let row = self.rows(cx).iter().position(|row| row.title == title);
         self.select(row.unwrap_or_default(), cx);

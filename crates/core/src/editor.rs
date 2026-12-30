@@ -141,7 +141,7 @@ pub enum Opener {
     Editor(&'static Editor),
     /// A new session in a terminal.
     Agent(&'static Agent),
-    /// A command or an absolute path. Only the settings of the GTK app offer to name one.
+    /// A command or an absolute path, on macOS also of an app. Has no arguments.
     Program(String),
 }
 
@@ -163,7 +163,12 @@ impl Opener {
             Self::Editor(editor) => editor.name,
             Self::Agent(agent) => agent.name,
             Self::Program(command) => {
-                let file = Path::new(command).file_name();
+                let path = Path::new(command);
+                let file = if path.extension().is_some_and(|extension| extension == "app") {
+                    path.file_stem()
+                } else {
+                    path.file_name()
+                };
                 file.and_then(|name| name.to_str()).unwrap_or(command)
             }
         }
@@ -274,5 +279,7 @@ mod tests {
         }
         let own = Opener::named("/opt/my editor", &settings, &agents).unwrap();
         assert_eq!(own.name(), "my editor");
+        let app = Opener::Program("/Applications/Nova.app".to_owned());
+        assert_eq!(app.name(), "Nova");
     }
 }
