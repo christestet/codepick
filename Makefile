@@ -1,4 +1,4 @@
-.PHONY: check-desktop all install po-update check check-po check-core check-backend check-gui check-agent check-tray check-settings
+.PHONY: check-desktop app all install po-update check check-po check-core check-backend check-gui check-agent check-tray check-settings
 
 VERSION := $(shell sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
 
@@ -56,6 +56,9 @@ check-desktop:
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 	cargo test --locked --workspace --no-fail-fast -- --include-ignored
 	@echo 'Pictures: target/pictures'
+# Codepick.app for this Mac, in target/.
+app:
+	bash packaging/macos.sh
 check-core:
 	blood test
 	blood check

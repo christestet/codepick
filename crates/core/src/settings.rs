@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::Agent;
+use crate::notices::Kind;
 
 /// As in the GTK app.
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+O";
@@ -22,6 +23,12 @@ pub struct Settings {
     pub roots: Vec<PathBuf>,
     /// Whether projects agents worked in are found as well.
     pub from_sessions: bool,
+    /// Whether there is an icon in the menu bar or panel.
+    pub icon: bool,
+    /// Whether Codepick tells anything unasked, see [`Self::tells`].
+    pub notify: bool,
+    pub notify_waiting: bool,
+    pub notify_review: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +45,12 @@ pub enum Change {
         on: bool,
     },
     FromSessions(bool),
+    Icon(bool),
+    Notify(bool),
+    NotifyAbout {
+        kind: Kind,
+        on: bool,
+    },
     /// Not one of [`Settings`], but remembered next to them.
     Hide {
         project: PathBuf,
@@ -47,19 +60,24 @@ pub enum Change {
     StartAtLogin(bool),
 }
 
-/// Names under which settings are stored. All but the first are those of the GTK app.
+/// Names under which settings are stored. All but the first two are those of the GTK app.
 pub const SHORTCUT: &str = "shortcut_everywhere";
+pub const ICON: &str = "menu_icon";
 pub const AGENT: &str = "agent";
 pub const TERMINAL: &str = "terminal";
 pub const AGENTS_OFF: &str = "agents_off";
 pub const ROOTS: &str = "roots";
 pub const FROM_SESSIONS: &str = "from_sessions";
+pub const NOTIFY: &str = "notify";
+pub const NOTIFY_WAITING: &str = "notify_waiting";
+pub const NOTIFY_REVIEW: &str = "notify_review";
 const NO_SHORTCUT: &str = "none";
 
 impl Settings {
     /// `stored` gives the text of a setting, if it was ever changed.
     pub fn read(stored: impl Fn(&str) -> Option<String>) -> Self {
         let chosen = |name| stored(name).filter(|text| !text.is_empty());
+        let is_on = |name| chosen(name).is_none_or(|text| text != "0");
         let shortcut = chosen(SHORTCUT).unwrap_or_else(|| DEFAULT_SHORTCUT.to_owned());
         let agents_off = chosen(AGENTS_OFF).unwrap_or_default();
         let roots = chosen(ROOTS).unwrap_or_default();
@@ -77,12 +95,20 @@ impl Settings {
                 .map(PathBuf::from)
                 .filter(|path| path.is_absolute())
                 .collect(),
-            from_sessions: chosen(FROM_SESSIONS).is_none_or(|text| text != "0"),
+            from_sessions: is_on(FROM_SESSIONS),
+            icon: is_on(ICON),
+            notify: is_on(NOTIFY),
+            notify_waiting: is_on(NOTIFY_WAITING),
+            notify_review: is_on(NOTIFY_REVIEW),
         }
     }
 
     /// Takes over the change and tells what to store for it.
     pub fn apply(&mut self, change: &Change) -> Option<(&'static str, String)> {
+        let switch = |setting: &mut bool, name, on: bool| {
+            *setting = on;
+            Some((name, u8::from(on).to_string()))
+        };
         match change {
             Change::Shortcut(keys) => {
                 self.shortcut.clone_from(keys);
@@ -116,10 +142,13 @@ impl Settings {
                     .collect();
                 Some((ROOTS, roots.join("\n")))
             }
-            Change::FromSessions(on) => {
-                self.from_sessions = *on;
-                Some((FROM_SESSIONS, u8::from(*on).to_string()))
-            }
+            Change::FromSessions(on) => switch(&mut self.from_sessions, FROM_SESSIONS, *on),
+            Change::Icon(on) => switch(&mut self.icon, ICON, *on),
+            Change::Notify(on) => switch(&mut self.notify, NOTIFY, *on),
+            Change::NotifyAbout { kind, on } => match kind {
+                Kind::Waiting => switch(&mut self.notify_waiting, NOTIFY_WAITING, *on),
+                Kind::Review => switch(&mut self.notify_review, NOTIFY_REVIEW, *on),
+            },
             Change::Hide { .. } | Change::StartAtLogin(_) => None,
         }
     }
@@ -137,6 +166,14 @@ impl Settings {
             .find(|agent| self.agent.as_deref() == Some(agent.id))
             .or(used.first())
             .copied()
+    }
+
+    pub fn tells(&self, kind: Kind) -> bool {
+        self.notify
+            && match kind {
+                Kind::Waiting => self.notify_waiting,
+                Kind::Review => self.notify_review,
+            }
     }
 
     pub fn uses(&self, agent: &Agent) -> bool {
@@ -182,6 +219,13 @@ mod tests {
             search_in("/work", true),
             search_in("/work", false),
             Change::FromSessions(false),
+            Change::Icon(false),
+            Change::Notify(false),
+            Change::NotifyAbout {
+                kind: Kind::Review,
+                on: false,
+            },
+            Change::Notify(true),
         ] {
             stored.extend(settings.apply(&change));
             let read = Settings::read(|name| stored.get(name).cloned());
@@ -190,7 +234,8 @@ mod tests {
         assert_eq!(settings.agents_off, ["codex"]);
         assert_eq!(settings.agent, None);
         assert_eq!(settings.roots, [PathBuf::from("/my projects, all")]);
-        assert!(!settings.from_sessions);
+        assert!(!settings.from_sessions && !settings.icon);
+        assert!(settings.tells(Kind::Waiting) && !settings.tells(Kind::Review));
     }
 
     #[test]
@@ -220,5 +265,6 @@ mod tests {
         let settings = Settings::default();
         assert_eq!(settings.shortcut.as_deref(), Some(DEFAULT_SHORTCUT));
         assert!(settings.agents_off.is_empty() && settings.from_sessions);
+        assert!(settings.icon && Kind::ALL.iter().all(|kind| settings.tells(*kind)));
     }
 }

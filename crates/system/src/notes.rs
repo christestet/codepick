@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use codepick_core::briefing::key;
-use codepick_core::{Error, Note, Notebook, Notes, Summary};
+use codepick_core::{Claim, Error, Note, Notebook, Notes, Summary};
 use rusqlite::{Connection, OpenFlags, params};
 
 /// As the GTK app creates it. The columns not used here are its own.
@@ -17,6 +17,10 @@ const TABLE: &str = "CREATE TABLE IF NOT EXISTS facts(path TEXT PRIMARY KEY, \
     seen TEXT NOT NULL DEFAULT '', tried INTEGER NOT NULL DEFAULT 0, \
     level TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', \
     headline TEXT NOT NULL DEFAULT '')";
+
+/// The same.
+const NOTICES: &str = "CREATE TABLE IF NOT EXISTS notices(path TEXT NOT NULL, \
+    kind TEXT NOT NULL, mark TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(path, kind))";
 
 pub struct NoteFiles {
     /// `None` without a home folder.
@@ -137,6 +141,27 @@ impl Notebook for NoteFiles {
         file.persist(&path).map_err(not_saved)?;
         Ok(())
     }
+
+    #[tracing::instrument(level = "debug", skip_all, fields(project = %claim.project.display(), kind = claim.kind))]
+    fn claim(&self, claim: Claim, now: i64) -> Result<bool, Error> {
+        let path = self.database().ok_or_else(no_home)?;
+        // One statement, so that of two programs only one gets it.
+        let changed = open_to_write(&path, NOTICES)?
+            .execute(
+                "INSERT INTO notices(path, kind, mark, at) VALUES(?1, ?2, ?3, ?4) \
+                 ON CONFLICT(path, kind) DO UPDATE SET mark = excluded.mark, at = excluded.at \
+                 WHERE mark != excluded.mark AND excluded.at - at >= ?5",
+                params![
+                    claim.project.to_string_lossy(),
+                    claim.kind,
+                    claim.mark,
+                    now,
+                    claim.gap
+                ],
+            )
+            .map_err(not_saved)?;
+        Ok(changed == 1)
+    }
 }
 
 pub(crate) fn no_home() -> Error {
@@ -212,6 +237,28 @@ mod tests {
     fn read(notes: &NoteFiles) -> (Note, Vec<Error>) {
         let mut read = notes.read(&["/p".into()]);
         (read.notes.remove(Path::new("/p")).unwrap(), read.problems)
+    }
+
+    #[test]
+    fn a_claim_is_granted_once_and_not_too_soon() {
+        let (_home, notes) = notes();
+        let claim = |project: &str, mark, gap, now| {
+            let project = Path::new(project);
+            let kind = "review";
+            let claim = Claim {
+                project,
+                kind,
+                mark,
+                gap,
+            };
+            notes.claim(claim, now).unwrap()
+        };
+        assert!(claim("/p", "a", 10, 100));
+        assert!(!claim("/p", "a", 10, 200));
+        assert!(claim("/p", "b", 10, 110));
+        assert!(!claim("/p", "c", 10, 119));
+        assert!(claim("/p", "c", 10, 120));
+        assert!(claim("/other", "c", 10, 120));
     }
 
     #[test]

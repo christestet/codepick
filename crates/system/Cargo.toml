@@ -15,6 +15,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 thiserror.workspace = true
+# Not its usual way on Linux, which needs GTK.
+tray-icon = { version = "0.29", default-features = false, features = ["ksni"] }
 time = { version = "0.3", features = ["parsing"] }
 tracing.workspace = true
 vscode-history = { package = "omarchy-vscode-projects", path = "../../backend" }

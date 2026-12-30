@@ -49,9 +49,13 @@ fn pictures() {
                     palette.select(if view == "facts" { 2 } else { 0 }, cx);
                     match view {
                         "menu" => palette.show_actions(window, cx),
-                        "sessions" => palette.show_sessions(window, cx),
+                        "sessions" => {
+                            palette.show_sessions(palette.selected().unwrap(), window, cx)
+                        }
                         "settings" => palette.show_settings(window, cx),
-                        "briefing" | "facts" => palette.show_briefing(window, cx),
+                        "briefing" | "facts" => {
+                            palette.show_briefing(palette.selected().unwrap(), window, cx)
+                        }
                         _ => {}
                     }
                 })

@@ -66,6 +66,14 @@ pub fn examine(services: &Services) -> Report {
     report.line(format_args!("running   {running}"));
     let login = if options.starts_at_login { "yes" } else { "no" };
     report.line(format_args!("at login  {login}"));
+    let icon = if settings.icon { "on" } else { "off" };
+    report.line(format_args!("icon      {icon}"));
+    let notices = match (settings.notify, options.notices) {
+        (false, _) => "off",
+        (true, true) => "on",
+        (true, false) => "not shown by macOS, as this is no app: make app",
+    };
+    report.line(format_args!("notices   {notices}"));
     if !settings.agents_off.is_empty() {
         report.line(format_args!("left out  {}", settings.agents_off.join(", ")));
     }

@@ -19,6 +19,17 @@ impl Keys for codepick_system::Shortcut {
     }
 }
 
+/// The icon in the menu bar or panel. Only on the main thread.
+pub trait TrayIcon {
+    fn show(&mut self, on: bool) -> Result<(), Error>;
+}
+
+impl TrayIcon for codepick_system::Tray {
+    fn show(&mut self, on: bool) -> Result<(), Error> {
+        self.show(on)
+    }
+}
+
 pub enum SettingsEvent {
     Changed(Change),
     Failed(Failure),
@@ -28,6 +39,8 @@ pub struct SettingsStore {
     preferences: Arc<dyn Preferences>,
     /// `None` if this Codepick does not stay to be called.
     keys: Option<Box<dyn Keys>>,
+    /// The same.
+    icon: Option<Box<dyn TrayIcon>>,
     settings: Settings,
     options: Options,
     reading: Task<()>,
@@ -43,7 +56,25 @@ impl SettingsStore {
             reading: Task::ready(()),
             preferences,
             keys,
+            icon: None,
         }
+    }
+
+    pub fn with_icon(mut self, icon: Option<Box<dyn TrayIcon>>) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    /// Shows the icon if the user wants it. Not every desktop can, so this is no failure.
+    pub fn show_icon(&mut self) {
+        let operation = Operation::start("icon");
+        let shown = operation.run(|| self.set_icon(self.settings.icon));
+        // It was logged.
+        operation.finish(shown).ok();
+    }
+
+    fn set_icon(&mut self, on: bool) -> Result<(), Error> {
+        self.icon.as_mut().map_or(Ok(()), |icon| icon.show(on))
     }
 
     pub fn settings(&self) -> &Settings {
@@ -98,12 +129,15 @@ impl SettingsStore {
 
     pub fn change(&mut self, change: Change, cx: &mut Context<Self>) {
         let operation = Operation::start("change setting");
-        // Whether keys can be used shows only when trying.
-        if let Change::Shortcut(keys) = &change
-            && let Err(error) = operation.run(|| self.set_keys(keys.as_deref()))
-        {
+        // Whether these work shows only when trying.
+        let tried = operation.run(|| match &change {
+            Change::Shortcut(keys) => self.set_keys(keys.as_deref()),
+            Change::Icon(on) => self.set_icon(*on),
+            _ => Ok(()),
+        });
+        if let Err(error) = tried {
             let failure = operation.failed(error);
-            self.listen_again();
+            self.undo();
             cx.emit(SettingsEvent::Failed(failure));
             return;
         }
@@ -132,7 +166,7 @@ impl SettingsStore {
                         cx.emit(SettingsEvent::Changed(change));
                     }
                     Err(failure) => {
-                        this.listen_again();
+                        this.undo();
                         cx.emit(SettingsEvent::Failed(failure));
                     }
                 }
@@ -144,6 +178,14 @@ impl SettingsStore {
     }
 
     /// Back to what is stored, after a try that led nowhere.
+    fn undo(&mut self) {
+        self.listen_again();
+        if let Err(error) = self.set_icon(self.settings.icon) {
+            tracing::warn!(%error, "the icon is not as before");
+        }
+    }
+
+    /// The keys of before, after others were pressed or tried.
     pub fn listen_again(&mut self) {
         if let Err(error) = self.set_keys(self.settings.shortcut.clone().as_deref()) {
             tracing::warn!(%error, "the shortcut before is lost");

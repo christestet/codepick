@@ -28,6 +28,7 @@ use crate::store::{Inspection, Prepared, ProjectStore, StoreEvent, unix_now};
 use crate::theme::ActiveTheme;
 use crate::trace::Failure;
 use crate::ui::{Command, TEXT_BODY, TEXT_DETAIL, TEXT_SEARCH, TEXT_TITLE, icon};
+use crate::watch::Place;
 use crate::wording;
 use briefing::{BriefingEvent, BriefingView};
 use menu::{ActionsMenu, Chosen, MenuItem};
@@ -305,10 +306,22 @@ impl Palette {
         self.close_after(starting, cx);
     }
 
-    fn show_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.subject() else {
-            return;
-        };
+    /// Whatever is open makes way.
+    pub fn visit(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        match place {
+            Place::Settings => self.show_settings(window, cx),
+            Place::Sessions(project) => self.show_sessions(project, window, cx),
+            Place::Briefing(project) => self.show_briefing(project, window, cx),
+        }
+    }
+
+    fn show_sessions(
+        &mut self,
+        project: Arc<Project>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.notice = None;
         let history = self.store.read(cx).history(project.clone(), cx);
         let view = cx.new(|cx| SessionsView::new(project.name.clone(), cx));
@@ -376,10 +389,12 @@ impl Palette {
         cx.notify();
     }
 
-    fn show_briefing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.subject() else {
-            return;
-        };
+    fn show_briefing(
+        &mut self,
+        project: Arc<Project>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.notice = None;
         let preparing = self.store.read(cx).briefing(project.clone(), cx);
         let summarizing = self.store.read(cx).is_summarizing(&project.path);
@@ -764,12 +779,16 @@ impl Render for Palette {
             .on_action(
                 cx.listener(|this, _: &ShowActions, window, cx| this.show_actions(window, cx)),
             )
-            .on_action(
-                cx.listener(|this, _: &ShowSessions, window, cx| this.show_sessions(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ShowBriefing, window, cx| this.show_briefing(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &ShowSessions, window, cx| {
+                if let Some(project) = this.subject() {
+                    this.show_sessions(project, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ShowBriefing, window, cx| {
+                if let Some(project) = this.subject() {
+                    this.show_briefing(project, window, cx);
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(window, cx)),
             )

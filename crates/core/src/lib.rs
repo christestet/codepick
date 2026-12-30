@@ -9,6 +9,7 @@ pub mod briefing;
 pub mod editor;
 pub mod error;
 pub mod git;
+pub mod notices;
 pub mod ports;
 pub mod project;
 pub mod search;
@@ -19,6 +20,7 @@ pub mod state;
 pub use briefing::{Briefing, Summary};
 pub use editor::Editor;
 pub use error::Error;
+pub use notices::{About, Claim, News, Notice};
 pub use ports::{
     Catalog, History, Inspector, Latest, Launcher, Listing, Note, Notebook, Notes, OpenIn, Options,
     Preferences, Searched, Summarizer, Terminal, Transcripts,

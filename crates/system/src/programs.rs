@@ -93,6 +93,14 @@ pub fn is_program(file: &Path) -> bool {
     }
 }
 
+/// Whether the system shows notices of this program. macOS does so only for apps, not for a
+/// program that was started on its own.
+pub fn shows_notices() -> bool {
+    !cfg!(target_os = "macos")
+        || std::env::current_exe()
+            .is_ok_and(|path| path.to_string_lossy().contains(".app/Contents/"))
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

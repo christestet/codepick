@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Builds Codepick.app from the release build of crates/desktop. macOS shows notifications
+# only for apps. Signed for this Mac only; passing it on needs a developer certificate.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app=${1:-target/Codepick.app}
+version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+cargo build --locked --release -p codepick-desktop
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/icon.iconset"
+for size in 16 32 128 256 512; do
+  for scale in 1 2; do
+    name=icon_${size}x$size
+    [ $scale = 1 ] || name+=@2x
+    sips -s format png codepick.svg --resampleHeightWidth $((size * scale)) $((size * scale)) \
+      --out "$work/icon.iconset/$name.png" >/dev/null
+  done
+done
+
+new=$work/Codepick.app/Contents
+mkdir -p "$new/MacOS" "$new/Resources"
+iconutil -c icns "$work/icon.iconset" -o "$new/Resources/codepick.icns"
+cp "${CARGO_TARGET_DIR:-target}/release/codepick-desktop" "$new/MacOS/"
+cat >"$new/Info.plist" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>io.codepick.Desktop</string>
+	<key>CFBundleName</key><string>Codepick</string>
+	<key>CFBundleExecutable</key><string>codepick-desktop</string>
+	<key>CFBundleIconFile</key><string>codepick</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>$version</string>
+	<key>CFBundleVersion</key><string>$version</string>
+	<key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+XML
+plutil -lint -s "$new/Info.plist"
+codesign --force --sign - "$work/Codepick.app"
+
+# Only replaces what this script made.
+if [ -e "$app" ]; then
+  id=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null || true)
+  [ "$id" = io.codepick.Desktop ] || { echo "$app is something else" >&2; exit 1; }
+  rm -r "$app"
+fi
+mkdir -p "$(dirname "$app")"
+mv "$work/Codepick.app" "$app"
+echo "$app"

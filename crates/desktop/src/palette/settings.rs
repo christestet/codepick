@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use codepick_core::{Change, Settings, settings::DEFAULT_SHORTCUT};
+use codepick_core::{Change, Settings, notices::Kind, settings::DEFAULT_SHORTCUT};
 use gpui::{
     AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     IntoElement, Keystroke, PathPromptOptions, Render, Role, ScrollHandle, SharedString,
@@ -118,6 +118,14 @@ impl SettingsView {
             choices: switch(options.starts_at_login, Change::StartAtLogin),
             takes_keys: false,
         });
+        rows.push(Row {
+            heading: None,
+            title: wording::ICON.into(),
+            hint: wording::ICON_HINT.into(),
+            choices: switch(settings.icon, Change::Icon),
+            takes_keys: false,
+        });
+        rows.extend(notice_rows(settings, options.notices));
         rows.extend(self.search_rows(cx));
         let agents = options.installed.iter().filter(|a| settings.uses(a));
         let preferred = settings.preferred(options.installed.iter().copied());
@@ -353,6 +361,11 @@ impl SettingsView {
     }
 
     #[cfg(test)]
+    pub fn selected_title(&self, cx: &App) -> SharedString {
+        self.rows(cx).swap_remove(self.selected).title
+    }
+
+    #[cfg(test)]
     pub fn is_capturing(&self) -> bool {
         self.capture.is_some()
     }
@@ -491,6 +504,40 @@ fn shortcut_row(settings: &Settings, possible: bool) -> Row {
         choices,
         takes_keys: possible,
     }
+}
+
+fn notice_rows(settings: &Settings, possible: bool) -> Vec<Row> {
+    let mut rows = vec![Row {
+        heading: Some(wording::NOTICES),
+        title: wording::NOTIFY.into(),
+        hint: if possible {
+            wording::NOTIFY_HINT.into()
+        } else {
+            wording::NOTIFY_NEEDS_APP.into()
+        },
+        choices: switch(settings.notify, Change::Notify),
+        takes_keys: false,
+    }];
+    if settings.notify {
+        let about = |kind, title: &'static str, hint: &'static str| Row {
+            heading: None,
+            title: title.into(),
+            hint: hint.into(),
+            choices: switch(settings.tells(kind), |on| Change::NotifyAbout { kind, on }),
+            takes_keys: false,
+        };
+        rows.push(about(
+            Kind::Waiting,
+            wording::NOTIFY_WAITING,
+            wording::NOTIFY_WAITING_HINT,
+        ));
+        rows.push(about(
+            Kind::Review,
+            wording::NOTIFY_REVIEW,
+            wording::NOTIFY_REVIEW_HINT,
+        ));
+    }
+    rows
 }
 
 fn switch(on: bool, change: impl Fn(bool) -> Change) -> Vec<Choice> {

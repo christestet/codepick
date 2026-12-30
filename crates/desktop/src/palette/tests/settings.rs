@@ -3,6 +3,7 @@
 use codepick_core::{Change, Settings};
 
 use super::*;
+use crate::wording;
 
 impl Window<'_> {
     fn chosen(&self) -> Settings {
@@ -11,6 +12,23 @@ impl Window<'_> {
 
     fn keys(&self) -> Option<String> {
         self.computer.keys.lock().unwrap().clone()
+    }
+
+    /// Goes to the row with this title.
+    pub(super) fn go_to(&mut self, title: &str) {
+        for _ in 0..30 {
+            let selected = self.palette.read_with(self.cx, |palette, cx| {
+                match palette.page.as_ref().map(|page| &page.view) {
+                    Some(PageView::Settings(view)) => view.read(cx).selected_title(cx),
+                    _ => panic!("the settings are not open"),
+                }
+            });
+            if selected == title {
+                return;
+            }
+            self.press("down");
+        }
+        panic!("no setting {title:?}");
     }
 
     fn is_capturing(&self) -> bool {
@@ -25,12 +43,15 @@ impl Window<'_> {
 fn arrows_choose_and_count_at_once(cx: &mut TestAppContext) {
     let mut window = Window::open(with_sessions(), cx);
     window.press("secondary-,");
-    // Below the shortcut: the start at login.
-    window.press("down");
+    window.go_to(wording::START_AT_LOGIN);
     window.press("right");
     assert!(window.computer.options().starts_at_login);
-    // Then where to search, in three rows, who summarizes, and the terminal.
-    window.press("down down down down");
+    window.go_to(wording::ICON);
+    window.press("left");
+    assert!(!*window.computer.icon.lock().unwrap());
+    window.press("right");
+    assert!(*window.computer.icon.lock().unwrap());
+    window.go_to(wording::PREFERRED_AGENT);
     window.press("right");
     assert_eq!(window.chosen().agent.as_deref(), Some("agent"));
     // There is nothing beyond the last one.
@@ -38,7 +59,7 @@ fn arrows_choose_and_count_at_once(cx: &mut TestAppContext) {
     assert_eq!(window.chosen().agent.as_deref(), Some("agent"));
     window.press("left");
     assert_eq!(window.chosen().agent, None);
-    window.press("down");
+    window.go_to(wording::TERMINAL);
     for expected in [Some("one"), Some("two"), None] {
         window.press("enter");
         assert_eq!(window.chosen().terminal.as_deref(), expected);
@@ -47,6 +68,41 @@ fn arrows_choose_and_count_at_once(cx: &mut TestAppContext) {
     assert!(!window.page_is_open());
     window.write("not");
     assert_eq!(window.hits(), ["notes"]);
+}
+
+#[gpui::test]
+fn details_of_notices_are_there_only_if_there_are_any(cx: &mut TestAppContext) {
+    let mut window = Window::open(three(), cx);
+    window.press("secondary-,");
+    window.go_to(wording::NOTIFY_WAITING);
+    window.press("left");
+    assert!(!window.chosen().notify_waiting && window.chosen().notify_review);
+    window.press("up");
+    window.press("left");
+    assert!(!window.chosen().notify);
+    // The next row is now where to search.
+    window.press("down");
+    window.press("left");
+    assert!(!window.chosen().from_sessions);
+}
+
+#[gpui::test]
+fn an_icon_the_desktop_cannot_show_is_not_chosen(cx: &mut TestAppContext) {
+    let computer = Computer {
+        no_panel: true,
+        settings: Mutex::new(Settings {
+            icon: false,
+            ..Settings::default()
+        }),
+        ..three()
+    };
+    let mut window = Window::open(computer, cx);
+    window.press("secondary-,");
+    window.go_to(wording::ICON);
+    window.press("right");
+    let notice = window.notice().unwrap();
+    assert!(notice.starts_with("This desktop shows no such icons · #"));
+    assert!(!window.chosen().icon);
 }
 
 #[gpui::test]
@@ -164,7 +220,7 @@ fn a_folder_that_is_searched_brings_its_projects(cx: &mut TestAppContext) {
     let mut window = Window::open(computer, cx);
     let before = window.hits();
     window.press("secondary-,");
-    window.press("down down down");
+    window.go_to("/disk");
     window.press("right");
     assert_eq!(window.chosen().roots, [PathBuf::from("/disk")]);
     let expected = [&*before, &["attic".to_owned(), "barn".to_owned()]].concat();
@@ -177,7 +233,7 @@ fn a_folder_that_is_searched_brings_its_projects(cx: &mut TestAppContext) {
 fn any_other_folder_can_be_chosen(cx: &mut TestAppContext) {
     let mut window = Window::open(three(), cx);
     window.press("secondary-,");
-    window.press("down down down down");
+    window.go_to(wording::OTHER_FOLDER);
     // Changed one's mind first.
     window.press("enter");
     window.cx.simulate_path_prompt_response(|_| None);
