@@ -166,6 +166,36 @@ fn pressed_keys_become_the_shortcut_whatever_they_mean(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn the_menu_of_the_icon_names_the_keys_that_work(cx: &mut TestAppContext) {
+    let mut window = Window::open(three(), cx);
+    let menu = |window: &Window| window.computer.menu.lock().unwrap().clone();
+    let held = if cfg!(target_os = "macos") {
+        "Super"
+    } else {
+        "Ctrl"
+    };
+    let expected = |search: &str| {
+        [
+            format!("Search projects …: {search}"),
+            format!("Settings …: {held}+,"),
+            format!("Quit Codepick: {held}+Q"),
+        ]
+    };
+    assert_eq!(menu(&window), expected("Ctrl+Alt+O"));
+    window.press("secondary-,");
+    window.press("enter");
+    window.press("ctrl-alt-j");
+    assert_eq!(menu(&window), expected("Ctrl+Alt+J"));
+    // One that cannot be used is not promised.
+    window.press("enter");
+    window.press("x");
+    assert_eq!(menu(&window), expected("Ctrl+Alt+J"));
+    window.press("left");
+    window.press("left");
+    assert_eq!(menu(&window), expected(""));
+}
+
+#[gpui::test]
 fn a_shortcut_that_does_not_work_changes_nothing(cx: &mut TestAppContext) {
     let mut window = Window::open(three(), cx);
     window.press("secondary-,");

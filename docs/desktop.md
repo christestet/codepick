@@ -126,7 +126,7 @@ If Codepick cannot find out whether it runs already, it opens a window all the s
 
 ## Icon and notifications
 
-The icon has a menu: search, settings, quit. In a Linux panel a click opens the window at once. The settings turn it off. On Linux it is a StatusNotifierItem over D-Bus (`system/src/tray.rs`), which KDE and Waybar show; GNOME needs an extension for it. No GTK is involved. Without a session bus there is none, and the log says `tray_unavailable`.
+The icon has a menu: search, settings, quit, each with its keys. For search these are the ones from the settings, and only if they work: on Wayland the desktop has them, so none are shown. In a Linux panel a click opens the window at once. The settings turn it off. On Linux it is a StatusNotifierItem over D-Bus (`system/src/tray.rs`), which KDE and Waybar show; GNOME needs an extension for it. No GTK is involved. Without a session bus there is none, and the log says `tray_unavailable`.
 
 Codepick looks at all projects one minute after its start and then every ten minutes, and tells four things:
 

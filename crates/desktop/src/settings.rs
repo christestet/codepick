@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use codepick_core::{Agent, Change, Error, Opener, Options, Preferences, Settings};
+use codepick_system::TrayTexts;
 use gpui::{AppContext, Context, EventEmitter, Keystroke, Task};
 
 use crate::trace::{Failure, Operation};
@@ -22,12 +23,13 @@ impl Keys for codepick_system::Shortcut {
 
 /// The icon in the menu bar or panel. Only on the main thread.
 pub trait TrayIcon {
-    fn show(&mut self, on: bool) -> Result<(), Error>;
+    /// With this menu; `None` takes it away.
+    fn show(&mut self, menu: Option<TrayTexts>) -> Result<(), Error>;
 }
 
 impl TrayIcon for codepick_system::Tray {
-    fn show(&mut self, on: bool) -> Result<(), Error> {
-        self.show(on.then(wording::tray))
+    fn show(&mut self, menu: Option<TrayTexts>) -> Result<(), Error> {
+        self.show(menu)
     }
 }
 
@@ -40,6 +42,8 @@ pub struct SettingsStore {
     preferences: Arc<dyn Preferences>,
     /// `None` if this Codepick does not stay to be called.
     keys: Option<Box<dyn Keys>>,
+    /// The ones that work right now.
+    listening: Option<String>,
     /// The same.
     icon: Option<Box<dyn TrayIcon>>,
     settings: Settings,
@@ -57,6 +61,7 @@ impl SettingsStore {
             reading: Task::ready(()),
             preferences,
             keys,
+            listening: None,
             icon: None,
         }
     }
@@ -75,7 +80,8 @@ impl SettingsStore {
     }
 
     fn set_icon(&mut self, on: bool) -> Result<(), Error> {
-        self.icon.as_mut().map_or(Ok(()), |icon| icon.show(on))
+        let menu = on.then(|| wording::tray(self.listening.as_deref()));
+        self.icon.as_mut().map_or(Ok(()), |icon| icon.show(menu))
     }
 
     pub fn settings(&self) -> &Settings {
@@ -150,7 +156,11 @@ impl SettingsStore {
     }
 
     fn set_keys(&mut self, keys: Option<&str>) -> Result<(), Error> {
-        self.keys.as_mut().map_or(Ok(()), |own| own.set(keys))
+        if let Some(own) = &mut self.keys {
+            own.set(keys)?;
+            self.listening = keys.map(str::to_owned);
+        }
+        Ok(())
     }
 
     pub fn change(&mut self, change: Change, cx: &mut Context<Self>) {
@@ -188,6 +198,7 @@ impl SettingsStore {
                             // It may be one that was not offered.
                             Change::SearchIn { on: true, .. } => this.look_around(cx),
                             Change::Language(_) => this.speak(),
+                            Change::Shortcut(_) => this.renew_menu(),
                             _ => {}
                         }
                         cx.emit(SettingsEvent::Changed(change));
@@ -207,9 +218,12 @@ impl SettingsStore {
     fn speak(&mut self) {
         let of_system = self.preferences.languages();
         wording::speak(self.settings.language.as_deref(), &of_system);
-        // For its menu.
+        self.renew_menu();
+    }
+
+    fn renew_menu(&mut self) {
         if let Err(error) = self.set_icon(self.settings.icon) {
-            tracing::warn!(%error, "the icon keeps its language");
+            tracing::warn!(%error, "the menu of the icon is as before");
         }
     }
 

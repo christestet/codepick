@@ -22,6 +22,7 @@ use codepick_core::{
     Listing, Memo, Note, Notebook, Notes, OpenIn, Opener, Options, Preferences, Project,
     ProjectState, Searched, Section, Session, Settings, Summarizer, Summary, Terminal, Transcripts,
 };
+use codepick_system::TrayTexts;
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
 
 use super::{PageView, Palette};
@@ -69,6 +70,8 @@ struct Computer {
     keys_of_desktop: bool,
     /// Whether there is one in the panel.
     icon: Mutex<bool>,
+    /// The entries of its menu with their keys.
+    menu: Mutex<Vec<String>>,
     no_panel: bool,
     /// When each project was last summarized unasked.
     tried: Mutex<HashMap<PathBuf, i64>>,
@@ -155,12 +158,19 @@ impl Keys for FakeKeys {
 struct FakeIcon(Arc<Computer>);
 
 impl TrayIcon for FakeIcon {
-    fn show(&mut self, on: bool) -> Result<(), Error> {
+    fn show(&mut self, menu: Option<TrayTexts>) -> Result<(), Error> {
+        let on = menu.is_some();
         if on && self.0.no_panel {
             return Err(Error::TrayUnavailable {
                 reason: "no panel".to_owned(),
             });
         }
+        let entries = menu.map(|menu| [menu.open, menu.settings, menu.quit]);
+        let entries = entries.into_iter().flatten().map(|entry| {
+            let keys = entry.keys.map(|keys| keys.name);
+            format!("{}: {}", entry.text, keys.unwrap_or_default())
+        });
+        *self.0.menu.lock().unwrap() = entries.collect();
         *self.0.icon.lock().unwrap() = on;
         Ok(())
     }

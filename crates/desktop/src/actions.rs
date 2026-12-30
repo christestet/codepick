@@ -74,6 +74,10 @@ macro_rules! secondary {
     };
 }
 
+/// These are also in the menu of the icon.
+pub const SETTINGS_KEYS: &str = secondary!(",");
+pub const QUIT_KEYS: &str = secondary!("q");
+
 /// Opens the n-th result, counted from 0.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = codepick, no_json)]
@@ -172,8 +176,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("n"), StartAgent, briefing),
         KeyBinding::new(secondary!("shift-n"), ChooseAgent, palette),
         KeyBinding::new(secondary!("shift-h"), Hide, palette),
-        KeyBinding::new(secondary!(","), ShowSettings, palette),
-        KeyBinding::new(secondary!(","), Dismiss, settings),
+        KeyBinding::new(SETTINGS_KEYS, ShowSettings, palette),
+        KeyBinding::new(SETTINGS_KEYS, Dismiss, settings),
         KeyBinding::new("down", SelectNext, settings),
         KeyBinding::new("up", SelectPrevious, settings),
         KeyBinding::new("left", SelectLeft, settings),
@@ -183,7 +187,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("r"), ChangeKeys, settings),
         KeyBinding::new("enter", ContinueSession, sessions),
         KeyBinding::new(secondary!("s"), Dismiss, sessions),
-        KeyBinding::new(secondary!("q"), Quit, None),
+        KeyBinding::new(QUIT_KEYS, Quit, None),
     ]);
     cx.bind_keys(
         NUMBER_KEYS
