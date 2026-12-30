@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use codepick_core::{Change, Error, Options, Preferences, Settings};
+use codepick_core::{Agent, Change, Error, Options, Preferences, Settings};
 use gpui::{AppContext, Context, EventEmitter, Keystroke, Task};
 
 use crate::trace::{Failure, Operation};
@@ -52,6 +52,15 @@ impl SettingsStore {
 
     pub fn options(&self) -> &Options {
         &self.options
+    }
+
+    /// Agents a session can begin with, the preferred one first.
+    pub fn agents(&self) -> Vec<&'static Agent> {
+        let installed = || self.options.installed.iter().copied();
+        let preferred = self.settings.preferred(installed());
+        let others = installed().filter(|agent| self.settings.uses(agent));
+        let others = others.filter(|agent| Some(*agent) != preferred);
+        preferred.into_iter().chain(others).collect()
     }
 
     /// Looks up what there is to choose from; programs come and go.

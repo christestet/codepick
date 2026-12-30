@@ -139,6 +139,7 @@ fn demo() -> Computer {
     Computer {
         notes: Mutex::new([("/work/signal".into(), note)].into()),
         answer: Some(""),
+        two_agents: true,
         names: vec![
             "signal",
             "atlas-studio",

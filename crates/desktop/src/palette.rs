@@ -51,6 +51,8 @@ pub struct Palette {
 
 /// Takes the place of the list.
 struct Page {
+    /// What it is about, whatever happens to the list meanwhile.
+    project: Option<Arc<Project>>,
     view: PageView,
     _subscriptions: Vec<Subscription>,
 }
@@ -133,6 +135,7 @@ impl Palette {
                 SettingsEvent::Failed(failure) => this.tell(wording::failure(failure), cx),
             }),
         ];
+        settings.update(cx, SettingsStore::look_around);
         let mut palette = Self {
             store,
             settings,
@@ -188,6 +191,12 @@ impl Palette {
         self.results.selected_project().cloned()
     }
 
+    /// What the page is about, else the selected project.
+    fn subject(&self) -> Option<Arc<Project>> {
+        let page = self.page.as_ref().and_then(|page| page.project.clone());
+        page.or_else(|| self.selected())
+    }
+
     /// Closes the window once the program has started; a failure stays on screen.
     fn open(&mut self, hit: usize, how: OpenIn, cx: &mut Context<Self>) {
         let Some(project) = self.results.project(hit).cloned() else {
@@ -224,15 +233,29 @@ impl Palette {
             MenuItem::new(wording::OPEN_IN_NEW_WINDOW, OpenInNewWindow),
             MenuItem::new(wording::BRIEFING, ShowBriefing),
             MenuItem::new(wording::SESSIONS, ShowSessions),
+        ];
+        let agents = self.settings.read(cx).agents();
+        if let Some(agent) = agents.first() {
+            items.push(MenuItem::new(wording::new_session_with(agent), StartAgent));
+        }
+        if agents.len() > 1 {
+            items.push(MenuItem::new(wording::CHOOSE_AGENT, ChooseAgent));
+        }
+        items.extend([
             MenuItem::new(pin, TogglePin),
             MenuItem::new(wording::REVEAL, Reveal),
             MenuItem::new(wording::COPY_PATH, CopyPath),
-        ];
+        ]);
         if !project.pinned() {
             items.push(MenuItem::new(wording::HIDE, Hide));
         }
         items.push(MenuItem::new(wording::SETTINGS, ShowSettings));
         items.push(MenuItem::new(wording::QUIT, Quit));
+        self.show_menu(items, window, cx);
+    }
+
+    fn show_menu(&mut self, items: Vec<MenuItem>, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice = None;
         let view = cx.new(|cx| ActionsMenu::new(items, cx));
         view.focus_handle(cx).focus(window, cx);
         self.menu = Some(OpenMenu {
@@ -250,8 +273,40 @@ impl Palette {
         cx.notify();
     }
 
+    fn choose_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let agents = self.settings.read(cx).agents();
+        if agents.is_empty() {
+            self.tell(wording::NO_AGENT, cx);
+        } else if self.selected().is_some() {
+            let items = agents.into_iter().map(|agent| {
+                MenuItem::new(
+                    wording::new_session_with(agent),
+                    StartCertainAgent(agent.id),
+                )
+            });
+            self.show_menu(items.collect(), window, cx);
+        }
+    }
+
+    /// Without an id, with the preferred one.
+    fn start_agent(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        let Some(project) = self.subject() else {
+            return;
+        };
+        let agents = self.settings.read(cx).agents();
+        let agent = agents
+            .into_iter()
+            .find(|agent| id.is_none_or(|id| agent.id == id));
+        let Some(agent) = agent else {
+            self.tell(wording::NO_AGENT, cx);
+            return;
+        };
+        let starting = self.store.read(cx).start_agent(project, agent, cx);
+        self.close_after(starting, cx);
+    }
+
     fn show_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.selected() else {
+        let Some(project) = self.subject() else {
             return;
         };
         self.notice = None;
@@ -270,6 +325,7 @@ impl Palette {
         })
         .detach();
         self.page = Some(Page {
+            project: Some(project.clone()),
             _subscriptions: vec![
                 cx.subscribe(&view, move |this, _, resume: &Resume, cx| {
                     let project = project.clone();
@@ -306,6 +362,7 @@ impl Palette {
         let view = cx.new(|cx| SettingsView::new(self.settings.clone(), self.store.clone(), cx));
         view.focus_handle(cx).focus(window, cx);
         self.page = Some(Page {
+            project: None,
             _subscriptions: vec![
                 cx.subscribe(&view, |this, _, _: &NoFolderDialog, cx| {
                     this.tell(wording::NO_FOLDER_DIALOG, cx);
@@ -320,7 +377,7 @@ impl Palette {
     }
 
     fn show_briefing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.selected() else {
+        let Some(project) = self.subject() else {
             return;
         };
         self.notice = None;
@@ -346,6 +403,7 @@ impl Palette {
         })
         .detach();
         self.page = Some(Page {
+            project: Some(project.clone()),
             _subscriptions: vec![
                 cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
                     this.on_briefing(project.clone(), event, window, cx);
@@ -621,6 +679,7 @@ impl Palette {
             )
             .map(|footer| match self.page.as_ref().map(|page| &page.view) {
                 Some(PageView::Sessions(_)) => footer
+                    .child(Command::new(wording::NEW_SESSION, StartAgent))
                     .child(Command::new(wording::CONTINUE_SESSION, ContinueSession))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
                     .child(Command::new(wording::BACK, Dismiss)),
@@ -713,6 +772,13 @@ impl Render for Palette {
             )
             .on_action(
                 cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &StartAgent, _, cx| this.start_agent(None, cx)))
+            .on_action(cx.listener(|this, agent: &StartCertainAgent, _, cx| {
+                this.start_agent(Some(agent.0), cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &ChooseAgent, window, cx| this.choose_agent(window, cx)),
             )
             .on_action(cx.listener(|this, _: &Hide, _, cx| this.hide(cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))

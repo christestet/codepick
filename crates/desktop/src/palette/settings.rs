@@ -119,11 +119,14 @@ impl SettingsView {
             takes_keys: false,
         });
         rows.extend(self.search_rows(cx));
-        let agents = options.summarizers.iter().filter(|a| settings.uses(a));
+        let agents = options.installed.iter().filter(|a| settings.uses(a));
+        let preferred = settings.preferred(options.installed.iter().copied());
+        let summarizer = settings.preferred(options.summarizers.iter().copied());
         rows.push(Row {
             heading: Some(wording::AGENTS),
-            title: wording::SUMMARIES_BY.into(),
-            hint: wording::SUMMARIES_BY_HINT.into(),
+            title: wording::PREFERRED_AGENT.into(),
+            hint: wording::preferred_agent_hint(summarizer.filter(|_| summarizer != preferred))
+                .into(),
             choices: one_of(
                 agents.map(|agent| (agent.id, agent.name)),
                 settings.agent.as_deref(),

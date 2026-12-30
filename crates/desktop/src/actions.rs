@@ -21,6 +21,10 @@ actions!(
         /// Past sessions of coding agents in the selected project.
         ShowSessions,
         ContinueSession,
+        /// Begins a session with the preferred agent.
+        StartAgent,
+        /// Asks which agent to begin a session with.
+        ChooseAgent,
         /// Where the selected project stands and how it got there.
         ShowBriefing,
         /// Sends the facts of the briefing to an agent.
@@ -62,6 +66,11 @@ macro_rules! secondary {
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = codepick, no_json)]
 pub struct OpenResult(pub usize);
+
+/// Begins a session with the agent that has this id.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = codepick, no_json)]
+pub struct StartCertainAgent(pub &'static str);
 
 /// Results that have a number key.
 pub const NUMBERED: usize = NUMBER_KEYS.len();
@@ -125,6 +134,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("u"), Understood, briefing),
         KeyBinding::new(secondary!("s"), ShowSessions, briefing),
         KeyBinding::new(secondary!("b"), Dismiss, briefing),
+        KeyBinding::new(secondary!("n"), StartAgent, palette),
+        KeyBinding::new(secondary!("n"), StartAgent, sessions),
+        KeyBinding::new(secondary!("n"), StartAgent, briefing),
+        KeyBinding::new(secondary!("shift-n"), ChooseAgent, palette),
         KeyBinding::new(secondary!("shift-h"), Hide, palette),
         KeyBinding::new(secondary!(","), ShowSettings, palette),
         KeyBinding::new(secondary!(","), Dismiss, settings),

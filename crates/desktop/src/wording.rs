@@ -48,10 +48,12 @@ pub const HIDDEN_PROJECTS: &str = "Hidden projects";
 pub const SHOW_AGAIN: &str = "Show again";
 pub const NO_FOLDER_DIALOG: &str = "The desktop cannot show a dialog for folders";
 pub const AGENTS: &str = "Coding agents";
-pub const SUMMARIES_BY: &str = "Summaries by";
-pub const SUMMARIES_BY_HINT: &str = "Only when you ask for one";
+pub const PREFERRED_AGENT: &str = "Preferred agent";
+pub const NEW_SESSION: &str = "New session";
+pub const CHOOSE_AGENT: &str = "New session with …";
+pub const NO_AGENT: &str = "No coding agent found, see the settings";
 pub const TERMINAL: &str = "Terminal";
-pub const TERMINAL_HINT: &str = "In which sessions are continued";
+pub const TERMINAL_HINT: &str = "In which agents run";
 pub const AGENTS_USED: &str = "Show sessions of";
 pub const AUTOMATIC: &str = "Automatic";
 pub const ON: &str = "On";
@@ -86,6 +88,18 @@ pub fn commits(count: usize, capped: bool, since_understood: bool) -> String {
     let more = if capped { "at least " } else { "" };
     let count = counted(count as u64, "commit", "commits");
     format!("{start} ({more}{count})")
+}
+
+/// What the preferred agent is for. `summarizer` is who does what it cannot.
+pub fn preferred_agent_hint(summarizer: Option<&Agent>) -> String {
+    match summarizer {
+        None => "New sessions and summaries".to_owned(),
+        Some(agent) => format!("New sessions; summaries by {}", agent.name),
+    }
+}
+
+pub fn new_session_with(agent: &Agent) -> String {
+    format!("New session with {}", agent.name)
 }
 
 pub fn more(count: usize) -> String {
