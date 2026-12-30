@@ -74,45 +74,48 @@ pub fn read(
     mut take: impl FnMut(&Value, &mut Tally),
 ) -> Result<(), Failure> {
     let failed = |error: io::Error| Failure::new(path, error);
-    let (bytes, cut) = read_end(path, depth).map_err(failed)?;
-    let mut lines = bytes.split(|byte| *byte == b'\n').peekable();
-    if cut {
-        // The rest of a line that began before.
-        lines.next();
-    }
-    while let Some(line) = lines.next() {
+    let mut lines = open_end(path, depth).map_err(failed)?;
+    // One at a time, as transcripts can be longer than all else in memory.
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if lines.read_until(b'\n', &mut line).map_err(failed)? == 0 {
+            return Ok(());
+        }
         if line.trim_ascii().is_empty() {
             continue;
         }
-        let Ok(Kind { kind }) = serde_json::from_slice(line) else {
+        let Ok(Kind { kind }) = serde_json::from_slice(&line) else {
             // The agent may be writing the last one just now.
-            if lines.peek().is_some() {
+            if line.ends_with(b"\n") {
                 tally.count("lines", false);
             }
             continue;
         };
         tally.count("lines", true);
         if kinds.contains(&&*kind)
-            && let Ok(record) = serde_json::from_slice(line)
+            && let Ok(record) = serde_json::from_slice(&line)
         {
             take(&record, tally);
         }
     }
-    Ok(())
 }
 
-fn read_end(path: &Path, depth: Depth) -> io::Result<(Vec<u8>, bool)> {
+/// Begins with a complete line.
+fn open_end(path: &Path, depth: Depth) -> io::Result<impl BufRead + use<>> {
     let limit = match depth {
         Depth::End => END,
         Depth::Whole => WHOLE,
     };
     let mut file = File::open(path)?;
-    let size = file.metadata()?.len();
-    let start = size.saturating_sub(limit);
+    let start = file.metadata()?.len().saturating_sub(limit);
     file.seek(SeekFrom::Start(start))?;
-    let mut bytes = Vec::new();
-    file.take(limit).read_to_end(&mut bytes)?;
-    Ok((bytes, start > 0))
+    let mut lines = BufReader::with_capacity(64 * 1024, file.take(limit));
+    if start > 0 {
+        // The rest of a line that began before.
+        lines.skip_until(b'\n')?;
+    }
+    Ok(lines)
 }
 
 /// The first record, where an agent describes the session.
