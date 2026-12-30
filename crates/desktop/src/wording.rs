@@ -47,6 +47,9 @@ pub const NOTIFY_WAITING: &str = "An agent is waiting";
 pub const NOTIFY_WAITING_HINT: &str = "For more than ten minutes";
 pub const NOTIFY_REVIEW: &str = "Agents changed much";
 pub const NOTIFY_REVIEW_HINT: &str = "At most once a day for a project";
+pub const NOTIFY_SUMMARY: &str = "A summary is ready";
+pub const NOTIFY_SUMMARY_HINT: &str = "Unless you have seen it already";
+pub const RENEW_SUMMARIES: &str = "Summarize by itself";
 pub const HELLO: &str = "Codepick keeps an eye on your agents";
 pub const HELLO_HINT: &str =
     "It tells you here when one is waiting for you. The settings turn this off.";
@@ -117,6 +120,20 @@ pub fn preferred_agent_hint(summarizer: Option<&Agent>) -> String {
         None => "New sessions and summaries".to_owned(),
         Some(agent) => format!("New sessions; summaries by {}", agent.name),
     }
+}
+
+/// What is sent to whom, and when, before the user turns it on.
+pub fn renew_summaries_hint(agent: Option<&Agent>) -> String {
+    agent.map_or_else(
+        || NO_SUMMARIZER.to_owned(),
+        |agent| {
+            format!(
+                "When Codepick opens, commit texts, file names and session excerpts of up to two \
+                 active projects go to {}. Uses its quota.",
+                agent.name
+            )
+        },
+    )
 }
 
 pub fn new_session_with(agent: &Agent) -> String {
@@ -204,6 +221,7 @@ pub fn notice(notice: &Notice) -> (String, String) {
                 format!("{more}{count} you have not confirmed yet.{briefing}"),
             )
         }
+        About::Summary { next } => (format!("New briefing for {project}"), next_step(next)),
     }
 }
 

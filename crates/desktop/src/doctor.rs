@@ -80,7 +80,12 @@ pub fn examine(services: &Services) -> Report {
 
     let summarizer = services.summarizer.agent();
     let summarizer = summarizer.map_or("none", |agent| agent.name);
-    report.line(format_args!("summaries {summarizer}"));
+    let renewed = if settings.renew_summaries {
+        ", also by itself"
+    } else {
+        ", only when asked"
+    };
+    report.line(format_args!("summaries {summarizer}{renewed}"));
 
     let start = Instant::now();
     let searched = operation.run(|| services.catalog.search());

@@ -144,6 +144,13 @@ impl SettingsView {
         });
         rows.push(Row {
             heading: None,
+            title: wording::RENEW_SUMMARIES.into(),
+            hint: wording::renew_summaries_hint(summarizer).into(),
+            choices: switch(settings.renew_summaries, Change::RenewSummaries),
+            takes_keys: false,
+        });
+        rows.push(Row {
+            heading: None,
             title: wording::TERMINAL.into(),
             hint: wording::TERMINAL_HINT.into(),
             choices: one_of(
@@ -361,6 +368,12 @@ impl SettingsView {
     }
 
     #[cfg(test)]
+    pub fn select_title(&mut self, title: &str, cx: &mut Context<Self>) {
+        let row = self.rows(cx).iter().position(|row| row.title == title);
+        self.select(row.unwrap_or_default(), cx);
+    }
+
+    #[cfg(test)]
     pub fn selected_title(&self, cx: &App) -> SharedString {
         self.rows(cx).swap_remove(self.selected).title
     }
@@ -535,6 +548,11 @@ fn notice_rows(settings: &Settings, possible: bool) -> Vec<Row> {
             Kind::Review,
             wording::NOTIFY_REVIEW,
             wording::NOTIFY_REVIEW_HINT,
+        ));
+        rows.push(about(
+            Kind::Summary,
+            wording::NOTIFY_SUMMARY,
+            wording::NOTIFY_SUMMARY_HINT,
         ));
     }
     rows

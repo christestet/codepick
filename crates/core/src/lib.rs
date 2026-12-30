@@ -17,7 +17,7 @@ pub mod session;
 pub mod settings;
 pub mod state;
 
-pub use briefing::{Briefing, Summary};
+pub use briefing::{Briefing, Facts, Summary};
 pub use editor::Editor;
 pub use error::Error;
 pub use notices::{About, Claim, News, Notice};

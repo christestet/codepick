@@ -29,6 +29,10 @@ pub struct Settings {
     pub notify: bool,
     pub notify_waiting: bool,
     pub notify_review: bool,
+    pub notify_summary: bool,
+    /// Whether summaries are renewed without being asked for. This sends data to an agent, so
+    /// it is off until the user turns it on.
+    pub renew_summaries: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +50,7 @@ pub enum Change {
     },
     FromSessions(bool),
     Icon(bool),
+    RenewSummaries(bool),
     Notify(bool),
     NotifyAbout {
         kind: Kind,
@@ -71,6 +76,8 @@ pub const FROM_SESSIONS: &str = "from_sessions";
 pub const NOTIFY: &str = "notify";
 pub const NOTIFY_WAITING: &str = "notify_waiting";
 pub const NOTIFY_REVIEW: &str = "notify_review";
+pub const NOTIFY_SUMMARY: &str = "notify_brief";
+pub const RENEW_SUMMARIES: &str = "auto_brief";
 const NO_SHORTCUT: &str = "none";
 
 impl Settings {
@@ -100,6 +107,8 @@ impl Settings {
             notify: is_on(NOTIFY),
             notify_waiting: is_on(NOTIFY_WAITING),
             notify_review: is_on(NOTIFY_REVIEW),
+            notify_summary: is_on(NOTIFY_SUMMARY),
+            renew_summaries: chosen(RENEW_SUMMARIES).as_deref() == Some("1"),
         }
     }
 
@@ -144,10 +153,12 @@ impl Settings {
             }
             Change::FromSessions(on) => switch(&mut self.from_sessions, FROM_SESSIONS, *on),
             Change::Icon(on) => switch(&mut self.icon, ICON, *on),
+            Change::RenewSummaries(on) => switch(&mut self.renew_summaries, RENEW_SUMMARIES, *on),
             Change::Notify(on) => switch(&mut self.notify, NOTIFY, *on),
             Change::NotifyAbout { kind, on } => match kind {
                 Kind::Waiting => switch(&mut self.notify_waiting, NOTIFY_WAITING, *on),
                 Kind::Review => switch(&mut self.notify_review, NOTIFY_REVIEW, *on),
+                Kind::Summary => switch(&mut self.notify_summary, NOTIFY_SUMMARY, *on),
             },
             Change::Hide { .. } | Change::StartAtLogin(_) => None,
         }
@@ -173,6 +184,7 @@ impl Settings {
             && match kind {
                 Kind::Waiting => self.notify_waiting,
                 Kind::Review => self.notify_review,
+                Kind::Summary => self.notify_summary,
             }
     }
 
@@ -220,6 +232,7 @@ mod tests {
             search_in("/work", false),
             Change::FromSessions(false),
             Change::Icon(false),
+            Change::RenewSummaries(true),
             Change::Notify(false),
             Change::NotifyAbout {
                 kind: Kind::Review,
@@ -234,7 +247,7 @@ mod tests {
         assert_eq!(settings.agents_off, ["codex"]);
         assert_eq!(settings.agent, None);
         assert_eq!(settings.roots, [PathBuf::from("/my projects, all")]);
-        assert!(!settings.from_sessions && !settings.icon);
+        assert!(!settings.from_sessions && !settings.icon && settings.renew_summaries);
         assert!(settings.tells(Kind::Waiting) && !settings.tells(Kind::Review));
     }
 
@@ -258,6 +271,19 @@ mod tests {
         settings.agents_off = vec!["a".to_owned()];
         assert_eq!(preferred(&settings), Some("b"));
         assert_eq!(settings.preferred([]), None);
+    }
+
+    #[test]
+    fn nothing_is_sent_unasked_unless_the_user_said_so() {
+        for (stored, on) in [
+            (None, false),
+            (Some(""), false),
+            (Some("yes"), false),
+            (Some("1"), true),
+        ] {
+            let settings = Settings::read(|_| stored.map(str::to_owned));
+            assert_eq!(settings.renew_summaries, on, "{stored:?}");
+        }
     }
 
     #[test]

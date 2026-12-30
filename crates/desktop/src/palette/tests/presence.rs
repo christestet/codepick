@@ -201,6 +201,89 @@ fn nothing_is_told_or_looked_at_if_the_user_does_not_want_it(cx: &mut TestAppCon
     assert!(codepick.computer.claims.lock().unwrap().is_empty());
 }
 
+/// Its agent answers with a summary, and may do so unasked.
+fn renewing() -> Computer {
+    let computer = with_history();
+    computer.change(&Change::RenewSummaries(true)).unwrap();
+    let known = ["", "/work/signal"].map(|path| ((path.into(), "since"), "1".to_owned()));
+    computer.claims.lock().unwrap().extend(known);
+    computer
+}
+
+#[gpui::test]
+fn opening_sends_nothing_by_itself(cx: &mut TestAppContext) {
+    let mut codepick = Background::start(with_history(), None, cx);
+    codepick.press("escape");
+    codepick.wish(Wish::Shortcut);
+    codepick.wait();
+    assert!(codepick.computer.requests.lock().unwrap().is_empty());
+    assert!(codepick.computer.tried.lock().unwrap().is_empty());
+}
+
+#[gpui::test]
+fn opening_renews_summaries_if_the_user_allowed_it(cx: &mut TestAppContext) {
+    let mut codepick = Background::start(renewing(), None, cx);
+    // Only the project in which something happened.
+    let requests = codepick.computer.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].contains("Project: signal"));
+    let step = codepick.palette(|palette, cx| {
+        let store = palette.store.read(cx);
+        store.items()[1].next_step().map(str::to_owned)
+    });
+    assert_eq!(step.as_deref(), Some("Test the search"));
+    // It is still true, and time alone never starts one.
+    codepick.press("escape");
+    codepick.wish(Wish::Shortcut);
+    codepick.wait();
+    assert_eq!(codepick.computer.requests.lock().unwrap().len(), 1);
+    let notices = codepick.notices();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].title, "New briefing for signal");
+    assert_eq!(notices[0].body, "Next: Test the search");
+}
+
+#[gpui::test]
+fn each_opening_renews_two_at_most(cx: &mut TestAppContext) {
+    let computer = renewing();
+    let state = computer.states["signal"].clone();
+    let states = ["atlas", "signal", "notes"].map(|name| (name, state.clone()));
+    let computer = Computer {
+        states: states.into(),
+        ..computer
+    };
+    let mut codepick = Background::start(computer, None, cx);
+    assert_eq!(codepick.computer.requests.lock().unwrap().len(), 2);
+    // Called while it is there: that is no opening.
+    codepick.wish(Wish::Reopen);
+    assert_eq!(codepick.computer.requests.lock().unwrap().len(), 2);
+    codepick.press("escape");
+    codepick.wish(Wish::Shortcut);
+    assert_eq!(codepick.computer.requests.lock().unwrap().len(), 3);
+}
+
+#[gpui::test]
+fn a_summary_on_screen_is_no_news(cx: &mut TestAppContext) {
+    let mut codepick = Background::start(renewing(), None, cx);
+    codepick.press("down secondary-b");
+    codepick.wait();
+    assert!(codepick.notices().is_empty());
+}
+
+#[gpui::test]
+fn a_failed_summary_is_told_and_not_tried_again_at_once(cx: &mut TestAppContext) {
+    let computer = Computer {
+        answer: Some("I would rather not."),
+        ..renewing()
+    };
+    let mut codepick = Background::start(computer, None, cx);
+    let notice = codepick.palette(|palette, _| palette.notice.clone().unwrap());
+    assert!(notice.starts_with("Agent did not answer with a summary · #"));
+    codepick.press("escape");
+    codepick.wish(Wish::Shortcut);
+    assert_eq!(codepick.computer.requests.lock().unwrap().len(), 1);
+}
+
 #[gpui::test]
 fn there_is_never_more_than_one_window(cx: &mut TestAppContext) {
     let mut codepick = Background::start(three(), None, cx);

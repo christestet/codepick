@@ -126,11 +126,12 @@ If Codepick cannot find out whether it runs already, it opens a window all the s
 
 The icon has a menu: search, settings, quit. In a Linux panel a click opens the window at once. The settings turn it off. On Linux it is a StatusNotifierItem over D-Bus (`system/src/tray.rs`), which KDE and Waybar show; GNOME needs an extension for it. No GTK is involved. Without a session bus there is none, and the log says `tray_unavailable`.
 
-Codepick looks at all projects one minute after its start and then every ten minutes, and tells two things:
+Codepick looks at all projects one minute after its start and then every ten minutes, and tells three things:
 
 | Notification | When | Again |
 | --- | --- | --- |
 | An agent is waiting | its question is older than ten minutes and younger than a day | for the next question |
+| A summary is ready | it is younger than a day and was not on screen yet | for the next summary |
 | Much has changed | five agent commits or 300 lines not confirmed, and ten minutes without activity | after a day, if there are new commits |
 
 At most one for a project and three at a time; the others follow at the next look. The first look at a project only takes stock, so a new Codepick does not report old things. The rules are in `core/src/notices.rs`. What was told is in the table `notices` of the GTK app, so of the two only one tells it. If that cannot be stored, nothing is told.
@@ -177,7 +178,8 @@ Rules and tables (`found`, `hidden`, the settings `roots` and `from_sessions`) a
 
 `core/src/briefing.rs` has the rules: what is told to an agent (`material`), the request, how its answer is read, and when a summary is outdated (`mark`).
 
-- **Nothing leaves the computer until the user presses “Summarize”.** `Summarizer` is the only port that sends anything, and `ProjectStore::summarize` its only caller in the window.
+- **Nothing leaves the computer until the user presses “Summarize” or turns on “Summarize by itself”.** `Summarizer` is the only port that sends anything, and `ProjectStore::summarize` its only caller in the window.
+- **By itself** is off until turned on in the settings, which say what is sent to whom. Then each time the window opens, up to two projects are summarized: active within a week, no current summary, and not tried in the last 30 minutes, also not by the GTK app. Never by a timer or at login, and never projects that were merely found. The rule is `to_renew`, the setting `auto_brief`.
 - Sent are: name of the project, branch, names of uncommitted files, commit texts, and excerpts of the last three sessions (requests, edited files, last answer). No contents of files are read for it, but a session may quote some. Known forms of keys are masked, which is no guarantee.
 - The agent runs in an empty temporary folder, Claude Code without tools, Codex in its read-only sandbox. After three minutes it is stopped.
 - The first installed agent that can do this is asked, or the one chosen in the settings.
@@ -209,4 +211,4 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Still missing compared to the GTK app
 
-Automatic summaries and their notification, notes, translations, packages. Windows has never been built.
+Notes, translations, packages. Windows has never been built.

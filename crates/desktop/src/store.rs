@@ -7,8 +7,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codepick_core::search::{Candidate, search};
 use codepick_core::{
-    Agent, Briefing, Catalog, Error, History, Inspector, Launcher, News, Note, Notebook, OpenIn,
-    Preferences, Project, ProjectState, Session, Summarizer, Transcripts, briefing, notices,
+    Agent, Briefing, Catalog, Error, Facts, History, Inspector, Launcher, News, Note, Notebook,
+    OpenIn, Preferences, Project, ProjectState, Session, Summarizer, Summary, Transcripts,
+    briefing, notices,
 };
 use futures::StreamExt;
 use futures::stream;
@@ -367,40 +368,70 @@ impl ProjectStore {
         let operation = Operation::start("briefing").on(project.path.display());
         let services = self.services.clone();
         cx.background_spawn(async move {
-            let prepared = operation.run(|| {
-                let mut notes = services.notebook.read(std::slice::from_ref(&project.path));
-                let note = notes.notes.remove(&project.path).unwrap_or_default();
-                let history = services
-                    .transcripts
-                    .history(project.folder(), briefing::SESSIONS);
-                let mut problems = notes.problems;
-                problems.extend(history.problems);
-                let inspected = services
-                    .inspector
-                    .inspect(&project, note.understood.as_deref());
-                let state = inspected.unwrap_or_else(|error| {
-                    problems.push(error);
-                    None
-                });
-                Prepared {
-                    briefing: Briefing {
-                        path: project.path.clone(),
-                        name: project.name.clone(),
-                        state,
-                        sessions: history.sessions,
-                        summary: note.summary,
-                    },
-                    agent: services.summarizer.agent(),
-                    failures: problems
-                        .into_iter()
-                        .map(|error| operation.failed(error))
-                        .collect(),
-                }
-            });
+            let prepared = operation.run(|| prepare(&services, &project, &operation));
             // Every failure was logged above.
             operation.finish(Ok(())).ok();
             prepared
         })
+    }
+
+    /// Renews outdated summaries if the user allowed that, see [`briefing::to_renew`]. Meant
+    /// for the moment the window is called, never for a timer: it costs quota.
+    pub fn renew_summaries(&self, cx: &mut Context<Self>) {
+        let services = self.services.clone();
+        if !services.preferences.settings().renew_summaries {
+            return;
+        }
+        let operation = Operation::start("renew summaries");
+        let choosing = cx.background_spawn(async move {
+            let chosen = operation.run(|| {
+                let Some(agent) = services.summarizer.agent() else {
+                    return Ok(Vec::new());
+                };
+                let (facts, problems) = facts(&services);
+                for problem in problems {
+                    operation.failed(problem);
+                }
+                let now = unix_now();
+                let claim =
+                    |project: &Path, pause| services.notebook.claim_summary(project, pause, now);
+                let projects = briefing::to_renew(&facts, now, claim)?;
+                tracing::info!(projects = projects.len(), "chosen");
+                let prepared = projects
+                    .into_iter()
+                    .map(|project| (prepare(&services, project, &operation).briefing, agent));
+                Ok(prepared.collect())
+            });
+            operation.finish(chosen)
+        });
+        cx.spawn(async move |this, cx| {
+            let chosen = choosing.await;
+            // An error only means that the program ends.
+            this.update(cx, |this, cx| match chosen {
+                Ok(chosen) => {
+                    for (briefing, agent) in chosen {
+                        this.summarize(briefing, agent, cx);
+                    }
+                }
+                Err(failure) => cx.emit(StoreEvent::Failed(failure)),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The user has this summary on screen, so it is no news any more.
+    pub fn seen(&self, summary: Summary, cx: &App) {
+        let operation = Operation::start("seen").on(summary.path.display());
+        let notebook = self.services.notebook.clone();
+        cx.background_spawn(async move {
+            let mark = summary.at.to_string();
+            let claimed =
+                operation.run(|| notebook.claim(notices::Claim::seen(&summary, &mark), unix_now()));
+            // At worst it is told all the same. The log knows why.
+            operation.finish(claimed).ok();
+        })
+        .detach();
     }
 
     pub fn is_summarizing(&self, project: &Path) -> bool {
@@ -573,7 +604,7 @@ impl ProjectStore {
 }
 
 /// What is known about every project right now, and what could not be read.
-fn facts(services: &Services) -> (Vec<notices::Facts>, Vec<Error>) {
+fn facts(services: &Services) -> (Vec<Facts>, Vec<Error>) {
     let mut problems = services.catalog.search().problems;
     let listing = services.catalog.load();
     let paths: Vec<_> = listing.projects.iter().map(|p| p.path.clone()).collect();
@@ -592,16 +623,45 @@ fn facts(services: &Services) -> (Vec<notices::Facts>, Vec<Error>) {
             problems.push(error);
             None
         });
-        let session = latest.sessions.get(project.folder()).cloned();
-        let mark = briefing::mark(state.as_ref(), session.as_ref());
-        notices::Facts {
-            outdated: note.summary.is_some_and(|summary| summary.mark != mark),
+        Facts {
+            session: latest.sessions.get(project.folder()).cloned(),
             project,
             state,
-            session,
+            summary: note.summary,
         }
     });
     (projects.collect(), problems)
+}
+
+fn prepare(services: &Services, project: &Project, operation: &Operation) -> Prepared {
+    let mut notes = services.notebook.read(std::slice::from_ref(&project.path));
+    let note = notes.notes.remove(&project.path).unwrap_or_default();
+    let history = services
+        .transcripts
+        .history(project.folder(), briefing::SESSIONS);
+    let mut problems = notes.problems;
+    problems.extend(history.problems);
+    let inspected = services
+        .inspector
+        .inspect(project, note.understood.as_deref());
+    let state = inspected.unwrap_or_else(|error| {
+        problems.push(error);
+        None
+    });
+    Prepared {
+        briefing: Briefing {
+            path: project.path.clone(),
+            name: project.name.clone(),
+            state,
+            sessions: history.sessions,
+            summary: note.summary,
+        },
+        agent: services.summarizer.agent(),
+        failures: problems
+            .into_iter()
+            .map(|error| operation.failed(error))
+            .collect(),
+    }
 }
 
 pub fn unix_now() -> i64 {
