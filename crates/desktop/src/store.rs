@@ -78,7 +78,7 @@ impl Item {
         let context = format!(
             "{} {} {} {} {}",
             project.path.display(),
-            project.editor().name,
+            project.opener.name(),
             wording::memo(&note.memo).unwrap_or_default(),
             state_text.unwrap_or_default(),
             session.as_ref().map(wording::session).unwrap_or_default()
@@ -584,6 +584,21 @@ impl ProjectStore {
             .ok();
         })
         .detach();
+    }
+
+    /// By its id; `None` goes by the settings again.
+    pub fn set_opener(
+        &self,
+        project: Arc<Project>,
+        id: Option<String>,
+        cx: &App,
+    ) -> Task<Result<(), Failure>> {
+        let operation = Operation::start("choose opener").on(project.path.display());
+        let catalog = self.services.catalog.clone();
+        cx.background_spawn(async move {
+            let saved = operation.run(|| catalog.set_opener(&project, id.as_deref()));
+            operation.finish(saved)
+        })
     }
 
     pub fn open(&self, project: Arc<Project>, how: OpenIn, cx: &App) -> Task<Result<(), Failure>> {

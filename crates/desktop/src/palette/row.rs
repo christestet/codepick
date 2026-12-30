@@ -143,7 +143,7 @@ pub fn project_row(
                 .flex_none()
                 .text_size(TEXT_DETAIL)
                 .text_color(theme.dim)
-                .child(project.editor().name),
+                .child(SharedString::from(project.opener.name().to_owned())),
         )
         .when(hit < NUMBERED, |row| {
             row.child(KeyCaps::of(&OpenResult(hit), cx))

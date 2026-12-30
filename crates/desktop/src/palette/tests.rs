@@ -4,6 +4,7 @@
 
 mod agents;
 mod notes;
+mod openers;
 mod pictures;
 mod presence;
 mod settings;
@@ -13,11 +14,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use codepick_core::editor;
 use codepick_core::git::{Commit, Status};
 use codepick_core::{
     Agent, Briefing, Catalog, Change, Claim, Error, History, Inspector, Kind, Latest, Launcher,
-    Listing, Memo, Note, Notebook, Notes, OpenIn, Options, Preferences, Project, ProjectState,
-    Searched, Section, Session, Settings, Summarizer, Summary, Terminal, Transcripts,
+    Listing, Memo, Note, Notebook, Notes, OpenIn, Opener, Options, Preferences, Project,
+    ProjectState, Searched, Section, Session, Settings, Summarizer, Summary, Terminal, Transcripts,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
 
@@ -32,6 +34,9 @@ struct Computer {
     names: Vec<&'static str>,
     pins: Mutex<HashSet<String>>,
     opened: Mutex<Vec<(String, OpenIn)>>,
+    /// What each of them was opened with.
+    openers: Mutex<Vec<String>>,
+    own_openers: Mutex<HashMap<PathBuf, String>>,
     states: HashMap<&'static str, ProjectState>,
     /// By project, newest first.
     sessions: HashMap<&'static str, Vec<Session>>,
@@ -88,6 +93,7 @@ impl Preferences for Computer {
                 _ => vec![&AGENT],
             },
             summarizers: vec![&AGENT],
+            editors: EDITORS.map(editor::find).into(),
             terminals: [("one", "One"), ("two", "Two")]
                 .map(|(id, name)| Terminal { id, name })
                 .into(),
@@ -120,6 +126,9 @@ impl Preferences for Computer {
         Ok(())
     }
 }
+
+/// Those that are installed.
+const EDITORS: [&str; 2] = ["code", "zed"];
 
 struct FakeKeys(Arc<Computer>);
 
@@ -236,6 +245,8 @@ impl Catalog for Computer {
                 path: format!("/work/{name}").into(),
                 name: (*name).to_owned(),
                 editor: "code".to_owned(),
+                own_opener: None,
+                opener: Opener::default(),
                 kind: Kind::Folder,
                 section: if pins.contains(*name) {
                     Section::Pinned
@@ -250,11 +261,20 @@ impl Catalog for Computer {
             path: format!("/disk/{name}").into(),
             name: (*name).to_owned(),
             editor: "code".to_owned(),
+            own_opener: None,
+            opener: Opener::default(),
             kind: Kind::Folder,
             section: Section::Found,
         }));
         let hidden = self.hidden.lock().unwrap();
         projects.retain(|project| project.pinned() || !hidden.contains(&project.path));
+        let (own, settings) = (self.own_openers.lock().unwrap(), self.settings());
+        for project in &mut projects {
+            project.own_opener = own.get(&project.path).cloned();
+            let own = project.own_opener.as_deref();
+            let installed = EDITORS.map(editor::find);
+            project.opener = Opener::choose(own, &project.editor, &settings, &installed, &[&AGENT]);
+        }
         Listing {
             projects,
             problems: Vec::new(),
@@ -276,6 +296,20 @@ impl Catalog for Computer {
             changed,
             problems: Vec::new(),
         }
+    }
+
+    fn set_opener(&self, project: &Project, id: Option<&str>) -> Result<(), Error> {
+        if self.notes_are_locked {
+            return Err(Error::NotesNotSaved {
+                reason: "database is locked".to_owned(),
+            });
+        }
+        let mut own = self.own_openers.lock().unwrap();
+        match id {
+            Some(id) => own.insert(project.path.clone(), id.to_owned()),
+            None => own.remove(&project.path),
+        };
+        Ok(())
     }
 
     fn set_pinned(&self, project: &Project, pinned: bool) -> Result<(), Error> {
@@ -407,10 +441,13 @@ impl Launcher for Computer {
 
     fn open(&self, project: &Project, how: OpenIn) -> Result<(), Error> {
         if self.no_editor {
-            return Err(Error::EditorMissing { name: "VS Code" });
+            return Err(Error::EditorMissing {
+                name: "VS Code".to_owned(),
+            });
         }
         let opened = (project.name.clone(), how);
         self.opened.lock().unwrap().push(opened);
+        self.openers.lock().unwrap().push(project.opener.id());
         Ok(())
     }
 }

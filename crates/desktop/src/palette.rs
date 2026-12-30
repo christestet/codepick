@@ -129,7 +129,9 @@ impl Palette {
                             Change::UseAgent { .. } => store.refresh(cx),
                             Change::SearchIn { .. } | Change::FromSessions(_) => store.discover(cx),
                             // The search goes by what the list says.
-                            Change::Hide { .. } | Change::Language(_) => store.reload(cx),
+                            Change::Hide { .. } | Change::Language(_) | Change::Opener(_) => {
+                                store.reload(cx)
+                            }
                             _ => {}
                         });
                         if matches!(change, Change::Language(_)) {
@@ -254,6 +256,7 @@ impl Palette {
         }
         items.extend([
             MenuItem::new(wording::texts().edit_note_and_status, ShowNote),
+            MenuItem::new(wording::texts().choose_opener, ChooseOpener),
             MenuItem::new(pin, TogglePin),
             MenuItem::new(wording::texts().reveal, Reveal),
             MenuItem::new(wording::texts().copy_path, CopyPath),
@@ -298,6 +301,42 @@ impl Palette {
             });
             self.show_menu(items.collect(), window, cx);
         }
+    }
+
+    fn choose_opener(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.selected() else {
+            return;
+        };
+        let own = project.own_opener.as_deref();
+        let openers = self.settings.read(cx).openers(own);
+        let is_own = openers.iter().any(|opener| Some(&*opener.id()) == own);
+        let automatic = MenuItem::new(wording::texts().automatic, UseOpener(None));
+        let mut items = vec![automatic.in_effect(!is_own)];
+        items.extend(openers.iter().map(|opener| {
+            let id = opener.id();
+            let in_effect = Some(&*id) == own;
+            MenuItem::new(wording::opener(opener), UseOpener(Some(id))).in_effect(in_effect)
+        }));
+        self.show_menu(items, window, cx);
+    }
+
+    fn use_opener(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        let Some(project) = self.selected() else {
+            return;
+        };
+        let saving = self.store.read(cx).set_opener(project, id, cx);
+        cx.spawn(async move |this, cx| {
+            let saved = saving.await;
+            this.update(cx, |this, cx| match saved {
+                Ok(()) => {
+                    this.store.update(cx, |store, cx| store.reload(cx));
+                    this.tell(wording::texts().saved, cx);
+                }
+                Err(failure) => this.tell(wording::failure(&failure), cx),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Without an id, with the preferred one.
@@ -909,6 +948,12 @@ impl Render for Palette {
             .on_action(
                 cx.listener(|this, _: &ChooseAgent, window, cx| this.choose_agent(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &ChooseOpener, window, cx| this.choose_opener(window, cx)),
+            )
+            .on_action(cx.listener(|this, opener: &UseOpener, _, cx| {
+                this.use_opener(opener.0.clone(), cx);
+            }))
             .on_action(cx.listener(|this, _: &Hide, _, cx| this.hide(cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
             .on_action(cx.listener(|_, _: &CloseWindow, _, cx| cx.emit(DismissEvent)))

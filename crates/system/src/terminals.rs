@@ -131,25 +131,34 @@ pub fn resume(folder: &Path, session: &Session, wanted: Option<&str>) -> Result<
     if !is_plain(&session.id) {
         return Err(Error::SessionIdInvalid { agent: agent.name });
     }
-    let mut arguments = agent.resume.to_vec();
-    arguments.push(&session.id);
-    run(folder, agent, &arguments, wanted)
+    let mut arguments: Vec<_> = agent.resume.iter().map(OsStr::new).collect();
+    arguments.push(session.id.as_ref());
+    run_agent(folder, agent, &arguments, wanted)
 }
 
 /// Without arguments, the agent begins a new session.
-pub fn run(
+pub fn run_agent(
     folder: &Path,
     agent: &'static Agent,
-    arguments: &[&str],
+    arguments: &[&OsStr],
     wanted: Option<&str>,
 ) -> Result<(), Error> {
     let program = locate_agent(agent).ok_or(Error::AgentMissing { name: agent.name })?;
+    run(folder, &program, arguments, wanted)
+}
+
+pub fn run(
+    folder: &Path,
+    program: &Path,
+    arguments: &[&OsStr],
+    wanted: Option<&str>,
+) -> Result<(), Error> {
     let (terminal, place) = find(wanted).ok_or(Error::TerminalMissing)?;
     let mut run: Vec<&OsStr> = vec![program.as_os_str()];
-    run.extend(arguments.iter().map(OsStr::new));
+    run.extend(arguments);
 
     let failed = |error: std::io::Error| Error::LaunchFailed {
-        name: terminal.name,
+        name: terminal.name.to_owned(),
         reason: error.to_string(),
     };
     let mut command = if terminal.app.is_some() {

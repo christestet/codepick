@@ -1,17 +1,18 @@
 //! The project list: what the editors remember, then what a search found, without what the
 //! user has hidden. Found and hidden projects are in the tables of the GTK app. A project
-//! the user noted something about stays, even if no editor remembers it any more.
+//! the user noted something about, or chose an editor for, stays even if no editor
+//! remembers it any more.
 
 use std::collections::HashSet;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use codepick_core::{Catalog, Error, Kind, Listing, Project, Searched, Section};
+use codepick_core::{Catalog, Error, Kind, Listing, Opener, Project, Searched, Section};
 use rusqlite::{Connection, OpenFlags, params};
 
 use crate::discovery::{self, Discovery};
-use crate::{AgentTranscripts, Choices, history, notes};
+use crate::{AgentTranscripts, Choices, editors, history, notes};
 
 const FOUND: &str = "CREATE TABLE IF NOT EXISTS found(path TEXT PRIMARY KEY, at INTEGER NOT NULL)";
 const HIDDEN: &str = "CREATE TABLE IF NOT EXISTS hidden(path TEXT PRIMARY KEY)";
@@ -39,13 +40,13 @@ impl ProjectCatalog {
         }
     }
 
-    /// Adds what the user noted something about, and below it what the search found.
+    /// Adds what the user told Codepick about, and below it what the search found.
     fn complete(&self, listing: &mut Listing, editor: &str) -> Result<(), Error> {
         let Some(path) = self.database.as_ref().filter(|path| path.exists()) else {
             return Ok(());
         };
         let Stored {
-            noted,
+            mut told,
             found,
             hidden,
         } = read(path).map_err(|error| Error::NotesUnreadable {
@@ -58,9 +59,10 @@ impl ProjectCatalog {
             .iter()
             .filter_map(|project| project.path.canonicalize().ok())
             .collect();
-        let noted = noted.into_iter().map(|path| (path, Section::Recent));
+        let mine = told.iter().filter(|(path, _)| path.is_absolute());
+        let mine = mine.map(|(path, _)| (path.clone(), Section::Recent));
         let found = found.into_iter().map(|(path, _)| (path, Section::Found));
-        for (path, section) in noted.chain(found) {
+        for (path, section) in mine.chain(found) {
             // Also `false` for what is gone.
             if !path.canonicalize().is_ok_and(|real| known.insert(real)) {
                 continue;
@@ -78,12 +80,18 @@ impl ProjectCatalog {
                 },
                 path,
                 editor: editor.to_owned(),
+                own_opener: None,
+                opener: Opener::default(),
                 section,
             });
         }
         listing
             .projects
             .retain(|project| project.pinned() || !hidden.contains(&project.path));
+        for project in &mut listing.projects {
+            let known = told.iter_mut().find(|(path, _)| *path == project.path);
+            project.own_opener = known.and_then(|(_, opener)| opener.take());
+        }
         Ok(())
     }
 
@@ -104,6 +112,13 @@ impl Catalog for ProjectCatalog {
         let (mut listing, editor) = history::load();
         if let Err(error) = self.complete(&mut listing, &editor) {
             listing.problems.push(error);
+        }
+        let settings = self.choices.get();
+        let installed: Vec<_> = editors::installed_by_user().collect();
+        let agents: Vec<_> = crate::agents().collect();
+        for project in &mut listing.projects {
+            let own = project.own_opener.as_deref();
+            project.opener = Opener::choose(own, &project.editor, &settings, &installed, &agents);
         }
         listing
     }
@@ -141,6 +156,19 @@ impl Catalog for ProjectCatalog {
     fn set_pinned(&self, project: &Project, pinned: bool) -> Result<(), Error> {
         history::set_pinned(project, pinned)
     }
+
+    #[tracing::instrument(level = "debug", skip_all, fields(project = %project.path.display()))]
+    fn set_opener(&self, project: &Project, id: Option<&str>) -> Result<(), Error> {
+        let path = self.database.as_ref().ok_or_else(notes::no_home)?;
+        notes::open_to_write(path, notes::PROJECTS)?
+            .execute(
+                "INSERT INTO projects(path, ide) VALUES(?1, ?2) \
+                 ON CONFLICT(path) DO UPDATE SET ide = excluded.ide",
+                params![project.path.to_string_lossy(), id.unwrap_or_default()],
+            )
+            .map(drop)
+            .map_err(notes::not_saved)
+    }
 }
 
 fn replace(database: &mut Connection, places: &[(PathBuf, i64)]) -> rusqlite::Result<bool> {
@@ -166,22 +194,36 @@ fn replace(database: &mut Connection, places: &[(PathBuf, i64)]) -> rusqlite::Re
 type Found = Vec<(PathBuf, i64)>;
 
 struct Stored {
-    /// What was noted last comes first.
-    noted: Vec<PathBuf>,
+    /// Projects with a note or an own opener, and the latter. What was noted last comes first.
+    told: Vec<(PathBuf, Option<String>)>,
     found: Found,
     hidden: HashSet<PathBuf>,
 }
 
 fn read(path: &Path) -> rusqlite::Result<Stored> {
     let database = notes::open(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut memos: Vec<_> = notes::memos(&database)?.into_iter().collect();
-    memos.sort_by(|(a, one), (b, other)| other.at.cmp(&one.at).then_with(|| a.cmp(b)));
-    let noted = memos.into_iter().map(|(path, _)| PathBuf::from(path));
     Ok(Stored {
-        noted: noted.filter(|path| path.is_absolute()).collect(),
+        told: told(&database)?,
         found: found(&database)?,
         hidden: hidden(&database)?,
     })
+}
+
+fn told(database: &Connection) -> rusqlite::Result<Vec<(PathBuf, Option<String>)>> {
+    if !database.table_exists(None, "projects")? {
+        return Ok(Vec::new());
+    }
+    database
+        .prepare(
+            "SELECT path, ide FROM projects WHERE note != '' OR state != 0 OR ide != '' \
+             ORDER BY updated DESC, path",
+        )?
+        .query_map([], |row| {
+            let opener: String = row.get(1)?;
+            let opener = (!opener.is_empty()).then_some(opener);
+            Ok((row.get::<_, String>(0)?.into(), opener))
+        })?
+        .collect()
 }
 
 /// Newest first, as [`Discovery::finish`] orders them.
@@ -282,6 +324,8 @@ mod tests {
                     path: path.to_path_buf(),
                     name: String::new(),
                     editor: String::new(),
+                    own_opener: None,
+                    opener: Opener::default(),
                     kind: Kind::Folder,
                     section: *section,
                 })
@@ -373,6 +417,30 @@ mod tests {
         note(&atlas, "", 3);
         set_hidden(database, &signal, true).unwrap();
         assert_eq!(home.listed(&[]), [found]);
+    }
+
+    #[test]
+    fn an_own_opener_is_kept_next_to_the_note() {
+        let home = Home::new();
+        let atlas = home.project("atlas");
+        let store = notes::NoteFiles::at(&home.path);
+        let memo = Memo::new("ask Anna", Progress::Going, 1);
+        store.set_memo(&atlas, &memo).unwrap();
+        let load = || {
+            let mut listing = Listing::default();
+            home.catalog.complete(&mut listing, "code").unwrap();
+            listing.projects.pop()
+        };
+        let project = load().unwrap();
+        assert_eq!(project.own_opener, None);
+        home.catalog.set_opener(&project, Some("zed")).unwrap();
+        assert_eq!(load().unwrap().own_opener.as_deref(), Some("zed"));
+        assert_eq!(store.memo(&atlas).unwrap(), memo);
+        // Enough to stay in the list without a note.
+        store.set_memo(&atlas, &Memo::default()).unwrap();
+        assert_eq!(load().unwrap().own_opener.as_deref(), Some("zed"));
+        home.catalog.set_opener(&project, None).unwrap();
+        assert_eq!(load(), None);
     }
 
     #[test]

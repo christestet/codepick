@@ -5,9 +5,9 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("{name} not found in PATH or the usual folders")]
-    EditorMissing { name: &'static str },
+    EditorMissing { name: String },
     #[error("cannot start {name}: {reason}")]
-    LaunchFailed { name: &'static str, reason: String },
+    LaunchFailed { name: String, reason: String },
     #[error("cannot read the history of {editor} at {}: {reason}", path.display())]
     HistoryUnreadable {
         editor: &'static str,

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::editor::{self, Editor};
+use crate::editor::Opener;
 
 /// A folder or workspace file on this computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -8,8 +8,12 @@ pub struct Project {
     /// Absolute; identifies the project.
     pub path: PathBuf,
     pub name: String,
-    /// Command of the editor it was last seen in, see [`Editor::id`].
+    /// Command of the editor it was last seen in, see [`crate::Editor::id`].
     pub editor: String,
+    /// Id of what the user chose for this project, see [`Opener::id`].
+    pub own_opener: Option<String>,
+    /// What opens it, all choices considered.
+    pub opener: Opener,
     pub kind: Kind,
     pub section: Section,
 }
@@ -41,9 +45,5 @@ impl Project {
             Kind::Folder => &self.path,
             Kind::Workspace => self.path.parent().unwrap_or(&self.path),
         }
-    }
-
-    pub fn editor(&self) -> &'static Editor {
-        editor::find(&self.editor)
     }
 }

@@ -45,6 +45,7 @@ fn pictures() {
         cx.update(|cx| Theme::install(appearance, cx));
         for view in [
             "palette", "menu", "sessions", "briefing", "facts", "settings", "sending", "note",
+            "openers",
         ] {
             window
                 .update(&mut cx, |palette, window, cx| {
@@ -64,6 +65,7 @@ fn pictures() {
                         "sessions" => {
                             palette.show_sessions(palette.selected().unwrap(), window, cx)
                         }
+                        "openers" => palette.choose_opener(window, cx),
                         "note" => palette.show_note(palette.selected().unwrap(), window, cx),
                         "settings" | "sending" => palette.show_settings(window, cx),
                         "briefing" | "facts" => {
@@ -190,6 +192,7 @@ fn demo() -> Computer {
         ),
         answer: Some(""),
         two_agents: true,
+        own_openers: Mutex::new([("/work/signal".into(), "zed".to_owned())].into()),
         names: vec![
             "signal",
             "atlas-studio",

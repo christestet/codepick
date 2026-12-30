@@ -21,7 +21,7 @@ mod tray;
 pub use agents::{AgentTranscripts, agents};
 pub use autostart::IN_BACKGROUND;
 pub use catalog::ProjectCatalog;
-pub use editors::{ProgramLauncher, locate};
+pub use editors::{ProgramLauncher, place_of as place_of_editor};
 pub use git::GitInspector;
 pub use instance::{Call, Claim, Instance, claim, is_running};
 pub use notes::NoteFiles;

@@ -15,6 +15,11 @@ pub struct Settings {
     pub shortcut: Option<String>,
     /// Id of the agent for new sessions and summaries; `None` takes the first one found.
     pub agent: Option<String>,
+    /// Id of what opens projects, see [`crate::Opener::id`]; `None` takes the editor each was
+    /// last seen in.
+    pub opener: Option<String>,
+    /// Ids of editors that are not offered.
+    pub editors_off: Vec<String>,
     /// Id of the terminal; `None` takes the first one found.
     pub terminal: Option<String>,
     /// Ids of agents that are left alone. Named like this, new ones take part by themselves.
@@ -42,6 +47,7 @@ pub struct Settings {
 pub enum Change {
     Shortcut(Option<String>),
     Agent(Option<String>),
+    Opener(Option<String>),
     Terminal(Option<String>),
     UseAgent {
         id: String,
@@ -75,6 +81,8 @@ pub const ICON: &str = "menu_icon";
 pub const LANGUAGE: &str = "language";
 pub const AGENT: &str = "agent";
 pub const TERMINAL: &str = "terminal";
+pub const OPENER: &str = "ide";
+pub const EDITORS_OFF: &str = "ides_off";
 pub const AGENTS_OFF: &str = "agents_off";
 pub const ROOTS: &str = "roots";
 pub const FROM_SESSIONS: &str = "from_sessions";
@@ -92,17 +100,19 @@ impl Settings {
         let chosen = |name| stored(name).filter(|text| !text.is_empty());
         let is_on = |name| chosen(name).is_none_or(|text| text != "0");
         let shortcut = chosen(SHORTCUT).unwrap_or_else(|| DEFAULT_SHORTCUT.to_owned());
-        let agents_off = chosen(AGENTS_OFF).unwrap_or_default();
         let roots = chosen(ROOTS).unwrap_or_default();
-        let agents_off = agents_off.split(',').map(str::trim);
+        let ids = |name| -> Vec<String> {
+            let ids = chosen(name).unwrap_or_default();
+            let ids = ids.split(',').map(str::trim).filter(|id| !id.is_empty());
+            ids.map(str::to_owned).collect()
+        };
         Self {
             shortcut: (!shortcut.eq_ignore_ascii_case(NO_SHORTCUT)).then_some(shortcut),
             agent: chosen(AGENT),
+            opener: chosen(OPENER),
+            editors_off: ids(EDITORS_OFF),
             terminal: chosen(TERMINAL),
-            agents_off: agents_off
-                .filter(|id| !id.is_empty())
-                .map(str::to_owned)
-                .collect(),
+            agents_off: ids(AGENTS_OFF),
             roots: roots
                 .lines()
                 .map(PathBuf::from)
@@ -135,6 +145,10 @@ impl Settings {
             Change::Agent(id) => {
                 self.agent.clone_from(id);
                 Some((AGENT, id.clone().unwrap_or_default()))
+            }
+            Change::Opener(id) => {
+                self.opener.clone_from(id);
+                Some((OPENER, id.clone().unwrap_or_default()))
             }
             Change::Terminal(id) => {
                 self.terminal.clone_from(id);
@@ -202,6 +216,11 @@ impl Settings {
             }
     }
 
+    /// `editor` is its id.
+    pub fn offers(&self, editor: &str) -> bool {
+        !self.editors_off.iter().any(|id| id == editor)
+    }
+
     pub fn uses(&self, agent: &Agent) -> bool {
         !self.agents_off.iter().any(|id| id == agent.id)
     }
@@ -235,6 +254,7 @@ mod tests {
             Change::Shortcut(Some("Cmd+Shift+Z@KeyY".to_owned())),
             Change::Agent(Some("codex".to_owned())),
             Change::Agent(None),
+            Change::Opener(Some("agent:codex".to_owned())),
             Change::Terminal(Some("kitty".to_owned())),
             agent("claude", false),
             agent("codex", false),

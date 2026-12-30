@@ -33,7 +33,7 @@ pub fn examine(services: &Services) -> Report {
         logging::folder().map_or_else(|| "none".to_owned(), |path| path.display().to_string());
     report.line(format_args!("log       {log}"));
     for editor in EDITORS {
-        if let Some(path) = codepick_system::locate(editor) {
+        if let Some(path) = codepick_system::place_of_editor(editor) {
             report.line(format_args!(
                 "editor    {}: {}",
                 editor.name,
@@ -41,6 +41,11 @@ pub fn examine(services: &Services) -> Report {
             ));
         }
     }
+    let opener = services.preferences.settings().opener;
+    let opener = opener
+        .as_deref()
+        .unwrap_or("the editor a project was last seen in");
+    report.line(format_args!("enter     {opener}"));
     for agent in codepick_system::agents() {
         let place = codepick_system::locate_agent(agent);
         let place = place.map_or_else(|| "not installed".into(), |path| path.display().to_string());
