@@ -1,0 +1,190 @@
+//! Every sentence the window shows. The core returns facts, here they become text; a
+//! translation will hook in here and nowhere else.
+
+use std::path::Path;
+
+use codepick_core::{Error, Kind, ProjectState, Section};
+
+use crate::trace::Failure;
+
+pub const SEARCH_PLACEHOLDER: &str = "Search project, task or state …";
+pub const SEARCH_LABEL: &str = "Search projects or paths";
+pub const PROJECTS: &str = "Projects";
+pub const OPEN: &str = "Open";
+pub const OPEN_IN_NEW_WINDOW: &str = "Open in new window";
+pub const PIN: &str = "Pin";
+pub const UNPIN: &str = "Unpin";
+pub const REVEAL: &str = if cfg!(target_os = "macos") {
+    "Show in Finder"
+} else {
+    "Show in file manager"
+};
+pub const COPY_PATH: &str = "Copy path";
+pub const ACTIONS: &str = "Actions";
+pub const CLOSE: &str = "Close";
+pub const PATH_COPIED: &str = "Path copied";
+pub const LOADING: &str = "Looking for projects …";
+
+/// Title and hint of an empty list.
+pub fn empty(any_projects: bool) -> (&'static str, &'static str) {
+    if any_projects {
+        ("No matches", "Try a shorter name or part of the path.")
+    } else {
+        (
+            "No projects yet",
+            "Projects you open in VS Code appear here by themselves.",
+        )
+    }
+}
+
+pub fn section(section: Section) -> &'static str {
+    match section {
+        Section::Pinned => "Pinned",
+        Section::Recent => "Recently opened",
+    }
+}
+
+pub const RESULTS: &str = "Results";
+
+pub fn kind(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Folder => "Folder",
+        Kind::Workspace => "Workspace",
+    }
+}
+
+pub fn project_count(count: usize) -> String {
+    counted(count as u64, "project", "projects")
+}
+
+pub const STATE_UNREADABLE: &str = "State could not be read";
+
+/// The number leads to the log, see [`crate::trace`].
+pub fn failure(failure: &Failure) -> String {
+    format!("{} · #{}", error(&failure.error), failure.operation)
+}
+
+fn error(error: &Error) -> String {
+    match error {
+        Error::EditorMissing { name } => format!("{name} is missing"),
+        Error::LaunchFailed { name, reason } => format!("{name} could not be started: {reason}"),
+        Error::HistoryUnreadable { editor, .. } => {
+            format!("The history of {editor} could not be read")
+        }
+        Error::PinsUnreadable { .. } => "The file with your pins could not be read".to_owned(),
+        Error::PinsNotSaved { reason } => format!("Pins could not be saved: {reason}"),
+        Error::GitUnavailable { .. } => "Git could not be started".to_owned(),
+        Error::GitFailed { reason, .. } => format!("Git reported: {reason}"),
+    }
+}
+
+/// One line for the list: what is open, and since when.
+pub fn state(state: &ProjectState, now: i64) -> String {
+    let mut parts = facts(state);
+    if let Some(commit) = &state.last_commit {
+        parts.push(ago(now - commit.at));
+    }
+    parts.join(" · ")
+}
+
+/// One line for the details: the branch, and what is open.
+pub fn details(state: &ProjectState) -> String {
+    let mut parts = facts(state);
+    if !state.branch.is_empty() {
+        parts.insert(0, state.branch.clone());
+    }
+    parts.join(" · ")
+}
+
+pub fn last_commit(subject: &str) -> String {
+    format!("Last commit: {subject}")
+}
+
+fn facts(state: &ProjectState) -> Vec<String> {
+    let mut parts = Vec::new();
+    if state.unseen > 0 {
+        let commits = counted(state.unseen.into(), "new agent commit", "new agent commits");
+        parts.push(if state.capped {
+            format!("more than {commits}")
+        } else {
+            commits
+        });
+    }
+    if state.dirty > 0 {
+        parts.push(counted(
+            state.dirty.into(),
+            "uncommitted change",
+            "uncommitted changes",
+        ));
+    }
+    if state.ahead > 0 {
+        parts.push(counted(
+            state.ahead.into(),
+            "commit not pushed",
+            "commits not pushed",
+        ));
+    }
+    if parts.is_empty() && state.last_commit.is_some() {
+        parts.push("everything committed".to_owned());
+    }
+    parts
+}
+
+fn counted(count: u64, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+fn ago(seconds: i64) -> String {
+    let (count, one, many) = match seconds.max(0) {
+        0..90 => return "just now".to_owned(),
+        s @ 90..5400 => ((s + 30) / 60, "minute ago", "minutes ago"),
+        s @ 5400..129_600 => ((s + 1800) / 3600, "hour ago", "hours ago"),
+        s => ((s + 43_200) / 86_400, "day ago", "days ago"),
+    };
+    counted(count as u64, one, many)
+}
+
+/// `~/Work/atlas` instead of the full path.
+pub fn short_path(path: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) if !rest.as_os_str().is_empty() => {
+            Path::new("~").join(rest).display().to_string()
+        }
+        _ => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codepick_core::git::Commit;
+
+    #[test]
+    fn describes_what_is_open_and_when() {
+        let mut project = ProjectState {
+            branch: "main".into(),
+            last_commit: Some(Commit {
+                at: 1000,
+                ..Commit::default()
+            }),
+            ..ProjectState::default()
+        };
+        assert_eq!(state(&project, 1000), "everything committed · just now");
+        project.unseen = 1;
+        project.dirty = 2;
+        assert_eq!(
+            state(&project, 1000 + 7200),
+            "1 new agent commit · 2 uncommitted changes · 2 hours ago"
+        );
+        assert!(details(&project).starts_with("main · 1 new"));
+        assert_eq!(state(&ProjectState::default(), 0), "");
+    }
+
+    #[test]
+    fn shortens_only_below_the_home_folder() {
+        let home = Some(Path::new("/home/me"));
+        assert_eq!(short_path(Path::new("/home/me/a/b"), home), "~/a/b");
+        assert_eq!(short_path(Path::new("/home/meta/a"), home), "/home/meta/a");
+        assert_eq!(short_path(Path::new("/home/me"), home), "/home/me");
+    }
+}

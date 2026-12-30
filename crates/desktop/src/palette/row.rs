@@ -1,0 +1,130 @@
+use std::path::Path;
+
+use codepick_core::{Kind, Level, Project};
+use gpui::{App, FontWeight, IntoElement, Role, SharedString, Stateful, div, prelude::*, px};
+
+use crate::actions::{NUMBERED, OpenResult};
+use crate::assets::Icon;
+use crate::store::{Inspection, Item};
+use crate::theme::ActiveTheme;
+use crate::ui::{KeyCaps, TEXT_DETAIL, TEXT_TITLE, badge};
+use crate::wording;
+
+pub fn heading(text: &'static str, cx: &App) -> impl IntoElement + use<> {
+    div()
+        .h(px(35.))
+        .px(px(14.))
+        .pt(px(12.))
+        .text_size(TEXT_DETAIL)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(cx.theme().dim)
+        .child(text)
+}
+
+/// One project. The caller adds what a click does.
+pub fn project_row(
+    item: &Item,
+    hit: usize,
+    selected: bool,
+    now: i64,
+    home: Option<&Path>,
+    cx: &App,
+) -> Stateful<gpui::Div> {
+    let theme = cx.theme();
+    let project: &Project = &item.project;
+    let (state, state_color) = match &item.inspection {
+        Inspection::Known(state) => {
+            let color = match state.level {
+                Level::Review => theme.warn,
+                Level::Dirty | Level::Unpushed => theme.accent,
+                Level::Clean => theme.dim,
+            };
+            (Some(wording::state(state, now)), color)
+        }
+        Inspection::Failed(_) => (Some(wording::STATE_UNREADABLE.to_owned()), theme.warn),
+        Inspection::Pending | Inspection::NoRepository => (None, theme.dim),
+    };
+    let state = state.filter(|text| !text.is_empty());
+    let mark = if project.pinned() {
+        badge(Icon::Star, theme.warn, theme.warn_wash)
+    } else {
+        let icon = match project.kind {
+            Kind::Folder => Icon::Folder,
+            Kind::Workspace => Icon::Workspace,
+        };
+        badge(icon, theme.accent, theme.accent_wash)
+    };
+    let (hover, clear) = (theme.hover, gpui::transparent_black());
+    let name: SharedString = project.name.clone().into();
+
+    div()
+        .id(("project", hit))
+        .debug_selector(|| format!("project-{hit}"))
+        .role(Role::ListBoxOption)
+        .aria_label(name.clone())
+        .aria_description(state.clone().unwrap_or_default())
+        .aria_selected(selected)
+        // The list measures its entries, it does not stretch them.
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(13.))
+        .h(px(56.))
+        .px(px(13.))
+        .rounded(px(11.))
+        .border_1()
+        .border_color(if selected { theme.selected_line } else { clear })
+        .bg(if selected { theme.selected } else { clear })
+        .when(!selected, |row| row.hover(|style| style.bg(hover)))
+        .cursor_pointer()
+        .child(mark)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(9.))
+                        .child(
+                            div()
+                                .flex_none()
+                                .max_w(px(300.))
+                                .truncate()
+                                .text_size(TEXT_TITLE)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(name),
+                        )
+                        .child(
+                            // The path gives way before the name does.
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(TEXT_DETAIL)
+                                .text_color(theme.dim)
+                                .child(wording::short_path(&project.path, home)),
+                        ),
+                )
+                .children(state.map(|text| {
+                    div()
+                        .truncate()
+                        .text_size(TEXT_DETAIL)
+                        .text_color(state_color)
+                        .child(text)
+                })),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(TEXT_DETAIL)
+                .text_color(theme.dim)
+                .child(project.editor().name),
+        )
+        .when(hit < NUMBERED, |row| {
+            row.child(KeyCaps::of(&OpenResult(hit), cx))
+        })
+}

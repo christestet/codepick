@@ -1,0 +1,103 @@
+//! What the user can do, and the keys for it.
+//!
+//! This table is the only place that names keys: key caps, menus and accessibility read
+//! the shortcut of an action back from GPUI's keymap (see [`shortcut`]).
+
+use gpui::{Action, App, KeyBinding, Keystroke, actions};
+
+actions!(
+    codepick,
+    [
+        /// Opens the selected project in its editor.
+        Open,
+        OpenInNewWindow,
+        SelectNext,
+        SelectPrevious,
+        TogglePin,
+        CopyPath,
+        Reveal,
+        FocusSearch,
+        ShowActions,
+        /// Closes what is on top: the menu, else the window.
+        Dismiss,
+        /// Runs the marked menu entry.
+        Confirm,
+        Quit,
+    ]
+);
+
+/// Cmd on macOS and Ctrl elsewhere.
+macro_rules! secondary {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}
+
+/// Opens the n-th result, counted from 0.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = codepick, no_json)]
+pub struct OpenResult(pub usize);
+
+/// Results that have a number key.
+pub const NUMBERED: usize = NUMBER_KEYS.len();
+
+const NUMBER_KEYS: [&str; 9] = [
+    secondary!("1"),
+    secondary!("2"),
+    secondary!("3"),
+    secondary!("4"),
+    secondary!("5"),
+    secondary!("6"),
+    secondary!("7"),
+    secondary!("8"),
+    secondary!("9"),
+];
+
+/// Key contexts. Keys reach the innermost context first, and the text field, which lies
+/// inside the palette, passes on what it has no use for.
+pub const PALETTE: &str = "Palette";
+pub const MENU: &str = "ActionsMenu";
+
+pub fn bind_keys(cx: &mut App) {
+    let palette = Some(PALETTE);
+    let menu = Some(MENU);
+    cx.bind_keys([
+        KeyBinding::new("enter", Open, palette),
+        KeyBinding::new("shift-enter", OpenInNewWindow, palette),
+        KeyBinding::new("down", SelectNext, palette),
+        KeyBinding::new("up", SelectPrevious, palette),
+        KeyBinding::new(secondary!("p"), TogglePin, palette),
+        KeyBinding::new(secondary!("c"), CopyPath, palette),
+        KeyBinding::new(secondary!("o"), Reveal, palette),
+        KeyBinding::new(secondary!("l"), FocusSearch, palette),
+        KeyBinding::new(secondary!("k"), ShowActions, palette),
+        KeyBinding::new("escape", Dismiss, palette),
+        KeyBinding::new("down", SelectNext, menu),
+        KeyBinding::new("up", SelectPrevious, menu),
+        KeyBinding::new("enter", Confirm, menu),
+        KeyBinding::new("escape", Dismiss, menu),
+        KeyBinding::new(secondary!("k"), Dismiss, menu),
+        KeyBinding::new(secondary!("q"), Quit, None),
+    ]);
+    cx.bind_keys(
+        NUMBER_KEYS
+            .into_iter()
+            .enumerate()
+            .map(|(index, keys)| KeyBinding::new(keys, OpenResult(index), palette)),
+    );
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([KeyBinding::new("cmd-w", Quit, None)]);
+    }
+}
+
+/// The keys to show for an action, if it has any.
+pub fn shortcut(action: &dyn Action, cx: &App) -> Option<Keystroke> {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let binding = keymap.bindings_for_action(action).next()?;
+    Some(binding.keystrokes().first()?.inner().clone())
+}

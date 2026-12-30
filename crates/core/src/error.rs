@@ -1,0 +1,44 @@
+use std::path::PathBuf;
+
+/// Everything that can go wrong, as a fact. The text here is for logs; the sentence for
+/// the user is written by the front end.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    #[error("{name} not found in PATH or the usual folders")]
+    EditorMissing { name: &'static str },
+    #[error("cannot start {name}: {reason}")]
+    LaunchFailed { name: &'static str, reason: String },
+    #[error("cannot read the history of {editor} at {}: {reason}", path.display())]
+    HistoryUnreadable {
+        editor: &'static str,
+        path: PathBuf,
+        reason: String,
+    },
+    #[error("cannot read the pins at {}: {reason}", path.display())]
+    PinsUnreadable { path: PathBuf, reason: String },
+    #[error("cannot save the pins: {reason}")]
+    PinsNotSaved { reason: String },
+    #[error("cannot run git: {reason}")]
+    GitUnavailable { reason: String },
+    /// `command` is the Git subcommand.
+    #[error("git {command} failed: {reason}")]
+    GitFailed {
+        command: &'static str,
+        reason: String,
+    },
+}
+
+impl Error {
+    /// Stable, for searching logs and in bug reports. Never reuse or rename one.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::EditorMissing { .. } => "editor_missing",
+            Self::LaunchFailed { .. } => "launch_failed",
+            Self::HistoryUnreadable { .. } => "history_unreadable",
+            Self::PinsUnreadable { .. } => "pins_unreadable",
+            Self::PinsNotSaved { .. } => "pins_not_saved",
+            Self::GitUnavailable { .. } => "git_unavailable",
+            Self::GitFailed { .. } => "git_failed",
+        }
+    }
+}

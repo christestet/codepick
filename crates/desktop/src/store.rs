@@ -1,0 +1,237 @@
+//! The projects and their state, shared by all views.
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use codepick_core::search::{Candidate, search};
+use codepick_core::{Catalog, Inspector, Launcher, OpenIn, Project, ProjectState};
+use futures::StreamExt;
+use futures::stream;
+use gpui::{App, AppContext, Context, EventEmitter, Task};
+
+use crate::trace::{Failure, Operation};
+use crate::wording;
+
+/// Projects looked at in parallel; each one starts a few Git processes.
+const INSPECTIONS: usize = 4;
+
+/// The way to everything outside the program. Tests put in fakes.
+#[derive(Clone)]
+pub struct Services {
+    pub catalog: Arc<dyn Catalog>,
+    pub inspector: Arc<dyn Inspector>,
+    pub launcher: Arc<dyn Launcher>,
+}
+
+/// What is known about a project so far.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Inspection {
+    #[default]
+    Pending,
+    Known(ProjectState),
+    NoRepository,
+    Failed(Failure),
+}
+
+impl Inspection {
+    pub fn state(&self) -> Option<&ProjectState> {
+        match self {
+            Self::Known(state) => Some(state),
+            Self::Pending | Self::NoRepository | Self::Failed(_) => None,
+        }
+    }
+}
+
+pub struct Item {
+    pub project: Arc<Project>,
+    pub inspection: Inspection,
+    candidate: Candidate,
+}
+
+impl Item {
+    fn new(project: Arc<Project>, inspection: Inspection) -> Self {
+        let state_text = inspection.state().map(|state| {
+            let subject = state.last_commit.as_ref().map(|commit| &commit.subject);
+            let subject = subject.map_or("", String::as_str);
+            format!("{} {subject}", wording::details(state))
+        });
+        let context = format!(
+            "{} {} {}",
+            project.path.display(),
+            project.editor().name,
+            state_text.unwrap_or_default()
+        );
+        Self {
+            candidate: Candidate::new(&project.name, &context, project.pinned()),
+            project,
+            inspection,
+        }
+    }
+}
+
+pub enum StoreEvent {
+    /// Projects came, went or moved.
+    ListChanged,
+    /// Only the state of projects changed, the list is the same.
+    StateChanged,
+    Failed(Failure),
+}
+
+pub struct ProjectStore {
+    services: Services,
+    items: Vec<Item>,
+    loaded: bool,
+    /// Replacing it cancels the run before.
+    refresh: Task<()>,
+}
+
+impl EventEmitter<StoreEvent> for ProjectStore {}
+
+impl ProjectStore {
+    pub fn new(services: Services, cx: &mut Context<Self>) -> Self {
+        let mut store = Self {
+            services,
+            items: Vec::new(),
+            loaded: false,
+            refresh: Task::ready(()),
+        };
+        store.reload(cx);
+        store
+    }
+
+    pub fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
+    }
+
+    /// Indices into [`Self::items`], best first.
+    pub fn search(&self, query: &str) -> Vec<usize> {
+        search(self.items.iter().map(|item| &item.candidate), query)
+    }
+
+    /// Shows the list as soon as it is known; the states follow one by one.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        let operation = Operation::start("reload");
+        let Services {
+            catalog, inspector, ..
+        } = self.services.clone();
+        let loading = cx.background_spawn(operation.follow(async move { catalog.load() }));
+        self.refresh = cx.spawn(async move |this, cx| {
+            let listing = loading.await;
+            let projects: Vec<_> = listing.projects.into_iter().map(Arc::new).collect();
+            operation.run(|| tracing::info!(projects = projects.len(), "listed"));
+            let failures: Vec<_> = listing
+                .problems
+                .into_iter()
+                .map(|error| operation.failed(error))
+                .collect();
+            let jobs = projects.clone();
+            let shown = this.update(cx, |this, cx| {
+                this.set_projects(projects, cx);
+                for failure in failures {
+                    cx.emit(StoreEvent::Failed(failure));
+                }
+            });
+            // An error here and below only means that the window is gone.
+            if shown.is_err() {
+                return;
+            }
+            let background = cx.background_executor().clone();
+            let mut inspections = stream::iter(jobs)
+                .map(|project| {
+                    let inspector = inspector.clone();
+                    background.spawn(operation.follow(async move {
+                        let result = inspector.inspect(&project);
+                        (project, result)
+                    }))
+                })
+                .buffer_unordered(INSPECTIONS);
+            while let Some((project, result)) = inspections.next().await {
+                let inspection = match result {
+                    Ok(Some(state)) => Inspection::Known(state),
+                    Ok(None) => Inspection::NoRepository,
+                    Err(error) => Inspection::Failed(operation.failed_on(&project.path, error)),
+                };
+                let shown =
+                    this.update(cx, |this, cx| this.set_inspection(&project, inspection, cx));
+                if shown.is_err() {
+                    return;
+                }
+            }
+            drop(inspections);
+            // Every failure was logged where it happened.
+            operation.finish(Ok(())).ok();
+        });
+    }
+
+    /// Runs in the background, so a slow disk never blocks a key press.
+    pub fn toggle_pin(&mut self, project: Arc<Project>, cx: &mut Context<Self>) {
+        let operation = Operation::start("toggle_pin").on(project.path.display());
+        let catalog = self.services.catalog.clone();
+        let saving = cx.background_spawn(
+            operation.follow(async move { catalog.set_pinned(&project, !project.pinned()) }),
+        );
+        cx.spawn(async move |this, cx| {
+            let saved = operation.finish(saving.await);
+            this.update(cx, |this, cx| match saved {
+                Ok(()) => this.reload(cx),
+                Err(failure) => cx.emit(StoreEvent::Failed(failure)),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn open(&self, project: Arc<Project>, how: OpenIn, cx: &App) -> Task<Result<(), Failure>> {
+        let operation = Operation::start("open").on(project.path.display());
+        let launcher = self.services.launcher.clone();
+        cx.background_spawn(async move {
+            let opened = operation.run(|| launcher.open(&project, how));
+            operation.finish(opened)
+        })
+    }
+
+    fn set_projects(&mut self, projects: Vec<Arc<Project>>, cx: &mut Context<Self>) {
+        // What is known stays on screen until it was looked at again.
+        let mut before = std::mem::take(&mut self.items);
+        self.items = projects
+            .into_iter()
+            .map(|project| {
+                let known = before
+                    .iter_mut()
+                    .find(|item| item.project.path == project.path)
+                    .map(|item| std::mem::take(&mut item.inspection));
+                Item::new(project, known.unwrap_or_default())
+            })
+            .collect();
+        self.loaded = true;
+        cx.emit(StoreEvent::ListChanged);
+        cx.notify();
+    }
+
+    fn set_inspection(
+        &mut self,
+        project: &Project,
+        inspection: Inspection,
+        cx: &mut Context<Self>,
+    ) {
+        let item = self
+            .items
+            .iter_mut()
+            .find(|item| item.project.path == project.path);
+        if let Some(item) = item.filter(|item| item.inspection != inspection) {
+            *item = Item::new(item.project.clone(), inspection);
+            cx.emit(StoreEvent::StateChanged);
+            cx.notify();
+        }
+    }
+}
+
+pub fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs() as i64)
+}

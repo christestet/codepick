@@ -1,0 +1,20 @@
+[package]
+name = "codepick-system"
+description = "Codepick's access to the computer: Git, editor history, pins and starting programs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+codepick-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+vscode-history = { package = "omarchy-vscode-projects", path = "../../backend" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

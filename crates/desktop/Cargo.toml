@@ -1,0 +1,40 @@
+[package]
+name = "codepick-desktop"
+description = "Codepick's window, built with GPUI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+anyhow = "1"
+codepick-core.workspace = true
+codepick-system.workspace = true
+futures = "0.3"
+# These belong together: gpui-base pins the GPUI version it was built for.
+gpui = "0.3"
+gpui-base = "1.2"
+tracing.workspace = true
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }
+
+[features]
+# For Macs without the Metal toolchain: compiles the shaders at every start instead of at
+# build time. The usual way is `xcodebuild -downloadComponent MetalToolchain`, once.
+runtime-shaders = ["gpui_platform/runtime_shaders"]
+
+[dev-dependencies]
+gpui_platform = { version = "0.3", features = ["test-support"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"
+tempfile = "3"
+gpui = { version = "0.3", features = ["test-support"] }
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform_apple = { version = "0.3", features = ["font-kit"] }

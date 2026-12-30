@@ -1,0 +1,20 @@
+//! What Codepick knows and decides.
+//!
+//! No I/O, no clock and no user interface: everything here is a plain function or type, so
+//! it runs and is tested the same on every platform. Whatever has to touch the computer is
+//! a trait in [`ports`], implemented by `codepick-system`. Results are facts, never
+//! sentences; the wording belongs to the front end.
+
+pub mod editor;
+pub mod error;
+pub mod git;
+pub mod ports;
+pub mod project;
+pub mod search;
+pub mod state;
+
+pub use editor::Editor;
+pub use error::Error;
+pub use ports::{Catalog, Inspector, Launcher, Listing, OpenIn};
+pub use project::{Kind, Project, Section};
+pub use state::{Level, ProjectState};
