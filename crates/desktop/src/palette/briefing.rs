@@ -135,7 +135,7 @@ impl BriefingView {
                 wording::summary_origin(summary, briefing.is_outdated(), unix_now())
             }
             (None, Some(agent)) => wording::summary_offer(agent),
-            (None, None) => wording::NO_SUMMARIZER.to_owned(),
+            (None, None) => wording::texts().no_summarizer.to_owned(),
         }
     }
 }
@@ -148,13 +148,13 @@ fn summary_parts(briefing: &Briefing, cx: &App) -> Vec<AnyElement> {
     let one = |title, text: &String| (title, vec![text.clone()], false);
     let many = |title, texts: &Vec<String>| (title, texts.clone(), true);
     [
-        one(wording::NEXT_STEP, &text.next),
-        one(wording::GOAL, &text.goal),
-        one(wording::STANDING, &text.state),
-        many(wording::CHANGED, &text.changed),
-        one(wording::WHY, &text.why),
-        many(wording::OPEN_POINTS, &text.open),
-        many(wording::CHECK, &text.check),
+        one(wording::texts().next_step, &text.next),
+        one(wording::texts().goal, &text.goal),
+        one(wording::texts().standing, &text.state),
+        many(wording::texts().changed, &text.changed),
+        one(wording::texts().why, &text.why),
+        many(wording::texts().open_points, &text.open),
+        many(wording::texts().check, &text.check),
     ]
     .into_iter()
     .filter(|(_, texts, _)| texts.iter().any(|text| !text.is_empty()))
@@ -183,9 +183,9 @@ fn commit_parts(briefing: &Briefing, cx: &App) -> Option<AnyElement> {
         .take(COMMITS)
         .map(|commit| {
             let (who, color, wash) = if commit.by_agent {
-                (wording::BY_AGENT, theme.warn, theme.warn_wash)
+                (wording::texts().by_agent, theme.warn, theme.warn_wash)
             } else {
-                (wording::BY_PERSON, theme.dim, theme.hover)
+                (wording::texts().by_person, theme.dim, theme.hover)
             };
             div()
                 .flex()
@@ -250,7 +250,7 @@ impl Render for BriefingView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let body = match &self.briefing {
-            None => page::message(wording::READING_STATE, cx),
+            None => page::message(wording::texts().reading_state, cx),
             Some(briefing) => {
                 let mut parts = summary_parts(briefing, cx);
                 parts.extend(commit_parts(briefing, cx));
@@ -258,7 +258,7 @@ impl Render for BriefingView {
                 let sessions = briefing.sessions.iter();
                 parts.extend(sessions.map(|session| session_part(session, now, cx)));
                 if parts.is_empty() {
-                    page::message(wording::NOTHING_NEW, cx)
+                    page::message(wording::texts().nothing_new, cx)
                 } else {
                     page::text(&self.page, parts).into_any_element()
                 }
@@ -292,7 +292,11 @@ impl Render for BriefingView {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(page::header(self.project.clone(), wording::BRIEFING, cx))
+            .child(page::header(
+                self.project.clone(),
+                wording::texts().briefing,
+                cx,
+            ))
             .child(div().flex().flex_1().min_h_0().child(body))
             .children(note)
     }

@@ -6,6 +6,7 @@ use gpui::{
 use crate::actions::shortcut;
 use crate::theme::ActiveTheme;
 use crate::ui::TEXT_KEY;
+use crate::wording::texts;
 
 /// The keys of an action, drawn as keys. Empty if it has none.
 #[derive(IntoElement)]
@@ -73,7 +74,7 @@ fn labels(keys: &Keystroke) -> Vec<SharedString> {
     let mac = cfg!(target_os = "macos");
     let held = &keys.modifiers;
     let mut labels: Vec<SharedString> = [
-        (held.control, if mac { "⌃" } else { "Ctrl" }),
+        (held.control, if mac { "⌃" } else { texts().ctrl_key }),
         (held.alt, if mac { "⌥" } else { "Alt" }),
         (held.shift, "⇧"),
         (held.platform, if mac { "⌘" } else { "Super" }),
@@ -84,7 +85,7 @@ fn labels(keys: &Keystroke) -> Vec<SharedString> {
     labels.push(match keys.key.as_str() {
         "enter" => "↵".into(),
         "escape" => "Esc".into(),
-        "space" => "Space".into(),
+        "space" => texts().space_key.into(),
         key => key.to_uppercase().into(),
     });
     labels

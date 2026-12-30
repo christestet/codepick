@@ -1,0 +1,253 @@
+//! The source of all texts. Every other language has to have the same ones.
+
+use super::{counted, texts_and_english};
+
+texts_and_english! {
+    texts {
+        /// As the system names it.
+        code: "en";
+        /// For the settings, in the language itself.
+        name: "English";
+        /// Its English name: what agents write their summaries in.
+        for_agents: "English";
+        search_placeholder: "Search project, task or state …";
+        search_label: "Search projects or paths";
+        projects: "Projects";
+        open: "Open";
+        open_in_new_window: "Open in new window";
+        pin: "Pin";
+        unpin: "Unpin";
+        reveal: if cfg!(target_os = "macos") {
+        "Show in Finder"
+    } else {
+        "Show in file manager"
+    };
+        copy_path: "Copy path";
+        actions: "Actions";
+        close: "Close";
+        back: "Back";
+        settings: "Settings";
+        general: "General";
+        shortcut: "Shortcut everywhere";
+        shortcut_hint: "Calls Codepick from any program";
+        shortcut_of_desktop: "Wayland leaves this to the desktop: bind a key to codepick-desktop there";
+        change_keys: "Other shortcut";
+        press_keys: "Press the new keys, or Esc …";
+        start_at_login: "Start at login";
+        start_at_login_hint: "In the background, without a window";
+        icon: if cfg!(target_os = "macos") {
+        "Icon in the menu bar"
+    } else {
+        "Icon in the panel"
+    };
+        icon_hint: "Opens Codepick, or ends it";
+        notices: "Notifications";
+        notify: "Tell me what is new";
+        notify_hint: "Also while no window is open";
+        notify_needs_app: "macOS wants Codepick.app for this";
+        notify_waiting: "An agent is waiting";
+        notify_waiting_hint: "For more than ten minutes";
+        notify_review: "Agents changed much";
+        notify_review_hint: "At most once a day for a project";
+        notify_summary: "A summary is ready";
+        notify_summary_hint: "Unless you have seen it already";
+        renew_summaries: "Summarize by itself";
+        hello: "Codepick keeps an eye on your agents";
+        hello_hint: "It tells you here when one is waiting for you. The settings turn this off.";
+        show_session: "Show session";
+        open_briefing: "Open briefing";
+        tray_open: "Search projects …";
+        tray_settings: "Settings …";
+        find_projects: "Find projects";
+        from_sessions: "Where agents worked";
+        from_sessions_hint: "Git projects, from their sessions";
+        other_folder: "Another folder";
+        other_folder_hint: "Searched three levels deep";
+        choose_folder: "Choose …";
+        search_here: "Search here";
+        folder_missing: "Not there at the moment";
+        hide: "Hide from the list";
+        hidden: "Hidden. The settings bring it back.";
+        unpin_first: "Unpin it first";
+        hidden_projects: "Hidden projects";
+        show_again: "Show again";
+        no_folder_dialog: "The desktop cannot show a dialog for folders";
+        agents: "Coding agents";
+        preferred_agent: "Preferred agent";
+        new_session: "New session";
+        choose_agent: "New session with …";
+        no_agent: "No coding agent found, see the settings";
+        terminal: "Terminal";
+        terminal_hint: "In which agents run";
+        agents_used: "Show sessions of";
+        automatic: "Automatic";
+        on: "On";
+        off: "Off";
+        quit: "Quit Codepick";
+        sessions: "Agent sessions";
+        briefing: "Briefing";
+        summarize: "Summarize";
+        understood: "Understood";
+        marked_understood: "Marked as understood";
+        reading_state: "Reading the state of the project …";
+        nothing_new: "No new commits and no agent session in this project";
+        no_summarizer: "Install Claude Code or Codex for AI summaries.";
+        next_step: "Next step";
+        goal: "What this is about";
+        standing: "Where it stands";
+        changed: "What changed";
+        why: "Why";
+        open_points: "Open points";
+        check: "Can you answer these?";
+        by_agent: "Agent";
+        by_person: "Person";
+        continue_session: "Continue session";
+        reading_sessions: "Reading the sessions …";
+        no_sessions: "No agent sessions in this project yet";
+        result: "Result";
+        commits_meanwhile: "Commits during this session";
+        files_edited: "Files edited";
+        no_files_edited: "None recorded. Edits through shell commands do not show up here.";
+        path_copied: "Path copied";
+        loading: "Looking for projects …";
+        results: "Results";
+        state_unreadable: "State could not be read";
+        language: "Language";
+        ctrl_key: "Ctrl";
+        space_key: "Space";
+        no_matches: "No matches";
+        no_matches_hint: "Try a shorter name or part of the path.";
+        no_projects: "No projects yet";
+        no_projects_hint: "Open one in VS Code, or choose folders to search in the settings.";
+        pinned: "Pinned";
+        recent: "Recently opened";
+        found: "Found";
+        folder: "Folder";
+        workspace: "Workspace";
+        sessions_and_summaries: "New sessions and summaries";
+        everything_committed: "everything committed";
+        just_now: "just now";
+        pins_unreadable: "The file with your pins could not be read";
+        no_terminal: "No known terminal was found";
+        autostart_failed: "Starting at login could not be changed";
+        no_icons: "This desktop shows no such icons";
+        no_background: "Codepick cannot stay in the background";
+        notes_unreadable: "Codepick's notes could not be read";
+        not_saved: "This could not be saved";
+        no_git: "Git could not be started";
+    }
+    functions {
+        fn commits(count: usize, capped: bool, since_understood: bool) {
+            let since = if since_understood { "Since you last confirmed" } else { "Last 14 days" };
+            let least = if capped { "at least " } else { "" };
+            format!("{since} ({least}{})", counted(count, "commit", "commits"))
+        }
+        fn sessions_and_summaries_by(agent: &str) {
+            format!("New sessions; summaries by {agent}")
+        }
+        fn renew_summaries_hint(agent: &str) {
+            format!("When Codepick opens, commit texts, file names and session excerpts of up to two active projects go to {agent}. Uses its quota.")
+        }
+        fn new_session_with(agent: &str) {
+            format!("New session with {agent}")
+        }
+        fn more(count: usize) {
+            format!("and {count} more")
+        }
+        fn you_said(text: &str) {
+            format!("You: {text}")
+        }
+        fn agent_said(text: &str) {
+            format!("Agent: {text}")
+        }
+        fn summary_offer(agent: &str) {
+            format!("“Summarize” sends commit texts, file names and session excerpts to {agent}.")
+        }
+        fn summarizing(agent: &str) {
+            format!("{agent} is summarizing, usually less than a minute …")
+        }
+        fn summary_origin(agent: &str, when: &str, outdated: bool) {
+            let hint = if outdated { "Outdated: something changed since then." } else { "It may contain mistakes." };
+            format!("AI summary by {agent}, {when}. {hint}")
+        }
+        fn next_step_is(text: &str) {
+            format!("Next: {text}")
+        }
+        fn requests(count: u32) {
+            format!("What you asked for ({})", counted(count, "request", "requests"))
+        }
+        fn waiting(agent: &str) {
+            format!("{agent} is waiting for an answer")
+        }
+        fn much_changed(project: &str) {
+            format!("Much has changed in {project}")
+        }
+        fn not_confirmed(count: usize, capped: bool, outdated: bool) {
+            let least = if capped { "At least " } else { "" };
+            let briefing = if outdated { " The briefing is outdated." } else { "" };
+            let commits = counted(count, "agent commit", "agent commits");
+            format!("{least}{commits} you have not confirmed yet.{briefing}")
+        }
+        fn new_briefing(project: &str) {
+            format!("New briefing for {project}")
+        }
+        fn projects_counted(count: usize) {
+            counted(count, "project", "projects")
+        }
+        fn last_commit(subject: &str) {
+            format!("Last commit: {subject}")
+        }
+        fn unseen(count: u32, capped: bool) {
+            let commits = counted(count, "new agent commit", "new agent commits");
+            if capped { format!("more than {commits}") } else { commits }
+        }
+        fn dirty(count: u32) {
+            counted(count, "uncommitted change", "uncommitted changes")
+        }
+        fn ahead(count: u32) {
+            counted(count, "commit not pushed", "commits not pushed")
+        }
+        fn minutes_ago(count: i64) {
+            counted(count, "minute ago", "minutes ago")
+        }
+        fn hours_ago(count: i64) {
+            counted(count, "hour ago", "hours ago")
+        }
+        fn days_ago(count: i64) {
+            counted(count, "day ago", "days ago")
+        }
+        fn missing(name: &str) {
+            format!("{name} is missing")
+        }
+        fn not_started(name: &str, reason: &str) {
+            format!("{name} could not be started: {reason}")
+        }
+        fn history_unreadable(editor: &str) {
+            format!("The history of {editor} could not be read")
+        }
+        fn sessions_unreadable(agent: &str) {
+            format!("Some sessions of {agent} could not be read")
+        }
+        fn not_continued(agent: &str) {
+            format!("This session of {agent} cannot be continued")
+        }
+        fn folder_unreadable(path: &str) {
+            format!("{path} could not be searched")
+        }
+        fn shortcut_invalid(keys: &str) {
+            format!("“{keys}” cannot be a shortcut")
+        }
+        fn shortcut_unavailable(keys: &str) {
+            format!("{keys} is not available, another program may use it")
+        }
+        fn reported(name: &str, reason: &str) {
+            format!("{name} reported: {reason}")
+        }
+        fn no_summary(agent: &str) {
+            format!("{agent} did not answer with a summary")
+        }
+        fn pins_not_saved(reason: &str) {
+            format!("Pins could not be saved: {reason}")
+        }
+    }
+}

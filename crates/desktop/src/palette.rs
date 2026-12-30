@@ -86,11 +86,8 @@ impl Palette {
         cx: &mut Context<Self>,
     ) -> Self {
         let search = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).placeholder(wording::SEARCH_PLACEHOLDER);
-            input.set_accessibility(
-                InputAccessibility::new(Some(Role::SearchInput))
-                    .with_label(Some(wording::SEARCH_LABEL.into())),
-            );
+            let mut input = InputState::new(window, cx);
+            name_search(&mut input, window, cx);
             input
         });
         let subscriptions = [
@@ -118,23 +115,33 @@ impl Palette {
                     this.summarized(project, briefing.as_deref(), cx);
                 }
             }),
-            cx.subscribe(&settings, |this, _, event, cx| match event {
-                SettingsEvent::Changed(change) => {
-                    this.notice = None;
-                    this.store.update(cx, |store, cx| match change {
-                        // Its sessions come or go, and projects with them.
-                        Change::UseAgent { .. } => store.refresh(cx),
-                        Change::SearchIn { .. } | Change::FromSessions(_) => store.discover(cx),
-                        Change::Hide { .. } => store.reload(cx),
-                        _ => {}
-                    });
-                    if matches!(change, Change::Hide { hidden: true, .. }) {
-                        this.tell(wording::HIDDEN, cx);
+            cx.subscribe_in(
+                &settings,
+                window,
+                |this, _, event, window, cx| match event {
+                    SettingsEvent::Changed(change) => {
+                        this.notice = None;
+                        this.store.update(cx, |store, cx| match change {
+                            // Its sessions come or go, and projects with them.
+                            Change::UseAgent { .. } => store.refresh(cx),
+                            Change::SearchIn { .. } | Change::FromSessions(_) => store.discover(cx),
+                            // The search goes by what the list says.
+                            Change::Hide { .. } | Change::Language(_) => store.reload(cx),
+                            _ => {}
+                        });
+                        if matches!(change, Change::Language(_)) {
+                            this.search
+                                .update(cx, |search, cx| name_search(search, window, cx));
+                            cx.refresh_windows();
+                        }
+                        if matches!(change, Change::Hide { hidden: true, .. }) {
+                            this.tell(wording::texts().hidden, cx);
+                        }
+                        cx.notify();
                     }
-                    cx.notify();
-                }
-                SettingsEvent::Failed(failure) => this.tell(wording::failure(failure), cx),
-            }),
+                    SettingsEvent::Failed(failure) => this.tell(wording::failure(failure), cx),
+                },
+            ),
         ];
         settings.update(cx, SettingsStore::look_around);
         let mut palette = Self {
@@ -225,33 +232,33 @@ impl Palette {
             return;
         };
         let pin = if project.pinned() {
-            wording::UNPIN
+            wording::texts().unpin
         } else {
-            wording::PIN
+            wording::texts().pin
         };
         let mut items = vec![
-            MenuItem::new(wording::OPEN, Open),
-            MenuItem::new(wording::OPEN_IN_NEW_WINDOW, OpenInNewWindow),
-            MenuItem::new(wording::BRIEFING, ShowBriefing),
-            MenuItem::new(wording::SESSIONS, ShowSessions),
+            MenuItem::new(wording::texts().open, Open),
+            MenuItem::new(wording::texts().open_in_new_window, OpenInNewWindow),
+            MenuItem::new(wording::texts().briefing, ShowBriefing),
+            MenuItem::new(wording::texts().sessions, ShowSessions),
         ];
         let agents = self.settings.read(cx).agents();
         if let Some(agent) = agents.first() {
             items.push(MenuItem::new(wording::new_session_with(agent), StartAgent));
         }
         if agents.len() > 1 {
-            items.push(MenuItem::new(wording::CHOOSE_AGENT, ChooseAgent));
+            items.push(MenuItem::new(wording::texts().choose_agent, ChooseAgent));
         }
         items.extend([
             MenuItem::new(pin, TogglePin),
-            MenuItem::new(wording::REVEAL, Reveal),
-            MenuItem::new(wording::COPY_PATH, CopyPath),
+            MenuItem::new(wording::texts().reveal, Reveal),
+            MenuItem::new(wording::texts().copy_path, CopyPath),
         ]);
         if !project.pinned() {
-            items.push(MenuItem::new(wording::HIDE, Hide));
+            items.push(MenuItem::new(wording::texts().hide, Hide));
         }
-        items.push(MenuItem::new(wording::SETTINGS, ShowSettings));
-        items.push(MenuItem::new(wording::QUIT, Quit));
+        items.push(MenuItem::new(wording::texts().settings, ShowSettings));
+        items.push(MenuItem::new(wording::texts().quit, Quit));
         self.show_menu(items, window, cx);
     }
 
@@ -277,7 +284,7 @@ impl Palette {
     fn choose_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let agents = self.settings.read(cx).agents();
         if agents.is_empty() {
-            self.tell(wording::NO_AGENT, cx);
+            self.tell(wording::texts().no_agent, cx);
         } else if self.selected().is_some() {
             let items = agents.into_iter().map(|agent| {
                 MenuItem::new(
@@ -299,7 +306,7 @@ impl Palette {
             .into_iter()
             .find(|agent| id.is_none_or(|id| agent.id == id));
         let Some(agent) = agent else {
-            self.tell(wording::NO_AGENT, cx);
+            self.tell(wording::texts().no_agent, cx);
             return;
         };
         let starting = self.store.read(cx).start_agent(project, agent, cx);
@@ -359,7 +366,7 @@ impl Palette {
             return;
         };
         if project.pinned() {
-            self.tell(wording::UNPIN_FIRST, cx);
+            self.tell(wording::texts().unpin_first, cx);
             return;
         }
         let change = Change::Hide {
@@ -378,7 +385,7 @@ impl Palette {
             project: None,
             _subscriptions: vec![
                 cx.subscribe(&view, |this, _, _: &NoFolderDialog, cx| {
-                    this.tell(wording::NO_FOLDER_DIALOG, cx);
+                    this.tell(wording::texts().no_folder_dialog, cx);
                 }),
                 cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
                     this.close_page(window, cx);
@@ -457,7 +464,7 @@ impl Palette {
                         Ok(()) => {
                             this.close_page(window, cx);
                             this.store.update(cx, |store, cx| store.reload(cx));
-                            this.tell(wording::MARKED_UNDERSTOOD, cx);
+                            this.tell(wording::texts().marked_understood, cx);
                         }
                         Err(failure) => this.tell(wording::failure(&failure), cx),
                     })
@@ -523,7 +530,7 @@ impl Palette {
                     .text_color(theme.dim)
                     .child(wording::project_count(self.results.len())),
             )
-            .child(Command::new(wording::CLOSE, Dismiss).keys_only())
+            .child(Command::new(wording::texts().close, Dismiss).keys_only())
     }
 
     fn render_list(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -542,7 +549,7 @@ impl Palette {
             .id("projects")
             .debug_selector(|| "projects".into())
             .role(Role::ListBox)
-            .aria_label(wording::PROJECTS)
+            .aria_label(wording::texts().projects)
             .flex_1()
             .min_h_0()
             .p(px(9.))
@@ -555,7 +562,9 @@ impl Palette {
             Some(Entry::Section(section)) => {
                 return row::heading(wording::section(*section), cx).into_any_element();
             }
-            Some(Entry::Matches) => return row::heading(wording::RESULTS, cx).into_any_element(),
+            Some(Entry::Matches) => {
+                return row::heading(wording::texts().results, cx).into_any_element();
+            }
             Some(Entry::Hit(hit)) => *hit,
             None => return div().into_any_element(),
         };
@@ -580,7 +589,7 @@ impl Palette {
         let (title, hint) = if store.is_loaded() {
             wording::empty(!store.items().is_empty())
         } else {
-            (wording::LOADING, "")
+            (wording::texts().loading, "")
         };
         div()
             .size_full()
@@ -700,28 +709,40 @@ impl Palette {
             )
             .map(|footer| match self.page.as_ref().map(|page| &page.view) {
                 Some(PageView::Sessions(_)) => footer
-                    .child(Command::new(wording::NEW_SESSION, StartAgent))
-                    .child(Command::new(wording::CONTINUE_SESSION, ContinueSession))
+                    .child(Command::new(wording::texts().new_session, StartAgent))
+                    .child(Command::new(
+                        wording::texts().continue_session,
+                        ContinueSession,
+                    ))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
-                    .child(Command::new(wording::BACK, Dismiss)),
+                    .child(Command::new(wording::texts().back, Dismiss)),
                 Some(PageView::Briefing(_)) => footer
-                    .child(Command::new(wording::SUMMARIZE, Summarize))
-                    .child(Command::new(wording::UNDERSTOOD, Understood))
+                    .child(Command::new(wording::texts().summarize, Summarize))
+                    .child(Command::new(wording::texts().understood, Understood))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
-                    .child(Command::new(wording::BACK, Dismiss)),
+                    .child(Command::new(wording::texts().back, Dismiss)),
                 Some(PageView::Settings(view)) => footer
                     .when(view.read(cx).can_change_keys(cx), |footer| {
-                        footer.child(Command::new(wording::CHANGE_KEYS, ChangeKeys))
+                        footer.child(Command::new(wording::texts().change_keys, ChangeKeys))
                     })
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
-                    .child(Command::new(wording::BACK, Dismiss)),
+                    .child(Command::new(wording::texts().back, Dismiss)),
                 None if self.results.is_empty() => footer,
                 None => footer
-                    .child(Command::new(wording::OPEN, Open))
+                    .child(Command::new(wording::texts().open, Open))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
-                    .child(Command::new(wording::ACTIONS, ShowActions)),
+                    .child(Command::new(wording::texts().actions, ShowActions)),
             })
     }
+}
+
+/// What the empty search field says, also to a screen reader.
+fn name_search(input: &mut InputState, window: &mut Window, cx: &mut Context<InputState>) {
+    input.set_placeholder(wording::texts().search_placeholder, window, cx);
+    input.set_accessibility(
+        InputAccessibility::new(Some(Role::SearchInput))
+            .with_label(Some(wording::texts().search_label.into())),
+    );
 }
 
 impl Render for Palette {
@@ -769,7 +790,7 @@ impl Render for Palette {
                 if let Some(project) = this.selected() {
                     let path = project.path.display().to_string();
                     cx.write_to_clipboard(ClipboardItem::new_string(path));
-                    this.tell(wording::PATH_COPIED, cx);
+                    this.tell(wording::texts().path_copied, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &Reveal, _, cx| {

@@ -151,7 +151,10 @@ impl SessionsView {
         let lines = |texts: &[String]| texts.iter().cloned().map(line).collect();
         let files = if session.files.is_empty() {
             let note = div().text_color(cx.theme().dim);
-            vec![note.child(wording::NO_FILES_EDITED).into_any_element()]
+            vec![
+                note.child(wording::texts().no_files_edited)
+                    .into_any_element(),
+            ]
         } else {
             lines(&session.files)
         };
@@ -164,16 +167,20 @@ impl SessionsView {
             part(wording::requests(session.turns), asks, cx),
         ];
         if !session.reply.is_empty() {
-            parts.push(part(wording::RESULT, vec![line(session.reply.clone())], cx));
+            parts.push(part(
+                wording::texts().result,
+                vec![line(session.reply.clone())],
+                cx,
+            ));
         }
         if !session.commits.is_empty() {
             parts.push(part(
-                wording::COMMITS_MEANWHILE,
+                wording::texts().commits_meanwhile,
                 lines(&session.commits),
                 cx,
             ));
         }
-        parts.push(part(wording::FILES_EDITED, files, cx));
+        parts.push(part(wording::texts().files_edited, files, cx));
         page::text(&self.page, parts)
     }
 
@@ -182,8 +189,8 @@ impl SessionsView {
         let sessions = self.sessions.as_deref().unwrap_or_default();
         let Some(selected) = self.selected() else {
             let text = match self.sessions {
-                None => wording::READING_SESSIONS,
-                Some(_) => wording::NO_SESSIONS,
+                None => wording::texts().reading_sessions,
+                Some(_) => wording::texts().no_sessions,
             };
             return page::message(text, cx);
         };
@@ -196,7 +203,7 @@ impl SessionsView {
                 div()
                     .id("sessions")
                     .role(Role::ListBox)
-                    .aria_label(wording::SESSIONS)
+                    .aria_label(wording::texts().sessions)
                     .track_scroll(&self.list)
                     .overflow_y_scroll()
                     .flex()
@@ -232,7 +239,11 @@ impl Render for SessionsView {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(page::header(self.project.clone(), wording::SESSIONS, cx))
+            .child(page::header(
+                self.project.clone(),
+                wording::texts().sessions,
+                cx,
+            ))
             .child(div().flex_1().min_h_0().child(self.render_body(cx)))
     }
 }

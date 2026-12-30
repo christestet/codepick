@@ -43,15 +43,15 @@ impl Window<'_> {
 fn arrows_choose_and_count_at_once(cx: &mut TestAppContext) {
     let mut window = Window::open(with_sessions(), cx);
     window.press("secondary-,");
-    window.go_to(wording::START_AT_LOGIN);
+    window.go_to(wording::texts().start_at_login);
     window.press("right");
     assert!(window.computer.options().starts_at_login);
-    window.go_to(wording::ICON);
+    window.go_to(wording::texts().icon);
     window.press("left");
     assert!(!*window.computer.icon.lock().unwrap());
     window.press("right");
     assert!(*window.computer.icon.lock().unwrap());
-    window.go_to(wording::PREFERRED_AGENT);
+    window.go_to(wording::texts().preferred_agent);
     window.press("right");
     assert_eq!(window.chosen().agent.as_deref(), Some("agent"));
     // There is nothing beyond the last one.
@@ -59,7 +59,7 @@ fn arrows_choose_and_count_at_once(cx: &mut TestAppContext) {
     assert_eq!(window.chosen().agent.as_deref(), Some("agent"));
     window.press("left");
     assert_eq!(window.chosen().agent, None);
-    window.go_to(wording::TERMINAL);
+    window.go_to(wording::texts().terminal);
     for expected in [Some("one"), Some("two"), None] {
         window.press("enter");
         assert_eq!(window.chosen().terminal.as_deref(), expected);
@@ -74,7 +74,7 @@ fn arrows_choose_and_count_at_once(cx: &mut TestAppContext) {
 fn details_of_notices_are_there_only_if_there_are_any(cx: &mut TestAppContext) {
     let mut window = Window::open(three(), cx);
     window.press("secondary-,");
-    window.go_to(wording::NOTIFY_WAITING);
+    window.go_to(wording::texts().notify_waiting);
     window.press("left");
     assert!(!window.chosen().notify_waiting && window.chosen().notify_review);
     window.press("up");
@@ -84,6 +84,27 @@ fn details_of_notices_are_there_only_if_there_are_any(cx: &mut TestAppContext) {
     window.press("down");
     window.press("left");
     assert!(!window.chosen().from_sessions);
+}
+
+#[gpui::test]
+fn another_language_counts_at_once(cx: &mut TestAppContext) {
+    let mut window = Window::open(with_history(), cx);
+    window.press("secondary-,");
+    window.go_to("Language");
+    window.press("right");
+    window.press("right");
+    assert_eq!(window.chosen().language.as_deref(), Some("de"));
+    // The page itself, and what a search goes by.
+    window.go_to("Sprache");
+    window.press("escape");
+    window.write("neuer agenten-commit");
+    assert_eq!(window.hits(), ["signal"]);
+    window.press("secondary-,");
+    window.go_to("Sprache");
+    window.press("left");
+    window.press("left");
+    assert_eq!(window.chosen().language, None);
+    window.go_to("Language");
 }
 
 #[gpui::test]
@@ -98,7 +119,7 @@ fn an_icon_the_desktop_cannot_show_is_not_chosen(cx: &mut TestAppContext) {
     };
     let mut window = Window::open(computer, cx);
     window.press("secondary-,");
-    window.go_to(wording::ICON);
+    window.go_to(wording::texts().icon);
     window.press("right");
     let notice = window.notice().unwrap();
     assert!(notice.starts_with("This desktop shows no such icons · #"));
@@ -233,7 +254,7 @@ fn a_folder_that_is_searched_brings_its_projects(cx: &mut TestAppContext) {
 fn any_other_folder_can_be_chosen(cx: &mut TestAppContext) {
     let mut window = Window::open(three(), cx);
     window.press("secondary-,");
-    window.go_to(wording::OTHER_FOLDER);
+    window.go_to(wording::texts().other_folder);
     // Changed one's mind first.
     window.press("enter");
     window.cx.simulate_path_prompt_response(|_| None);

@@ -43,7 +43,10 @@ pub fn project_row(
             };
             (Some(wording::state(state, now)), color)
         }
-        (None, Inspection::Failed(_)) => (Some(wording::STATE_UNREADABLE.to_owned()), theme.warn),
+        (None, Inspection::Failed(_)) => (
+            Some(wording::texts().state_unreadable.to_owned()),
+            theme.warn,
+        ),
         (None, Inspection::Pending | Inspection::NoRepository) => {
             (session.map(|s| wording::session_origin(s, now)), theme.dim)
         }

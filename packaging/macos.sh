@@ -32,6 +32,8 @@ cat >"$new/Info.plist" <<XML
 	<key>CFBundleName</key><string>Codepick</string>
 	<key>CFBundleExecutable</key><string>codepick-desktop</string>
 	<key>CFBundleIconFile</key><string>codepick</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleLocalizations</key><array><string>en</string><string>de</string></array>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$version</string>
 	<key>CFBundleVersion</key><string>$version</string>

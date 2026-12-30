@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use codepick_core::Preferences;
 use codepick_system::{
     AgentSummarizer, AgentTranscripts, Choices, GitInspector, Instance, NoteFiles, ProgramLauncher,
     ProjectCatalog, SettingsFile, Shortcut, Tray, TrayLook,
@@ -179,9 +180,6 @@ fn tray_look(cx: &App) -> Option<TrayLook> {
     }
     let size = drawn.size(0);
     Some(TrayLook {
-        open: wording::TRAY_OPEN,
-        settings: wording::TRAY_SETTINGS,
-        quit: wording::QUIT,
         pixels,
         width: size.width.0 as u32,
         height: size.height.0 as u32,
@@ -239,6 +237,7 @@ pub fn init(cx: &mut App) {
 pub fn services() -> Services {
     let choices = Choices::default();
     let preferences = Arc::new(SettingsFile::new(choices.clone()));
+    wording::speak(choices.get().language.as_deref(), &preferences.languages());
     let transcripts = Arc::new(AgentTranscripts::new(choices.clone()));
     Services {
         catalog: Arc::new(ProjectCatalog::new(transcripts.clone(), choices.clone())),

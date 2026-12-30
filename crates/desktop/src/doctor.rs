@@ -170,7 +170,7 @@ pub fn try_summary(services: &Services) -> Report {
             .agent()
             .ok_or(Error::SummarizerMissing)?;
         report.line(format_args!("agent     {}", agent.name));
-        let request = briefing.request(wording::LANGUAGE);
+        let request = briefing.request(wording::texts().for_agents);
         let answer = services.summarizer.ask(agent, &request)?;
         briefing.summarized(&answer, agent, unix_now())
     });

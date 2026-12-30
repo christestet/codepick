@@ -1,197 +1,164 @@
-//! Every sentence the window shows. The core returns facts, here they become text; a
-//! translation will hook in here and nowhere else.
+//! Every sentence the window shows. The core returns facts, here they become text.
+//!
+//! Each language is one file with all [`Texts`]; the compiler finds what is missing. What
+//! is the same in all of them, such as which facts to tell, is decided here.
 
+mod english;
+mod german;
+
+use std::fmt::Display;
 use std::path::Path;
 
 use codepick_core::{About, Agent, Error, Kind, Notice, ProjectState, Section, Session, Summary};
+use codepick_system::TrayTexts;
+
+pub use english::{ENGLISH, Texts};
+use german::GERMAN;
 
 use crate::trace::Failure;
 
-pub const SEARCH_PLACEHOLDER: &str = "Search project, task or state …";
-pub const SEARCH_LABEL: &str = "Search projects or paths";
-pub const PROJECTS: &str = "Projects";
-pub const OPEN: &str = "Open";
-pub const OPEN_IN_NEW_WINDOW: &str = "Open in new window";
-pub const PIN: &str = "Pin";
-pub const UNPIN: &str = "Unpin";
-pub const REVEAL: &str = if cfg!(target_os = "macos") {
-    "Show in Finder"
-} else {
-    "Show in file manager"
-};
-pub const COPY_PATH: &str = "Copy path";
-pub const ACTIONS: &str = "Actions";
-pub const CLOSE: &str = "Close";
-pub const BACK: &str = "Back";
-pub const SETTINGS: &str = "Settings";
-pub const GENERAL: &str = "General";
-pub const SHORTCUT: &str = "Shortcut everywhere";
-pub const SHORTCUT_HINT: &str = "Calls Codepick from any program";
-pub const SHORTCUT_OF_DESKTOP: &str =
-    "Wayland leaves this to the desktop: bind a key to codepick-desktop there";
-pub const CHANGE_KEYS: &str = "Other shortcut";
-pub const PRESS_KEYS: &str = "Press the new keys, or Esc …";
-pub const START_AT_LOGIN: &str = "Start at login";
-pub const START_AT_LOGIN_HINT: &str = "In the background, without a window";
-pub const ICON: &str = if cfg!(target_os = "macos") {
-    "Icon in the menu bar"
-} else {
-    "Icon in the panel"
-};
-pub const ICON_HINT: &str = "Opens Codepick, or ends it";
-pub const NOTICES: &str = "Notifications";
-pub const NOTIFY: &str = "Tell me what is new";
-pub const NOTIFY_HINT: &str = "Also while no window is open";
-pub const NOTIFY_NEEDS_APP: &str = "macOS wants Codepick.app for this";
-pub const NOTIFY_WAITING: &str = "An agent is waiting";
-pub const NOTIFY_WAITING_HINT: &str = "For more than ten minutes";
-pub const NOTIFY_REVIEW: &str = "Agents changed much";
-pub const NOTIFY_REVIEW_HINT: &str = "At most once a day for a project";
-pub const NOTIFY_SUMMARY: &str = "A summary is ready";
-pub const NOTIFY_SUMMARY_HINT: &str = "Unless you have seen it already";
-pub const RENEW_SUMMARIES: &str = "Summarize by itself";
-pub const HELLO: &str = "Codepick keeps an eye on your agents";
-pub const HELLO_HINT: &str =
-    "It tells you here when one is waiting for you. The settings turn this off.";
-pub const SHOW_SESSION: &str = "Show session";
-pub const OPEN_BRIEFING: &str = "Open briefing";
-pub const TRAY_OPEN: &str = "Search projects …";
-pub const TRAY_SETTINGS: &str = "Settings …";
-pub const FIND_PROJECTS: &str = "Find projects";
-pub const FROM_SESSIONS: &str = "Where agents worked";
-pub const FROM_SESSIONS_HINT: &str = "Git projects, from their sessions";
-pub const OTHER_FOLDER: &str = "Another folder";
-pub const OTHER_FOLDER_HINT: &str = "Searched three levels deep";
-pub const CHOOSE_FOLDER: &str = "Choose …";
-pub const SEARCH_HERE: &str = "Search here";
-pub const FOLDER_MISSING: &str = "Not there at the moment";
-pub const HIDE: &str = "Hide from the list";
-pub const HIDDEN: &str = "Hidden. The settings bring it back.";
-pub const UNPIN_FIRST: &str = "Unpin it first";
-pub const HIDDEN_PROJECTS: &str = "Hidden projects";
-pub const SHOW_AGAIN: &str = "Show again";
-pub const NO_FOLDER_DIALOG: &str = "The desktop cannot show a dialog for folders";
-pub const AGENTS: &str = "Coding agents";
-pub const PREFERRED_AGENT: &str = "Preferred agent";
-pub const NEW_SESSION: &str = "New session";
-pub const CHOOSE_AGENT: &str = "New session with …";
-pub const NO_AGENT: &str = "No coding agent found, see the settings";
-pub const TERMINAL: &str = "Terminal";
-pub const TERMINAL_HINT: &str = "In which agents run";
-pub const AGENTS_USED: &str = "Show sessions of";
-pub const AUTOMATIC: &str = "Automatic";
-pub const ON: &str = "On";
-pub const OFF: &str = "Off";
-pub const QUIT: &str = "Quit Codepick";
-pub const SESSIONS: &str = "Agent sessions";
-pub const BRIEFING: &str = "Briefing";
-pub const SUMMARIZE: &str = "Summarize";
-pub const UNDERSTOOD: &str = "Understood";
-pub const MARKED_UNDERSTOOD: &str = "Marked as understood";
-pub const READING_STATE: &str = "Reading the state of the project …";
-pub const NOTHING_NEW: &str = "No new commits and no agent session in this project";
-pub const NO_SUMMARIZER: &str = "Install Claude Code or Codex for AI summaries.";
-pub const NEXT_STEP: &str = "Next step";
-pub const GOAL: &str = "What this is about";
-pub const STANDING: &str = "Where it stands";
-pub const CHANGED: &str = "What changed";
-pub const WHY: &str = "Why";
-pub const OPEN_POINTS: &str = "Open points";
-pub const CHECK: &str = "Can you answer these?";
-pub const BY_AGENT: &str = "Agent";
-pub const BY_PERSON: &str = "Person";
-/// What agents write their summaries in: the language of this window.
-pub const LANGUAGE: &str = "English";
+/// The first one is for all who speak none of them.
+pub static LANGUAGES: [&Texts; 2] = [&ENGLISH, &GERMAN];
+
+/// Makes [`Texts`] from the English ones, so that each is named only there. A text with
+/// something to fill in is a function: other languages may need another order or plural.
+macro_rules! texts_and_english {
+    (
+        texts { $($(#[$about:meta])* $name:ident: $text:expr;)* }
+        functions { $(fn $function:ident($($argument:ident: $kind:ty),*) $body:block)* }
+    ) => {
+        pub struct Texts {
+            $($(#[$about])* pub $name: &'static str,)*
+            $(pub $function: fn($($kind),*) -> String,)*
+        }
+
+        pub static ENGLISH: Texts = Texts {
+            $($name: $text,)*
+            $($function: |$($argument: $kind),*| $body,)*
+        };
+    };
+}
+use texts_and_english;
+
+/// Position in [`LANGUAGES`]. Tests run at the same time, so each has its own.
+mod current {
+    #[cfg(not(test))]
+    static CURRENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    #[cfg(test)]
+    thread_local!(static CURRENT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+    #[cfg(not(test))]
+    pub fn get() -> usize {
+        CURRENT.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    #[cfg(not(test))]
+    pub fn set(language: usize) {
+        CURRENT.store(language, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub fn get() -> usize {
+        CURRENT.get()
+    }
+
+    #[cfg(test)]
+    pub fn set(language: usize) {
+        CURRENT.set(language);
+    }
+}
+
+/// The texts in the current language.
+pub fn texts() -> &'static Texts {
+    LANGUAGES[current::get()]
+}
+
+/// From now on in the language the user chose, else the first of the system's languages
+/// that there is. Texts on screen have to be drawn again.
+pub fn speak(chosen: Option<&str>, of_system: &[String]) {
+    let language = position(chosen, of_system);
+    current::set(language);
+    tracing::info!(language = LANGUAGES[language].code, "speaking");
+}
+
+fn position(chosen: Option<&str>, of_system: &[String]) -> usize {
+    let wanted = chosen
+        .into_iter()
+        .chain(of_system.iter().map(String::as_str));
+    let mut found = wanted.filter_map(|wanted| {
+        // `de-AT` and `de_AT` are `de`.
+        let code = wanted.split(['-', '_']).next().unwrap_or(wanted);
+        LANGUAGES
+            .iter()
+            .position(|language| language.code.eq_ignore_ascii_case(code))
+    });
+    found.next().unwrap_or(0)
+}
+
+pub fn tray() -> TrayTexts {
+    TrayTexts {
+        open: texts().tray_open,
+        settings: texts().tray_settings,
+        quit: texts().quit,
+    }
+}
 
 pub fn commits(count: usize, capped: bool, since_understood: bool) -> String {
-    let start = if since_understood {
-        "Since you last confirmed"
-    } else {
-        "Last 14 days"
-    };
-    let more = if capped { "at least " } else { "" };
-    let count = counted(count as u64, "commit", "commits");
-    format!("{start} ({more}{count})")
+    (texts().commits)(count, capped, since_understood)
 }
 
 /// What the preferred agent is for. `summarizer` is who does what it cannot.
 pub fn preferred_agent_hint(summarizer: Option<&Agent>) -> String {
     match summarizer {
-        None => "New sessions and summaries".to_owned(),
-        Some(agent) => format!("New sessions; summaries by {}", agent.name),
+        None => texts().sessions_and_summaries.to_owned(),
+        Some(agent) => (texts().sessions_and_summaries_by)(agent.name),
     }
 }
 
 /// What is sent to whom, and when, before the user turns it on.
 pub fn renew_summaries_hint(agent: Option<&Agent>) -> String {
-    agent.map_or_else(
-        || NO_SUMMARIZER.to_owned(),
-        |agent| {
-            format!(
-                "When Codepick opens, commit texts, file names and session excerpts of up to two \
-                 active projects go to {}. Uses its quota.",
-                agent.name
-            )
-        },
-    )
+    match agent {
+        None => texts().no_summarizer.to_owned(),
+        Some(agent) => (texts().renew_summaries_hint)(agent.name),
+    }
 }
 
 pub fn new_session_with(agent: &Agent) -> String {
-    format!("New session with {}", agent.name)
+    (texts().new_session_with)(agent.name)
 }
 
 pub fn more(count: usize) -> String {
-    format!("and {count} more")
+    (texts().more)(count)
 }
 
 pub fn you_said(text: &str) -> String {
-    format!("You: {text}")
+    (texts().you_said)(text)
 }
 
 pub fn agent_said(text: &str) -> String {
-    format!("Agent: {text}")
+    (texts().agent_said)(text)
 }
 
 pub fn summary_offer(agent: &Agent) -> String {
-    format!(
-        "“{SUMMARIZE}” sends commit texts, file names and session excerpts to {}.",
-        agent.name
-    )
+    (texts().summary_offer)(agent.name)
 }
 
 pub fn summarizing(agent: &Agent) -> String {
-    format!(
-        "{} is summarizing, usually less than a minute …",
-        agent.name
-    )
+    (texts().summarizing)(agent.name)
 }
 
 pub fn summary_origin(summary: &Summary, outdated: bool, now: i64) -> String {
     let by = codepick_system::agents().find(|agent| agent.id == summary.by);
     let by = by.map_or(&*summary.by, |agent| agent.name);
-    let hint = if outdated {
-        "Outdated: something changed since then."
-    } else {
-        "It may contain mistakes."
-    };
-    format!("AI summary by {by}, {}. {hint}", ago(now - summary.at))
+    (texts().summary_origin)(by, &ago(now - summary.at), outdated)
 }
 
 pub fn next_step(text: &str) -> String {
-    format!("Next: {text}")
+    (texts().next_step_is)(text)
 }
-pub const CONTINUE_SESSION: &str = "Continue session";
-pub const READING_SESSIONS: &str = "Reading the sessions …";
-pub const NO_SESSIONS: &str = "No agent sessions in this project yet";
-pub const RESULT: &str = "Result";
-pub const COMMITS_MEANWHILE: &str = "Commits during this session";
-pub const FILES_EDITED: &str = "Files edited";
-pub const NO_FILES_EDITED: &str =
-    "None recorded. Edits through shell commands do not show up here.";
 
 pub fn requests(count: u32) -> String {
-    let requests = counted(count.into(), "request", "requests");
-    format!("What you asked for ({requests})")
+    (texts().requests)(count)
 }
 
 /// Who held a session, and when.
@@ -208,25 +175,16 @@ pub fn notice(notice: &Notice) -> (String, String) {
             commits,
             capped,
             outdated,
-        } => {
-            let more = if *capped { "At least " } else { "" };
-            let count = counted(*commits as u64, "agent commit", "agent commits");
-            let briefing = if *outdated {
-                " The briefing is outdated."
-            } else {
-                ""
-            };
-            (
-                format!("Much has changed in {project}"),
-                format!("{more}{count} you have not confirmed yet.{briefing}"),
-            )
-        }
-        About::Summary { next } => (format!("New briefing for {project}"), next_step(next)),
+        } => (
+            (texts().much_changed)(project),
+            (texts().not_confirmed)(*commits, *capped, *outdated),
+        ),
+        About::Summary { next } => ((texts().new_briefing)(project), next_step(next)),
     }
 }
 
 fn waiting(session: &Session) -> String {
-    format!("{} is waiting for an answer", session.agent.name)
+    (texts().waiting)(session.agent.name)
 }
 
 /// What a search finds a session by.
@@ -243,43 +201,34 @@ pub fn session(session: &Session) -> String {
 pub fn waits(session: &Session, now: i64) -> String {
     format!("{} · {}", waiting(session), ago(now - session.at))
 }
-pub const PATH_COPIED: &str = "Path copied";
-pub const LOADING: &str = "Looking for projects …";
 
 /// Title and hint of an empty list.
 pub fn empty(any_projects: bool) -> (&'static str, &'static str) {
     if any_projects {
-        ("No matches", "Try a shorter name or part of the path.")
+        (texts().no_matches, texts().no_matches_hint)
     } else {
-        (
-            "No projects yet",
-            "Open one in VS Code, or choose folders to search in the settings.",
-        )
+        (texts().no_projects, texts().no_projects_hint)
     }
 }
 
 pub fn section(section: Section) -> &'static str {
     match section {
-        Section::Pinned => "Pinned",
-        Section::Recent => "Recently opened",
-        Section::Found => "Found",
+        Section::Pinned => texts().pinned,
+        Section::Recent => texts().recent,
+        Section::Found => texts().found,
     }
 }
 
-pub const RESULTS: &str = "Results";
-
 pub fn kind(kind: Kind) -> &'static str {
     match kind {
-        Kind::Folder => "Folder",
-        Kind::Workspace => "Workspace",
+        Kind::Folder => texts().folder,
+        Kind::Workspace => texts().workspace,
     }
 }
 
 pub fn project_count(count: usize) -> String {
-    counted(count as u64, "project", "projects")
+    (texts().projects_counted)(count)
 }
-
-pub const STATE_UNREADABLE: &str = "State could not be read";
 
 /// The number leads to the log, see [`crate::trace`].
 pub fn failure(failure: &Failure) -> String {
@@ -287,39 +236,31 @@ pub fn failure(failure: &Failure) -> String {
 }
 
 fn error(error: &Error) -> String {
+    let texts = texts();
     match error {
-        Error::EditorMissing { name } => format!("{name} is missing"),
-        Error::LaunchFailed { name, reason } => format!("{name} could not be started: {reason}"),
-        Error::HistoryUnreadable { editor, .. } => {
-            format!("The history of {editor} could not be read")
-        }
-        Error::PinsUnreadable { .. } => "The file with your pins could not be read".to_owned(),
-        Error::SessionsUnreadable { agent, .. } => {
-            format!("Some sessions of {agent} could not be read")
-        }
-        Error::AgentMissing { name } => format!("{name} is missing"),
-        Error::TerminalMissing => "No known terminal was found".to_owned(),
-        Error::SessionIdInvalid { agent } => {
-            format!("This session of {agent} cannot be continued")
-        }
-        Error::AutostartFailed { .. } => "Starting at login could not be changed".to_owned(),
-        Error::TrayUnavailable { .. } => "This desktop shows no such icons".to_owned(),
+        Error::EditorMissing { name } | Error::AgentMissing { name } => (texts.missing)(name),
+        Error::LaunchFailed { name, reason } => (texts.not_started)(name, reason),
+        Error::HistoryUnreadable { editor, .. } => (texts.history_unreadable)(editor),
+        Error::PinsUnreadable { .. } => texts.pins_unreadable.to_owned(),
+        Error::SessionsUnreadable { agent, .. } => (texts.sessions_unreadable)(agent),
+        Error::TerminalMissing => texts.no_terminal.to_owned(),
+        Error::SessionIdInvalid { agent } => (texts.not_continued)(agent),
+        Error::AutostartFailed { .. } => texts.autostart_failed.to_owned(),
+        Error::TrayUnavailable { .. } => texts.no_icons.to_owned(),
         Error::FolderUnreadable { path, .. } => {
-            format!("{} could not be searched", path.display())
+            (texts.folder_unreadable)(&path.display().to_string())
         }
-        Error::InstanceUnclear { .. } => "Codepick cannot stay in the background".to_owned(),
-        Error::ShortcutInvalid { keys, .. } => format!("“{keys}” cannot be a shortcut"),
-        Error::ShortcutUnavailable { keys, .. } => {
-            format!("{keys} is not available, another program may use it")
-        }
-        Error::NotesUnreadable { .. } => "Codepick's notes could not be read".to_owned(),
-        Error::NotesNotSaved { .. } => "This could not be saved".to_owned(),
-        Error::SummarizerMissing => NO_SUMMARIZER.to_owned(),
-        Error::SummaryFailed { agent, reason } => format!("{agent} reported: {reason}"),
-        Error::SummaryInvalid { agent } => format!("{agent} did not answer with a summary"),
-        Error::PinsNotSaved { reason } => format!("Pins could not be saved: {reason}"),
-        Error::GitUnavailable { .. } => "Git could not be started".to_owned(),
-        Error::GitFailed { reason, .. } => format!("Git reported: {reason}"),
+        Error::InstanceUnclear { .. } => texts.no_background.to_owned(),
+        Error::ShortcutInvalid { keys, .. } => (texts.shortcut_invalid)(keys),
+        Error::ShortcutUnavailable { keys, .. } => (texts.shortcut_unavailable)(keys),
+        Error::NotesUnreadable { .. } => texts.notes_unreadable.to_owned(),
+        Error::NotesNotSaved { .. } => texts.not_saved.to_owned(),
+        Error::SummarizerMissing => texts.no_summarizer.to_owned(),
+        Error::SummaryFailed { agent, reason } => (texts.reported)(agent, reason),
+        Error::SummaryInvalid { agent } => (texts.no_summary)(agent),
+        Error::PinsNotSaved { reason } => (texts.pins_not_saved)(reason),
+        Error::GitUnavailable { .. } => texts.no_git.to_owned(),
+        Error::GitFailed { reason, .. } => (texts.reported)("Git", reason),
     }
 }
 
@@ -342,56 +283,41 @@ pub fn details(state: &ProjectState) -> String {
 }
 
 pub fn last_commit(subject: &str) -> String {
-    format!("Last commit: {subject}")
+    (texts().last_commit)(subject)
 }
 
 fn facts(state: &ProjectState) -> Vec<String> {
     let mut parts = Vec::new();
     if state.unseen > 0 {
-        let commits = counted(state.unseen.into(), "new agent commit", "new agent commits");
-        parts.push(if state.capped {
-            format!("more than {commits}")
-        } else {
-            commits
-        });
+        parts.push((texts().unseen)(state.unseen, state.capped));
     }
     if state.dirty > 0 {
-        parts.push(counted(
-            state.dirty.into(),
-            "uncommitted change",
-            "uncommitted changes",
-        ));
+        parts.push((texts().dirty)(state.dirty));
     }
     if state.ahead > 0 {
-        parts.push(counted(
-            state.ahead.into(),
-            "commit not pushed",
-            "commits not pushed",
-        ));
+        parts.push((texts().ahead)(state.ahead));
     }
     if parts.is_empty() && state.last_commit.is_some() {
-        parts.push("everything committed".to_owned());
+        parts.push(texts().everything_committed.to_owned());
     }
     parts
 }
 
-/// How many of the projects in the list are in a folder.
-pub fn projects_here(count: usize) -> String {
-    counted(count as u64, "project", "projects")
-}
-
-fn counted(count: u64, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
+/// For languages in which only one is singular.
+fn counted<N: Copy + Display + PartialEq + From<bool>>(count: N, one: &str, many: &str) -> String {
+    format!(
+        "{count} {}",
+        if count == N::from(true) { one } else { many }
+    )
 }
 
 fn ago(seconds: i64) -> String {
-    let (count, one, many) = match seconds.max(0) {
-        0..90 => return "just now".to_owned(),
-        s @ 90..5400 => ((s + 30) / 60, "minute ago", "minutes ago"),
-        s @ 5400..129_600 => ((s + 1800) / 3600, "hour ago", "hours ago"),
-        s => ((s + 43_200) / 86_400, "day ago", "days ago"),
-    };
-    counted(count as u64, one, many)
+    match seconds.max(0) {
+        0..90 => texts().just_now.to_owned(),
+        s @ 90..5400 => (texts().minutes_ago)((s + 30) / 60),
+        s @ 5400..129_600 => (texts().hours_ago)((s + 1800) / 3600),
+        s => (texts().days_ago)((s + 43_200) / 86_400),
+    }
 }
 
 /// `~/Work/atlas` instead of the full path.
@@ -428,6 +354,46 @@ mod tests {
         );
         assert!(details(&project).starts_with("main · 1 new"));
         assert_eq!(state(&ProjectState::default(), 0), "");
+    }
+
+    #[test]
+    fn the_first_language_there_is_counts() {
+        let position = |chosen, of_system: &[&str]| {
+            let of_system: Vec<_> = of_system.iter().map(ToString::to_string).collect();
+            LANGUAGES[position(chosen, &of_system)].code
+        };
+        assert_eq!(position(None, &["de-AT", "en-US"]), "de");
+        assert_eq!(position(None, &["en-GB", "de-DE"]), "en");
+        assert_eq!(position(None, &["fr-FR", "de_DE"]), "de");
+        assert_eq!(position(None, &["C"]), "en");
+        assert_eq!(position(None, &[]), "en");
+        assert_eq!(position(Some("de"), &["en-US"]), "de");
+        // From a version that had more.
+        assert_eq!(position(Some("fr"), &["de-DE"]), "de");
+    }
+
+    #[test]
+    fn german_has_its_own_order_and_plural() {
+        speak(Some("de"), &[]);
+        assert_eq!(ago(100), "vor 2 Minuten");
+        assert_eq!(ago(86_400 * 2), "vor 2 Tagen");
+        assert_eq!(ago(3600 + 1800), "vor 2 Stunden");
+        assert_eq!((texts().days_ago)(1), "vor 1 Tag");
+        assert_eq!(
+            (texts().not_confirmed)(1, false, true),
+            "1 Agenten-Commit, den du noch nicht bestätigt hast. Das Briefing ist veraltet."
+        );
+        assert_eq!(
+            (texts().not_confirmed)(100, true, false),
+            "Mindestens 100 Agenten-Commits, die du noch nicht bestätigt hast."
+        );
+    }
+
+    #[test]
+    fn languages_are_told_apart() {
+        for (index, language) in LANGUAGES.iter().enumerate() {
+            assert_eq!(position(Some(language.code), &[]), index);
+        }
     }
 
     #[test]

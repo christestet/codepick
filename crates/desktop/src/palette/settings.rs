@@ -113,16 +113,29 @@ impl SettingsView {
         let mut rows = vec![shortcut_row(settings, options.shortcut)];
         rows.push(Row {
             heading: None,
-            title: wording::START_AT_LOGIN.into(),
-            hint: wording::START_AT_LOGIN_HINT.into(),
+            title: wording::texts().start_at_login.into(),
+            hint: wording::texts().start_at_login_hint.into(),
             choices: switch(options.starts_at_login, Change::StartAtLogin),
             takes_keys: false,
         });
         rows.push(Row {
             heading: None,
-            title: wording::ICON.into(),
-            hint: wording::ICON_HINT.into(),
+            title: wording::texts().icon.into(),
+            hint: wording::texts().icon_hint.into(),
             choices: switch(settings.icon, Change::Icon),
+            takes_keys: false,
+        });
+        rows.push(Row {
+            heading: None,
+            title: wording::texts().language.into(),
+            hint: SharedString::default(),
+            choices: one_of(
+                wording::LANGUAGES
+                    .iter()
+                    .map(|texts| (texts.code, texts.name)),
+                settings.language.as_deref(),
+                Change::Language,
+            ),
             takes_keys: false,
         });
         rows.extend(notice_rows(settings, options.notices));
@@ -131,8 +144,8 @@ impl SettingsView {
         let preferred = settings.preferred(options.installed.iter().copied());
         let summarizer = settings.preferred(options.summarizers.iter().copied());
         rows.push(Row {
-            heading: Some(wording::AGENTS),
-            title: wording::PREFERRED_AGENT.into(),
+            heading: Some(wording::texts().agents),
+            title: wording::texts().preferred_agent.into(),
             hint: wording::preferred_agent_hint(summarizer.filter(|_| summarizer != preferred))
                 .into(),
             choices: one_of(
@@ -144,15 +157,15 @@ impl SettingsView {
         });
         rows.push(Row {
             heading: None,
-            title: wording::RENEW_SUMMARIES.into(),
+            title: wording::texts().renew_summaries.into(),
             hint: wording::renew_summaries_hint(summarizer).into(),
             choices: switch(settings.renew_summaries, Change::RenewSummaries),
             takes_keys: false,
         });
         rows.push(Row {
             heading: None,
-            title: wording::TERMINAL.into(),
-            hint: wording::TERMINAL_HINT.into(),
+            title: wording::texts().terminal.into(),
+            hint: wording::texts().terminal_hint.into(),
             choices: one_of(
                 options.terminals.iter().map(|t| (t.id, t.name)),
                 settings.terminal.as_deref(),
@@ -161,7 +174,7 @@ impl SettingsView {
             takes_keys: false,
         });
         rows.extend(options.agents.iter().enumerate().map(|(index, agent)| Row {
-            heading: (index == 0).then_some(wording::AGENTS_USED),
+            heading: (index == 0).then_some(wording::texts().agents_used),
             title: agent.name.into(),
             hint: SharedString::default(),
             choices: switch(settings.uses(agent), |used| Change::UseAgent {
@@ -172,11 +185,11 @@ impl SettingsView {
         }));
         let hidden = options.hidden.iter().enumerate();
         rows.extend(hidden.map(|(index, project)| Row {
-            heading: (index == 0).then_some(wording::HIDDEN_PROJECTS),
+            heading: (index == 0).then_some(wording::texts().hidden_projects),
             title: self.short(project),
             hint: SharedString::default(),
             choices: vec![Choice {
-                label: Label::Text(wording::SHOW_AGAIN.into()),
+                label: Label::Text(wording::texts().show_again.into()),
                 act: Act::Change(Change::Hide {
                     project: project.clone(),
                     hidden: false,
@@ -193,9 +206,9 @@ impl SettingsView {
         let store = self.settings.read(cx);
         let (settings, options) = (store.settings(), store.options());
         let mut rows = vec![Row {
-            heading: Some(wording::FIND_PROJECTS),
-            title: wording::FROM_SESSIONS.into(),
-            hint: wording::FROM_SESSIONS_HINT.into(),
+            heading: Some(wording::texts().find_projects),
+            title: wording::texts().from_sessions.into(),
+            hint: wording::texts().from_sessions_hint.into(),
             choices: switch(settings.from_sessions, Change::FromSessions),
             takes_keys: false,
         }];
@@ -207,9 +220,9 @@ impl SettingsView {
             let hint = if !on {
                 String::new()
             } else if options.folders.contains(folder) {
-                wording::projects_here(self.projects_in(folder, cx))
+                wording::project_count(self.projects_in(folder, cx))
             } else {
-                wording::FOLDER_MISSING.to_owned()
+                wording::texts().folder_missing.to_owned()
             };
             Row {
                 heading: None,
@@ -224,10 +237,10 @@ impl SettingsView {
         }));
         rows.push(Row {
             heading: None,
-            title: wording::OTHER_FOLDER.into(),
-            hint: wording::OTHER_FOLDER_HINT.into(),
+            title: wording::texts().other_folder.into(),
+            hint: wording::texts().other_folder_hint.into(),
             choices: vec![Choice {
-                label: Label::Text(wording::CHOOSE_FOLDER.into()),
+                label: Label::Text(wording::texts().choose_folder.into()),
                 act: Act::ChooseFolder,
                 in_effect: false,
             }],
@@ -252,7 +265,7 @@ impl SettingsView {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(wording::SEARCH_HERE.into()),
+            prompt: Some(wording::texts().search_here.into()),
         });
         cx.spawn(async move |this, cx| {
             // An error means that the program ends.
@@ -432,7 +445,7 @@ impl SettingsView {
             vec![
                 div()
                     .text_color(theme.accent)
-                    .child(wording::PRESS_KEYS)
+                    .child(wording::texts().press_keys)
                     .into_any_element(),
             ]
         } else {
@@ -493,7 +506,7 @@ fn shortcut_row(settings: &Settings, possible: bool) -> Row {
     let choice = |keys: Option<&str>| Choice {
         label: match keys {
             Some(keys) => Label::Keys(codepick_system::shown_keys(keys).to_owned().into()),
-            None => Label::Text(wording::OFF.into()),
+            None => Label::Text(wording::texts().off.into()),
         },
         act: Act::Change(Change::Shortcut(keys.map(str::to_owned))),
         in_effect: on == keys,
@@ -507,12 +520,12 @@ fn shortcut_row(settings: &Settings, possible: bool) -> Row {
         }
     }
     Row {
-        heading: Some(wording::GENERAL),
-        title: wording::SHORTCUT.into(),
+        heading: Some(wording::texts().general),
+        title: wording::texts().shortcut.into(),
         hint: if possible {
-            wording::SHORTCUT_HINT.into()
+            wording::texts().shortcut_hint.into()
         } else {
-            wording::SHORTCUT_OF_DESKTOP.into()
+            wording::texts().shortcut_of_desktop.into()
         },
         choices,
         takes_keys: possible,
@@ -521,12 +534,12 @@ fn shortcut_row(settings: &Settings, possible: bool) -> Row {
 
 fn notice_rows(settings: &Settings, possible: bool) -> Vec<Row> {
     let mut rows = vec![Row {
-        heading: Some(wording::NOTICES),
-        title: wording::NOTIFY.into(),
+        heading: Some(wording::texts().notices),
+        title: wording::texts().notify.into(),
         hint: if possible {
-            wording::NOTIFY_HINT.into()
+            wording::texts().notify_hint.into()
         } else {
-            wording::NOTIFY_NEEDS_APP.into()
+            wording::texts().notify_needs_app.into()
         },
         choices: switch(settings.notify, Change::Notify),
         takes_keys: false,
@@ -541,25 +554,25 @@ fn notice_rows(settings: &Settings, possible: bool) -> Vec<Row> {
         };
         rows.push(about(
             Kind::Waiting,
-            wording::NOTIFY_WAITING,
-            wording::NOTIFY_WAITING_HINT,
+            wording::texts().notify_waiting,
+            wording::texts().notify_waiting_hint,
         ));
         rows.push(about(
             Kind::Review,
-            wording::NOTIFY_REVIEW,
-            wording::NOTIFY_REVIEW_HINT,
+            wording::texts().notify_review,
+            wording::texts().notify_review_hint,
         ));
         rows.push(about(
             Kind::Summary,
-            wording::NOTIFY_SUMMARY,
-            wording::NOTIFY_SUMMARY_HINT,
+            wording::texts().notify_summary,
+            wording::texts().notify_summary_hint,
         ));
     }
     rows
 }
 
 fn switch(on: bool, change: impl Fn(bool) -> Change) -> Vec<Choice> {
-    [(false, wording::OFF), (true, wording::ON)]
+    [(false, wording::texts().off), (true, wording::texts().on)]
         .map(|(value, label)| Choice {
             label: Label::Text(label.into()),
             act: Act::Change(change(value)),
@@ -582,7 +595,7 @@ fn one_of(
         })
         .collect();
     let automatic = Choice {
-        label: Label::Text(wording::AUTOMATIC.into()),
+        label: Label::Text(wording::texts().automatic.into()),
         act: Act::Change(change(None)),
         in_effect: choices.iter().all(|choice| !choice.in_effect),
     };
@@ -610,7 +623,11 @@ impl Render for SettingsView {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(page::header("Codepick".into(), wording::SETTINGS, cx))
+            .child(page::header(
+                "Codepick".into(),
+                wording::texts().settings,
+                cx,
+            ))
             .child(
                 div()
                     .id("settings")

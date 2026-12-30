@@ -459,7 +459,7 @@ impl ProjectStore {
         } = self.services.clone();
         let summarizing = cx.background_spawn(async move {
             let result = operation.run(|| -> Result<Briefing, Error> {
-                let request = briefing.request(wording::LANGUAGE);
+                let request = briefing.request(wording::texts().for_agents);
                 // What is sent leaves a trace here, but not its contents.
                 tracing::info!(agent = agent.id, bytes = request.len(), "asking");
                 let answer = summarizer.ask(agent, &request)?;
