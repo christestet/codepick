@@ -26,6 +26,9 @@ later. For other systems, `packaging/Dockerfile` lists the Debian packages.
 Tests use temporary home folders and invisible displays. Your own projects and settings are
 not touched. GitHub runs the same checks for every pull request.
 
+The prototype for macOS and Linux in `crates/` has its own setup and tests, see
+[docs/desktop.md](docs/desktop.md).
+
 ## Commits and versions
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org), versions follow
