@@ -101,7 +101,11 @@ const STATUS: &[&str] = &[
 ];
 
 /// Read-only: no prompts, locks, fsmonitor, downloads or inherited `GIT_*` values.
-fn git(folder: &Path, subcommand: &'static str, arguments: &[&str]) -> Result<String, Error> {
+pub(crate) fn git(
+    folder: &Path,
+    subcommand: &'static str,
+    arguments: &[&str],
+) -> Result<String, Error> {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("GIT_") {

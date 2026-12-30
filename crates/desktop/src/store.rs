@@ -7,9 +7,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codepick_core::search::{Candidate, search};
 use codepick_core::{
-    Agent, Briefing, Catalog, Error, Facts, History, Inspector, Launcher, Memo, News, Note,
-    Notebook, OpenIn, Opener, Preferences, Project, ProjectState, Session, Summarizer, Summary,
-    Transcripts, briefing, notices,
+    Agent, Briefing, Catalog, EditorHistory, Error, Facts, History, Inspector, Launcher, Memo,
+    News, Note, Notebook, OpenIn, Opener, Preferences, Project, ProjectState, Session, Summarizer,
+    Summary, Transcripts, briefing, notices,
 };
 use futures::StreamExt;
 use futures::stream;
@@ -33,6 +33,8 @@ pub struct Services {
     pub notebook: Arc<dyn Notebook>,
     pub summarizer: Arc<dyn Summarizer>,
     pub preferences: Arc<dyn Preferences>,
+    /// Where the user left off, from the editor's storage or Git.
+    pub history: Arc<dyn EditorHistory>,
 }
 
 /// What is known about a project so far.
@@ -749,6 +751,8 @@ fn prepare(services: &Services, project: &Project, operation: &Operation) -> Pre
             state,
             sessions: history.sessions,
             summary: note.summary,
+            // What the editor's storage or Git remembers; a failure says nothing.
+            continuation: services.history.context(project, &project.editor),
         },
         agent: services.summarizer.agent(),
         failures: problems

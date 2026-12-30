@@ -171,6 +171,18 @@ fn summary_parts(briefing: &Briefing, cx: &App) -> Vec<AnyElement> {
     .collect()
 }
 
+/// Where the editor's storage or Git says the user left off, if it says anything.
+fn continuation_part(briefing: &Briefing, cx: &App) -> Option<AnyElement> {
+    let continuation = &briefing.continuation;
+    let file = continuation.file.as_ref()?;
+    let name = file
+        .strip_prefix(&briefing.path)
+        .unwrap_or(file)
+        .to_string_lossy();
+    let text = (wording::texts().left_off_in)(&name, continuation.line, &continuation.source);
+    Some(part(wording::texts().left_off, vec![line(text)], cx))
+}
+
 fn commit_parts(briefing: &Briefing, cx: &App) -> Option<AnyElement> {
     let theme = cx.theme();
     let state = briefing.state.as_ref()?;
@@ -253,6 +265,7 @@ impl Render for BriefingView {
             None => page::message(wording::texts().reading_state, cx),
             Some(briefing) => {
                 let mut parts = summary_parts(briefing, cx);
+                parts.extend(continuation_part(briefing, cx));
                 parts.extend(commit_parts(briefing, cx));
                 let now = unix_now();
                 let sessions = briefing.sessions.iter();

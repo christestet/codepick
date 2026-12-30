@@ -128,6 +128,19 @@ pub static GERMAN: Texts = Texts {
     autostart_failed: "Der Start beim Anmelden konnte nicht geändert werden",
     no_icons: "Dieser Desktop zeigt keine solchen Symbole",
     no_background: "Codepick kann nicht im Hintergrund bleiben",
+    left_off: "Wo du weitermachst",
+    left_off_in: |name, line, source| {
+        let at = if line > 0 {
+            format!("{name}, Zeile {line}")
+        } else {
+            name.to_owned()
+        };
+        if source.is_empty() {
+            format!("{at} — die neueste Änderung, die Git kennt")
+        } else {
+            format!("{at} — {source}")
+        }
+    },
     notes_unreadable: "Die Notizen von Codepick konnten nicht gelesen werden",
     not_saved: "Das konnte nicht gespeichert werden",
     no_git: "Git konnte nicht gestartet werden",

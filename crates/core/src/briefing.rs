@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::resume::Continuation;
 use crate::session::{clip, one_line};
 use crate::{Agent, Error, Memo, Project, ProjectState, Section, Session};
 
@@ -83,6 +84,8 @@ pub struct Briefing {
     /// Newest first.
     pub sessions: Vec<Session>,
     pub summary: Option<Summary>,
+    /// The file to continue in, from the editor's storage or Git.
+    pub continuation: Continuation,
 }
 
 /// What an agent distilled from the facts. The GTK app stores the same form.
@@ -324,6 +327,7 @@ mod tests {
             }),
             sessions: session.finish().into_iter().collect(),
             summary: None,
+            continuation: Continuation::default(),
         }
     }
 

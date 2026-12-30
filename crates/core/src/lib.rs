@@ -13,6 +13,7 @@ pub mod memo;
 pub mod notices;
 pub mod ports;
 pub mod project;
+pub mod resume;
 pub mod search;
 pub mod session;
 pub mod settings;
@@ -24,10 +25,11 @@ pub use error::Error;
 pub use memo::Memo;
 pub use notices::{About, Claim, News, Notice};
 pub use ports::{
-    Catalog, History, Inspector, Latest, Launcher, Listing, Note, Notebook, Notes, OpenIn, Options,
-    Preferences, Searched, Summarizer, Terminal, Transcripts,
+    Catalog, EditorHistory, History, Inspector, Latest, Launcher, Listing, Note, Notebook, Notes,
+    OpenIn, Options, Preferences, Searched, Summarizer, Terminal, Transcripts,
 };
 pub use project::{Kind, Project, Section};
+pub use resume::Continuation;
 pub use session::{Agent, Session};
 pub use settings::{Change, Settings};
 pub use state::{Level, ProjectState};

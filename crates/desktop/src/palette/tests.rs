@@ -18,9 +18,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use codepick_core::editor;
 use codepick_core::git::{Commit, Status};
 use codepick_core::{
-    Agent, Briefing, Catalog, Change, Claim, Error, History, Inspector, Kind, Latest, Launcher,
-    Listing, Memo, Note, Notebook, Notes, OpenIn, Opener, Options, Preferences, Project,
-    ProjectState, Searched, Section, Session, Settings, Summarizer, Summary, Terminal, Transcripts,
+    Agent, Briefing, Catalog, Change, Claim, Continuation, EditorHistory, Error, History,
+    Inspector, Kind, Latest, Launcher, Listing, Memo, Note, Notebook, Notes, OpenIn, Opener,
+    Options, Preferences, Project, ProjectState, Searched, Section, Session, Settings, Summarizer,
+    Summary, Terminal, Transcripts,
 };
 use codepick_system::TrayTexts;
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
@@ -419,6 +420,12 @@ impl Computer {
     }
 }
 
+impl EditorHistory for Computer {
+    fn context(&self, _: &Project, _: &str) -> Continuation {
+        Continuation::default()
+    }
+}
+
 impl Transcripts for Computer {
     fn latest(&self, folders: &[PathBuf]) -> Latest {
         let newest =
@@ -513,6 +520,7 @@ fn services(computer: &Arc<Computer>) -> Services {
         notebook: computer.clone(),
         summarizer: computer.clone(),
         preferences: computer.clone(),
+        history: computer.clone(),
     }
 }
 

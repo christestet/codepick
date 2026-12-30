@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use codepick_core::editor::EDITORS;
 use codepick_core::git::Commit;
-use codepick_core::{Briefing, Error, Latest, Project, ProjectState, Section};
+use codepick_core::{Briefing, Continuation, Error, Latest, Project, ProjectState, Section};
 
 use crate::logging;
 use crate::store::{Services, unix_now};
@@ -163,6 +163,7 @@ pub fn try_summary(services: &Services) -> Report {
         }),
         sessions: Vec::new(),
         summary: None,
+        continuation: Continuation::default(),
     };
     let mut report = Report {
         text: String::new(),

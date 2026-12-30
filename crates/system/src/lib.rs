@@ -13,6 +13,7 @@ mod notes;
 mod preferences;
 mod process;
 mod programs;
+mod resume;
 mod shortcut;
 mod summarizer;
 mod terminals;
@@ -27,6 +28,7 @@ pub use instance::{Call, Claim, Instance, claim, is_running};
 pub use notes::NoteFiles;
 pub use preferences::{Choices, SettingsFile};
 pub use programs::{locate_agent, shows_notices};
+pub use resume::EditorContext;
 pub use shortcut::{
     Shortcut, is_possible as shortcut_is_possible, place_of_pressed_key, shown_keys,
 };

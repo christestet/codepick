@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use codepick_core::Preferences;
 use codepick_system::{
-    AgentSummarizer, AgentTranscripts, Choices, GitInspector, Instance, NoteFiles, ProgramLauncher,
-    ProjectCatalog, SettingsFile, Shortcut, Tray, TrayLook,
+    AgentSummarizer, AgentTranscripts, Choices, EditorContext, GitInspector, Instance, NoteFiles,
+    ProgramLauncher, ProjectCatalog, SettingsFile, Shortcut, Tray, TrayLook,
 };
 use futures::StreamExt;
 use futures::channel::mpsc;
@@ -248,6 +248,7 @@ pub fn services() -> Services {
         notebook: Arc::new(NoteFiles::new()),
         summarizer: Arc::new(AgentSummarizer::new(choices)),
         preferences,
+        history: Arc::new(EditorContext),
     }
 }
 

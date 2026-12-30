@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::git::Commit;
 use crate::notices::Claim;
+use crate::resume::Continuation;
 use crate::{
     Agent, Change, Editor, Error, Memo, Project, ProjectState, Session, Settings, Summary,
 };
@@ -153,6 +154,14 @@ pub trait Summarizer: Send + Sync {
     fn agent(&self) -> Option<&'static Agent>;
     /// The agent's answer. Takes up to a few minutes.
     fn ask(&self, agent: &'static Agent, request: &str) -> Result<String, Error>;
+}
+
+/// Where the user left off, as the editor and Git remember it. Reads; never
+/// writes into the editor.
+pub trait EditorHistory: Send + Sync {
+    /// The file to continue in. An empty [`Continuation::source`] means: the
+    /// newest change known to Git.
+    fn context(&self, project: &Project, editor: &str) -> Continuation;
 }
 
 /// Starts other programs.

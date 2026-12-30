@@ -164,10 +164,23 @@ texts_and_english! {
         done: "Done";
         notify_memo: "A note may be outdated";
         notify_memo_hint: "After a week, if much happened since";
+        left_off: "Where you left off";
     }
     functions {
         fn in_terminal(name: &str) {
             format!("{name} in a terminal")
+        }
+        fn left_off_in(name: &str, line: u32, source: &str) {
+            let at = if line > 0 {
+                format!("{name}, line {line}")
+            } else {
+                name.to_owned()
+            };
+            if source.is_empty() {
+                format!("{at} — the newest change known to Git")
+            } else {
+                format!("{at} — {source}")
+            }
         }
         fn note_too_long(excess: usize) {
             format!("Too long by {}", counted(excess, "character", "characters"))

@@ -10,6 +10,8 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod resume;
+
 const EDITORS: [Editor; 4] = [
     Editor::new("code", "Code", ".vscode-shared"),
     Editor::new(
@@ -618,15 +620,17 @@ fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-/// `None` means there is no history: no database, or none stored in it.
-fn history_from_db_with_limits(
+/// The JSON stored under each key, in order; `None` where a key is not in the
+/// table or its value is missing, too large or not JSON.
+fn values_from_db_with_limits(
     database: &Path,
+    keys: &[&str],
     database_max_bytes: u64,
     sql_value_max_bytes: usize,
     max_sql_steps: i32,
-) -> Result<Option<Value>, String> {
+) -> Result<Vec<Option<Value>>, String> {
     if !database.exists() {
-        return Ok(None);
+        return Ok(vec![None; keys.len()]);
     }
     let snapshot = open_database_snapshot(database, database_max_bytes)
         .ok_or("a link, too large or not readable")?;
@@ -646,22 +650,60 @@ fn history_from_db_with_limits(
         .progress_handler(max_sql_steps.max(1), Some(|| true))
         .map_err(text)?;
 
-    let encoded: Option<Vec<u8>> = connection
-        .query_row(
-            "SELECT CAST(value AS BLOB) FROM ItemTable WHERE key = ?1 AND length(CAST(value AS BLOB)) <= ?2 LIMIT 1",
-            params!["history.recentlyOpenedPathsList", sql_value_max_bytes as i64],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(text)?;
-    encoded
-        .map(|bytes| serde_json::from_slice(&bytes).map_err(text))
-        .transpose()
+    let mut values = Vec::with_capacity(keys.len());
+    for key in keys {
+        let encoded: Option<Vec<u8>> = connection
+            .query_row(
+                "SELECT CAST(value AS BLOB) FROM ItemTable WHERE key = ?1 AND length(CAST(value AS BLOB)) <= ?2 LIMIT 1",
+                params![key, sql_value_max_bytes as i64],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(text)?;
+        values.push(
+            encoded
+                .map(|bytes| serde_json::from_slice(&bytes).map_err(text))
+                .transpose()?,
+        );
+    }
+    Ok(values)
+}
+
+/// `None` means there is no history: no database, or none stored in it.
+fn history_from_db_with_limits(
+    database: &Path,
+    database_max_bytes: u64,
+    sql_value_max_bytes: usize,
+    max_sql_steps: i32,
+) -> Result<Option<Value>, String> {
+    Ok(values_from_db_with_limits(
+        database,
+        &["history.recentlyOpenedPathsList"],
+        database_max_bytes,
+        sql_value_max_bytes,
+        max_sql_steps,
+    )?
+    .into_iter()
+    .next()
+    .flatten())
 }
 
 pub fn read_history(database: &Path) -> Result<Option<Value>, String> {
     history_from_db_with_limits(
         database,
+        MAX_DATABASE_BYTES,
+        MAX_SQL_VALUE_BYTES,
+        MAX_SQL_STEPS,
+    )
+}
+
+/// The JSON stored under each key of a `state.vscdb`, in order. Like
+/// [`read_history`], this reads a private snapshot, so a running editor cannot
+/// be disturbed; `None` where a key is not stored.
+pub fn read_keys(database: &Path, keys: &[&str]) -> Result<Vec<Option<Value>>, String> {
+    values_from_db_with_limits(
+        database,
+        keys,
         MAX_DATABASE_BYTES,
         MAX_SQL_VALUE_BYTES,
         MAX_SQL_STEPS,
