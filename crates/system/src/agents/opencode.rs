@@ -19,6 +19,7 @@ pub static ADAPTER: Adapter = Adapter {
     },
     variable: "XDG_DATA_HOME",
     below_home: ".local/share",
+    summarize: None,
     store: "opencode/opencode.db",
     open: |store| Ok(Box::new(OpenCode::open(store)?)),
     #[cfg(test)]

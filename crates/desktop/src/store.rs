@@ -5,7 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codepick_core::search::{Candidate, search};
 use codepick_core::{
-    Catalog, History, Inspector, Launcher, OpenIn, Project, ProjectState, Session, Transcripts,
+    Agent, Briefing, Catalog, Error, History, Inspector, Launcher, Note, Notebook, OpenIn, Project,
+    ProjectState, Session, Summarizer, Transcripts, briefing,
 };
 use futures::StreamExt;
 use futures::stream;
@@ -26,6 +27,8 @@ pub struct Services {
     pub inspector: Arc<dyn Inspector>,
     pub launcher: Arc<dyn Launcher>,
     pub transcripts: Arc<dyn Transcripts>,
+    pub notebook: Arc<dyn Notebook>,
+    pub summarizer: Arc<dyn Summarizer>,
 }
 
 /// What is known about a project so far.
@@ -52,11 +55,17 @@ pub struct Item {
     pub inspection: Inspection,
     /// The newest one of any agent.
     pub session: Option<Session>,
+    note: Note,
     candidate: Candidate,
 }
 
 impl Item {
-    fn new(project: Arc<Project>, inspection: Inspection, session: Option<Session>) -> Self {
+    fn new(
+        project: Arc<Project>,
+        inspection: Inspection,
+        session: Option<Session>,
+        note: Note,
+    ) -> Self {
         let state_text = inspection.state().map(|state| {
             let subject = state.last_commit.as_ref().map(|commit| &commit.subject);
             let subject = subject.map_or("", String::as_str);
@@ -74,7 +83,15 @@ impl Item {
             project,
             inspection,
             session,
+            note,
         }
+    }
+
+    /// From a summary that still fits the facts.
+    pub fn next_step(&self) -> Option<&str> {
+        let summary = self.note.summary.as_ref()?;
+        let mark = briefing::mark(self.inspection.state(), self.session.as_ref());
+        (summary.mark == mark && !summary.text.next.is_empty()).then_some(&summary.text.next)
     }
 }
 
@@ -84,6 +101,13 @@ pub enum StoreEvent {
     /// Only the state of projects changed, the list is the same.
     StateChanged,
     Failed(Failure),
+}
+
+/// A briefing and what comes with it.
+pub struct Prepared {
+    pub briefing: Briefing,
+    pub agent: Option<&'static Agent>,
+    pub failures: Vec<Failure>,
 }
 
 pub struct ProjectStore {
@@ -127,19 +151,38 @@ impl ProjectStore {
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let operation = Operation::start("reload");
         let Services {
-            catalog, inspector, ..
+            catalog,
+            inspector,
+            notebook,
+            ..
         } = self.services.clone();
-        let loading = cx.background_spawn(operation.follow(async move { catalog.load() }));
+        let loading = cx.background_spawn(operation.follow(async move {
+            let listing = catalog.load();
+            let paths: Vec<_> = listing.projects.iter().map(|p| p.path.clone()).collect();
+            (listing, notebook.read(&paths))
+        }));
         self.refresh = cx.spawn(async move |this, cx| {
-            let listing = loading.await;
+            let (listing, mut notes) = loading.await;
             let projects: Vec<_> = listing.projects.into_iter().map(Arc::new).collect();
             operation.run(|| tracing::info!(projects = projects.len(), "listed"));
             let failures: Vec<_> = listing
                 .problems
                 .into_iter()
+                .chain(notes.problems)
                 .map(|error| operation.failed(error))
                 .collect();
             let jobs = projects.clone();
+            let jobs = jobs.into_iter().map(|project| {
+                let note = notes.notes.get(&project.path);
+                let understood = note.and_then(|note| note.understood.clone());
+                (project, understood)
+            });
+            let jobs: Vec<_> = jobs.collect();
+            let projects = projects.into_iter().map(|project| {
+                let note = notes.notes.remove(&project.path).unwrap_or_default();
+                (project, note)
+            });
+            let projects = projects.collect();
             let shown = this.update(cx, |this, cx| {
                 this.set_projects(projects, cx);
                 this.read_sessions(cx);
@@ -153,10 +196,10 @@ impl ProjectStore {
             }
             let background = cx.background_executor().clone();
             let mut inspections = stream::iter(jobs)
-                .map(|project| {
+                .map(|(project, understood)| {
                     let inspector = inspector.clone();
                     background.spawn(operation.follow(async move {
-                        let result = inspector.inspect(&project);
+                        let result = inspector.inspect(&project, understood.as_deref());
                         (project, result)
                     }))
                 })
@@ -205,7 +248,8 @@ impl ProjectStore {
                     // Two projects can share a folder: a workspace file and what is around it.
                     let session = latest.sessions.get(item.project.folder()).cloned();
                     let inspection = std::mem::take(&mut item.inspection);
-                    *item = Item::new(item.project.clone(), inspection, session);
+                    let note = std::mem::take(&mut item.note);
+                    *item = Item::new(item.project.clone(), inspection, session, note);
                 }
                 cx.emit(StoreEvent::StateChanged);
                 for failure in failures {
@@ -246,6 +290,91 @@ impl ProjectStore {
             // Every failure was logged above.
             operation.finish(Ok(())).ok();
             (sessions, failures)
+        })
+    }
+
+    /// Everything known about one project, read anew, and who could summarize it.
+    pub fn briefing(&self, project: Arc<Project>, cx: &App) -> Task<Prepared> {
+        let operation = Operation::start("briefing").on(project.path.display());
+        let services = self.services.clone();
+        cx.background_spawn(async move {
+            let prepared = operation.run(|| {
+                let mut notes = services.notebook.read(std::slice::from_ref(&project.path));
+                let note = notes.notes.remove(&project.path).unwrap_or_default();
+                let history = services
+                    .transcripts
+                    .history(project.folder(), briefing::SESSIONS);
+                let mut problems = notes.problems;
+                problems.extend(history.problems);
+                let inspected = services
+                    .inspector
+                    .inspect(&project, note.understood.as_deref());
+                let state = inspected.unwrap_or_else(|error| {
+                    problems.push(error);
+                    None
+                });
+                Prepared {
+                    briefing: Briefing {
+                        path: project.path.clone(),
+                        name: project.name.clone(),
+                        state,
+                        sessions: history.sessions,
+                        summary: note.summary,
+                    },
+                    agent: services.summarizer.agent(),
+                    failures: problems
+                        .into_iter()
+                        .map(|error| operation.failed(error))
+                        .collect(),
+                }
+            });
+            // Every failure was logged above.
+            operation.finish(Ok(())).ok();
+            prepared
+        })
+    }
+
+    /// Has the agent summarize exactly these facts, and keeps the result.
+    pub fn summarize(
+        &self,
+        mut briefing: Briefing,
+        agent: &'static Agent,
+        cx: &App,
+    ) -> Task<Result<Briefing, Failure>> {
+        let operation = Operation::start("summarize").on(briefing.path.display());
+        let Services {
+            summarizer,
+            notebook,
+            ..
+        } = self.services.clone();
+        cx.background_spawn(async move {
+            let result = operation.run(|| -> Result<Briefing, Error> {
+                let request = briefing.request(wording::LANGUAGE);
+                // What is sent leaves a trace here, but not its contents.
+                tracing::info!(agent = agent.id, bytes = request.len(), "asking");
+                let answer = summarizer.ask(agent, &request)?;
+                tracing::info!(bytes = answer.len(), "answered");
+                let summary = briefing.summarized(&answer, agent, unix_now())?;
+                notebook.save_summary(&summary)?;
+                briefing.summary = Some(summary);
+                Ok(briefing)
+            });
+            operation.finish(result)
+        })
+    }
+
+    /// From now on only commits after this one need a look.
+    pub fn understood(
+        &self,
+        project: Arc<Project>,
+        commit: String,
+        cx: &App,
+    ) -> Task<Result<(), Failure>> {
+        let operation = Operation::start("understood").on(project.path.display());
+        let notebook = self.services.notebook.clone();
+        cx.background_spawn(async move {
+            let saved = operation.run(|| notebook.set_understood(&project.path, &commit));
+            operation.finish(saved)
         })
     }
 
@@ -291,18 +420,18 @@ impl ProjectStore {
         })
     }
 
-    fn set_projects(&mut self, projects: Vec<Arc<Project>>, cx: &mut Context<Self>) {
+    fn set_projects(&mut self, projects: Vec<(Arc<Project>, Note)>, cx: &mut Context<Self>) {
         // What is known stays on screen until it was looked at again.
         let mut before = std::mem::take(&mut self.items);
         self.items = projects
             .into_iter()
-            .map(|project| {
+            .map(|(project, note)| {
                 let known = before
                     .iter_mut()
                     .find(|item| item.project.path == project.path)
                     .map(|item| (std::mem::take(&mut item.inspection), item.session.take()));
                 let (inspection, session) = known.unwrap_or_default();
-                Item::new(project, inspection, session)
+                Item::new(project, inspection, session, note)
             })
             .collect();
         self.loaded = true;
@@ -321,7 +450,8 @@ impl ProjectStore {
             .iter_mut()
             .find(|item| item.project.path == project.path);
         if let Some(item) = item.filter(|item| item.inspection != inspection) {
-            *item = Item::new(item.project.clone(), inspection, item.session.take());
+            let note = std::mem::take(&mut item.note);
+            *item = Item::new(item.project.clone(), inspection, item.session.take(), note);
             cx.emit(StoreEvent::StateChanged);
             cx.notify();
         }

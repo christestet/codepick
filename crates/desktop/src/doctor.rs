@@ -5,11 +5,13 @@ use std::fmt::Write;
 use std::time::Instant;
 
 use codepick_core::editor::EDITORS;
-use codepick_core::{Latest, Project};
+use codepick_core::git::Commit;
+use codepick_core::{Briefing, Error, Latest, Project, ProjectState};
 
 use crate::logging;
 use crate::store::{Services, unix_now};
 use crate::trace::{Failure, Operation};
+use crate::wording;
 
 pub struct Report {
     pub text: String,
@@ -51,6 +53,10 @@ pub fn examine(services: &Services) -> Report {
     );
     report.line(format_args!("terminal  {terminal}"));
 
+    let summarizer = services.summarizer.agent();
+    let summarizer = summarizer.map_or("none", |agent| agent.name);
+    report.line(format_args!("summaries {summarizer}"));
+
     let start = Instant::now();
     let listing = operation.run(|| services.catalog.load());
     report.line(format_args!(
@@ -61,8 +67,15 @@ pub fn examine(services: &Services) -> Report {
     for problem in listing.problems {
         report.problem(operation.failed(problem));
     }
+    let paths: Vec<_> = listing.projects.iter().map(|p| p.path.clone()).collect();
+    let notes = operation.run(|| services.notebook.read(&paths));
+    for problem in notes.problems {
+        report.problem(operation.failed(problem));
+    }
     for project in &listing.projects {
-        report.project(project, services, &operation);
+        let note = notes.notes.get(&project.path);
+        let understood = note.and_then(|note| note.understood.as_deref());
+        report.project(project, understood, services, &operation);
     }
     report.sessions(&listing.projects, services, &operation);
     let healthy = report.healthy;
@@ -72,6 +85,54 @@ pub fn examine(services: &Services) -> Report {
     ));
     // Every problem was logged above.
     operation.finish(Ok(())).ok();
+    report
+}
+
+/// `codepick-desktop --try-summary`: has an agent summarize an invented project. Tells
+/// whether its command still works, for example after an update of the agent.
+pub fn try_summary(services: &Services) -> Report {
+    let operation = Operation::start("try summary");
+    let commit = Commit {
+        subject: "feat: read the humidity sensor".to_owned(),
+        why: "Rain was only noticed after an hour.".to_owned(),
+        by_agent: true,
+        added: 40,
+        ..Commit::default()
+    };
+    let briefing = Briefing {
+        path: "/invented/weather-station".into(),
+        name: "weather-station".to_owned(),
+        state: Some(ProjectState {
+            branch: "main".to_owned(),
+            recent: vec![commit],
+            ..ProjectState::default()
+        }),
+        sessions: Vec::new(),
+        summary: None,
+    };
+    let mut report = Report {
+        text: String::new(),
+        healthy: true,
+    };
+    let start = Instant::now();
+    let summary = operation.run(|| {
+        let agent = services
+            .summarizer
+            .agent()
+            .ok_or(Error::SummarizerMissing)?;
+        report.line(format_args!("agent     {}", agent.name));
+        let request = briefing.request(wording::LANGUAGE);
+        let answer = services.summarizer.ask(agent, &request)?;
+        briefing.summarized(&answer, agent, unix_now())
+    });
+    match operation.finish(summary) {
+        Ok(summary) => report.line(format_args!(
+            "summary   in {} ms, next step: {}",
+            start.elapsed().as_millis(),
+            summary.text.next
+        )),
+        Err(failure) => report.problem(failure),
+    }
     report
 }
 
@@ -115,9 +176,15 @@ impl Report {
         }
     }
 
-    fn project(&mut self, project: &Project, services: &Services, operation: &Operation) {
+    fn project(
+        &mut self,
+        project: &Project,
+        understood: Option<&str>,
+        services: &Services,
+        operation: &Operation,
+    ) {
         let start = Instant::now();
-        let result = operation.run(|| services.inspector.inspect(project));
+        let result = operation.run(|| services.inspector.inspect(project, understood));
         let ms = start.elapsed().as_millis();
         let path = project.path.display();
         match result {

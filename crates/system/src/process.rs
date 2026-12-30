@@ -1,4 +1,4 @@
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -18,14 +18,35 @@ pub enum Failure {
 /// Standard output of a successful run. A program that takes longer is stopped: one
 /// repository on a dead network drive must not hold up the others.
 pub fn capture(command: &mut Command, limit: Duration) -> Result<String, Failure> {
+    converse(command, None, limit)
+}
+
+/// The same for a program that reads `input`.
+pub fn converse(
+    command: &mut Command,
+    input: Option<String>,
+    limit: Duration,
+) -> Result<String, Failure> {
     let start = Instant::now();
     let not_started = |error: io::Error| Failure::NotStarted(error.to_string());
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(not_started)?;
+    if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input) {
+        thread::spawn(move || {
+            // A program that ends early closes the pipe; its status says why.
+            if let Err(error) = pipe.write_all(input.as_bytes()) {
+                tracing::debug!(%error, "input was not read to the end");
+            }
+        });
+    }
     // Read both while it runs, or a full pipe would block it.
     let stdout = child.stdout.take().map(read_aside);
     let stderr = child.stderr.take().map(read_aside);
@@ -45,7 +66,15 @@ pub fn capture(command: &mut Command, limit: Duration) -> Result<String, Failure
     } else {
         Err(Failure::Failed {
             status: status.to_string(),
-            message: String::from_utf8_lossy(&stderr).trim().to_owned(),
+            message: {
+                let said = String::from_utf8_lossy(&stderr).trim().to_owned();
+                // Some complain on standard output.
+                if said.is_empty() {
+                    String::from_utf8_lossy(&stdout).trim().to_owned()
+                } else {
+                    said
+                }
+            },
         })
     }
 }

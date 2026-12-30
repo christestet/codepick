@@ -25,9 +25,14 @@ fn main() -> ExitCode {
             println!("Codepick {}", env!("CODEPICK_VERSION"));
             return ExitCode::SUCCESS;
         }
-        Some("--doctor") => {
+        Some(option @ ("--doctor" | "--try-summary")) => {
             logging::init();
-            let report = doctor::examine(&app::services());
+            let services = app::services();
+            let report = if option == "--doctor" {
+                doctor::examine(&services)
+            } else {
+                doctor::try_summary(&services)
+            };
             print!("{}", report.text);
             return if report.healthy {
                 ExitCode::SUCCESS
@@ -36,7 +41,9 @@ fn main() -> ExitCode {
             };
         }
         Some(_) => {
-            eprintln!("Usage: codepick-desktop [--version | --doctor | --measure-start]");
+            eprintln!(
+                "Usage: codepick-desktop [--version | --doctor | --try-summary | --measure-start]"
+            );
             return ExitCode::from(2);
         }
     };

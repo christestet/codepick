@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use codepick_system::{AgentTranscripts, GitInspector, ProgramLauncher, VsCodeCatalog};
+use codepick_system::{
+    AgentSummarizer, AgentTranscripts, GitInspector, NoteFiles, ProgramLauncher, VsCodeCatalog,
+};
 use gpui::{
     App, Bounds, Entity, Focusable, QuitMode, Size, Task, Window, WindowBackgroundAppearance,
     WindowBounds, WindowDecorations, WindowHandle, WindowOptions, prelude::*, px, size,
@@ -68,6 +70,8 @@ pub fn services() -> Services {
         inspector: Arc::new(GitInspector),
         launcher: Arc::new(ProgramLauncher),
         transcripts: Arc::new(AgentTranscripts::new()),
+        notebook: Arc::new(NoteFiles::new()),
+        summarizer: Arc::new(AgentSummarizer),
     }
 }
 

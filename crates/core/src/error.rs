@@ -31,6 +31,16 @@ pub enum Error {
     TerminalMissing,
     #[error("a session of {agent} has an id that is not safe to pass on")]
     SessionIdInvalid { agent: &'static str },
+    #[error("cannot read Codepick's notes at {}: {reason}", path.display())]
+    NotesUnreadable { path: PathBuf, reason: String },
+    #[error("cannot save Codepick's notes: {reason}")]
+    NotesNotSaved { reason: String },
+    #[error("no agent found that can summarize")]
+    SummarizerMissing,
+    #[error("{agent} did not summarize: {reason}")]
+    SummaryFailed { agent: &'static str, reason: String },
+    #[error("the answer of {agent} is no summary")]
+    SummaryInvalid { agent: &'static str },
     #[error("cannot run git: {reason}")]
     GitUnavailable { reason: String },
     /// `command` is the Git subcommand.
@@ -54,6 +64,11 @@ impl Error {
             Self::AgentMissing { .. } => "agent_missing",
             Self::TerminalMissing => "terminal_missing",
             Self::SessionIdInvalid { .. } => "session_id_invalid",
+            Self::NotesUnreadable { .. } => "notes_unreadable",
+            Self::NotesNotSaved { .. } => "notes_not_saved",
+            Self::SummarizerMissing => "summarizer_missing",
+            Self::SummaryFailed { .. } => "summary_failed",
+            Self::SummaryInvalid { .. } => "summary_invalid",
             Self::GitUnavailable { .. } => "git_unavailable",
             Self::GitFailed { .. } => "git_failed",
         }

@@ -17,6 +17,18 @@ pub static ADAPTER: Adapter = Adapter {
     },
     variable: "CLAUDE_CONFIG_DIR",
     below_home: ".claude",
+    summarize: Some(&[
+        "-p",
+        "--model",
+        "haiku",
+        "--safe-mode",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+    ]),
     store: "projects",
     open: |store| {
         Ok(Box::new(Claude {

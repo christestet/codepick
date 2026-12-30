@@ -4,7 +4,7 @@ A prototype of Codepick in Rust with [GPUI](https://gpui.rs), for macOS and Linu
 
 ```
 crates/core      what a project, its state and an error are; search. No files, no processes, no window.
-crates/system    the adapters: Git, the VS Code history, starting editors
+crates/system    the adapters: Git, the VS Code history, starting editors, asking agents, notes
 crates/desktop   the window, the keys, the log
 ```
 
@@ -17,7 +17,7 @@ Inside `desktop`:
 | File | Job |
 | --- | --- |
 | `store.rs` | the projects and everything that happens to them, all slow work in the background |
-| `palette.rs`, `palette/` | the window: search field, list, menu |
+| `palette.rs`, `palette/` | the window: search field, list, menu, and the pages that take the place of the list |
 | `actions.rs` | all keys. The key caps in the window are read from here |
 | `wording.rs` | every text on screen |
 | `theme.rs`, `ui/` | colours, sizes and small building blocks |
@@ -65,8 +65,9 @@ make check-desktop        # format, lints, all tests, and pictures of the window
    The lines with `"message":"key"` before it are the steps that led there, as names of actions.
 3. **More detail.** `CODEPICK_LOG=codepick_system=debug` also logs every Git call, every transcript that was read and what was understood of it.
 4. **Without a window.** `codepick-desktop --doctor` runs the real services once and prints what each one found. It exits with 1 if there was a problem, and is the thing to ask for in a bug report.
-5. **Crashes** are logged with `"code":"panic"` and a backtrace.
-6. **Keep it fixed.** Repeat the case in a test, see it fail, then fix it.
+5. **Summaries.** `codepick-desktop --try-summary` has the agent summarize an invented project and says what went wrong. It uses a little of the agent's quota.
+6. **Crashes** are logged with `"code":"panic"` and a backtrace.
+7. **Keep it fixed.** Repeat the case in a test, see it fail, then fix it.
 
 ## Rules that keep this working
 
@@ -84,7 +85,8 @@ They change often, and new ones appear. So nothing outside of `crates/system/src
 
 1. Copy the adapter that is closest: `claude.rs` (a file for each session in a folder for each project), `codex.rs` (files by date) or `opencode.rs` (a database).
 2. Add it to `ADAPTERS` in `agents.rs`.
-3. Write its `sample`: the given conversation in the agent's own format, taken from a real file with the contents replaced. The contract tests in `agents/tests.rs` then run for it by themselves.
+3. Say in `summarize` how it answers one request from standard input without tools, project files, the user's settings or a trace in its sessions. If it cannot do all of that, `None`.
+4. Write its `sample`: the given conversation in the agent's own format, taken from a real file with the contents replaced. The contract tests in `agents/tests.rs` then run for it by themselves.
 
 **A changed format** shows itself. A reader counts for each part of a conversation what it understood. If a part is there and none of it was understood, the window says so, and log and `--doctor` name the part and the version of the agent: `unknown format of: answers (agent version 2.1.0)`. To fix it:
 
@@ -96,12 +98,28 @@ An agent waits for an answer if its last text ends with a question, or if it ask
 
 Sessions are continued in the first terminal found, see `terminals.rs`. `CODEPICK_TERMINAL=kitty` chooses another. iTerm must be chosen like this, as it asks for a confirmation each time. `CODEPICK_WITHOUT=codex,opencode` leaves agents out.
 
+## The briefing
+
+`core/src/briefing.rs` has the rules: what is told to an agent (`material`), the request, how its answer is read, and when a summary is outdated (`mark`).
+
+- **Nothing leaves the computer until the user presses “Summarize”.** `Summarizer` is the only port that sends anything, and `ProjectStore::summarize` its only caller in the window.
+- Sent are: name of the project, branch, names of uncommitted files, commit texts, and excerpts of the last three sessions (requests, edited files, last answer). No contents of files are read for it, but a session may quote some. Known forms of keys are masked, which is no guarantee.
+- The agent runs in an empty temporary folder, Claude Code without tools, Codex in its read-only sandbox. After three minutes it is stopped.
+- The first installed agent that can do this is asked. `CODEPICK_SUMMARIZER=codex` chooses another.
+- “Understood” remembers the commit shown, not one that was added meanwhile. If that commit is gone after a rebase, the last 14 days count again.
+- The log has the agent, the sizes and the time, never the texts.
+
+Summaries and understood commits are kept where the GTK app keeps them and in the same form (`system/src/notes.rs`), so both apps can be used side by side: `~/.local/share/codepick`, on macOS `~/Library/Application Support/codepick`.
+
+A summary goes on if the user leaves its page, but ends without a result if the window is closed.
+
 ## Adding something
 
 1. Facts and rules go to `core`, with a test there.
 2. If it needs the system: a method on a port, the adapter in `system` with a test against real files.
 3. An `Operation` in `store.rs`.
 4. An action with its key in `actions.rs`, its text in `wording.rs`, then the view.
+   A new page is a file in `palette/` built from the parts in `page.rs`, and a variant of `PageView`.
 5. A test in `palette/tests.rs` that presses the keys.
 
 ## Tests
@@ -116,4 +134,4 @@ Sessions are continued in the first terminal found, see `terminals.rs`. `CODEPIC
 
 ## Still missing compared to the GTK app
 
-The briefing, settings, tray, global shortcut, a single instance, finding projects on disk, translations, packages. Windows has never been built.
+Automatic summaries, starting a new agent session, settings, tray, global shortcut, a single instance, finding projects on disk, translations, packages. Windows has never been built.

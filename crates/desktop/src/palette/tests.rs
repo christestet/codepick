@@ -9,14 +9,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use codepick_core::git::Commit;
+use codepick_core::git::{Commit, Status};
 use codepick_core::{
-    Agent, Catalog, Error, History, Inspector, Kind, Latest, Launcher, Listing, OpenIn, Project,
-    ProjectState, Section, Session, Transcripts,
+    Agent, Briefing, Catalog, Error, History, Inspector, Kind, Latest, Launcher, Listing, Note,
+    Notebook, Notes, OpenIn, Project, ProjectState, Section, Session, Summarizer, Summary,
+    Transcripts,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
 
-use super::Palette;
+use super::{PageView, Palette};
 use crate::app;
 use crate::store::{Inspection, ProjectStore, Services, unix_now};
 
@@ -35,6 +36,51 @@ struct Computer {
     /// Projects whose repository cannot be read.
     damaged: Vec<&'static str>,
     no_editor: bool,
+    notes: Mutex<HashMap<PathBuf, Note>>,
+    notes_are_locked: bool,
+    /// What the agent answers; without it, none is installed.
+    answer: Option<&'static str>,
+    /// What it was sent.
+    requests: Mutex<Vec<String>>,
+}
+
+impl Notebook for Computer {
+    fn read(&self, projects: &[PathBuf]) -> Notes {
+        let notes = self.notes.lock().unwrap();
+        let known = |path: &PathBuf| Some((path.clone(), notes.get(path)?.clone()));
+        Notes {
+            notes: projects.iter().filter_map(known).collect(),
+            problems: Vec::new(),
+        }
+    }
+
+    fn set_understood(&self, project: &Path, commit: &str) -> Result<(), Error> {
+        if self.notes_are_locked {
+            return Err(Error::NotesNotSaved {
+                reason: "database is locked".to_owned(),
+            });
+        }
+        let mut notes = self.notes.lock().unwrap();
+        notes.entry(project.into()).or_default().understood = Some(commit.to_owned());
+        Ok(())
+    }
+
+    fn save_summary(&self, summary: &Summary) -> Result<(), Error> {
+        let mut notes = self.notes.lock().unwrap();
+        notes.entry(summary.path.clone()).or_default().summary = Some(summary.clone());
+        Ok(())
+    }
+}
+
+impl Summarizer for Computer {
+    fn agent(&self) -> Option<&'static Agent> {
+        self.answer.map(|_| &AGENT)
+    }
+
+    fn ask(&self, _: &'static Agent, request: &str) -> Result<String, Error> {
+        self.requests.lock().unwrap().push(request.to_owned());
+        Ok(self.answer.unwrap().to_owned())
+    }
 }
 
 impl Catalog for Computer {
@@ -82,7 +128,11 @@ impl Inspector for Computer {
         }])
     }
 
-    fn inspect(&self, project: &Project) -> Result<Option<ProjectState>, Error> {
+    fn inspect(
+        &self,
+        project: &Project,
+        understood: Option<&str>,
+    ) -> Result<Option<ProjectState>, Error> {
         if self.damaged.contains(&project.name.as_str()) {
             return Err(Error::GitFailed {
                 command: "status",
@@ -90,7 +140,13 @@ impl Inspector for Computer {
             });
         }
         let state = self.states.get(project.name.as_str());
-        Ok(Some(state.cloned().unwrap_or_default()))
+        let mut state = state.cloned().unwrap_or_default();
+        if understood == Some(&*state.head) {
+            state.since_understood = true;
+            state.recent.clear();
+            state.unseen = 0;
+        }
+        Ok(Some(state))
     }
 }
 
@@ -188,6 +244,8 @@ impl<'a> Window<'a> {
             inspector: computer.clone(),
             launcher: computer.clone(),
             transcripts: computer.clone(),
+            notebook: computer.clone(),
+            summarizer: computer.clone(),
         };
         let store = cx.new(|cx| ProjectStore::new(services, cx));
         let (palette, cx) = cx.add_window_view({
@@ -246,10 +304,28 @@ impl<'a> Window<'a> {
     }
 
     fn session(&self) -> Option<Session> {
-        self.palette.read_with(self.cx, |palette, cx| {
-            let view = &palette.sessions.as_ref()?.view;
-            view.read(cx).selected().cloned()
-        })
+        self.palette
+            .read_with(self.cx, |palette, cx| match &palette.page.as_ref()?.view {
+                PageView::Sessions(view) => view.read(cx).selected().cloned(),
+                PageView::Briefing(_) => None,
+            })
+    }
+
+    fn briefing(&self) -> Option<Briefing> {
+        self.palette
+            .read_with(self.cx, |palette, cx| match &palette.page.as_ref()?.view {
+                PageView::Briefing(view) => view.read(cx).briefing().cloned(),
+                PageView::Sessions(_) => None,
+            })
+    }
+
+    fn page_is_open(&self) -> bool {
+        self.palette
+            .read_with(self.cx, |palette, _| palette.page.is_some())
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.computer.requests.lock().unwrap().clone()
     }
 
     fn resumed(&self) -> Vec<(String, String)> {
@@ -385,20 +461,12 @@ fn a_waiting_agent_is_found_and_its_session_continued(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_sessions_give_the_keys_back(cx: &mut TestAppContext) {
     let mut window = Window::open(with_sessions(), cx);
-    // From the menu, for a project without sessions.
-    window.press("secondary-k down down enter");
-    assert!(
-        window
-            .palette
-            .read_with(window.cx, |p, _| p.sessions.is_some())
-    );
+    // For a project without sessions.
+    window.press("secondary-s");
+    assert!(window.page_is_open());
     assert_eq!(window.session(), None);
     window.press("enter escape");
-    assert!(
-        window
-            .palette
-            .read_with(window.cx, |p, _| p.sessions.is_none())
-    );
+    assert!(!window.page_is_open());
     window.write("not");
     assert_eq!(window.hits(), ["notes"]);
 }
@@ -423,6 +491,138 @@ fn sessions_in_an_unknown_format_are_not_passed_over(cx: &mut TestAppContext) {
         notice.starts_with("No known terminal was found · #"),
         "{notice}"
     );
+}
+
+const ANSWER: &str = r#"{"next": "Test the search", "state": "Built.", "changed": ["Search"]}"#;
+
+fn with_history() -> Computer {
+    let commit = Commit {
+        sha: "abc1234".to_owned(),
+        at: unix_now() - 100,
+        subject: "feat: search".to_owned(),
+        by_agent: true,
+        ..Commit::default()
+    };
+    let state = ProjectState::assess(Status::default(), Some(commit.clone()), vec![commit]);
+    Computer {
+        states: [("signal", state)].into(),
+        answer: Some(ANSWER),
+        ..with_sessions()
+    }
+}
+
+#[gpui::test]
+fn nothing_is_sent_until_the_user_asks_for_a_summary(cx: &mut TestAppContext) {
+    let mut window = Window::open(with_history(), cx);
+    window.press("down secondary-b");
+    let briefing = window.briefing().unwrap();
+    assert_eq!((briefing.sessions.len(), briefing.summary), (2, None));
+    assert_eq!(window.requests(), [""; 0]);
+
+    window.press("secondary-r");
+    let summary = window.briefing().unwrap().summary.unwrap();
+    assert_eq!(
+        (&*summary.by, &*summary.text.next),
+        ("agent", "Test the search")
+    );
+    let [request] = &window.requests()[..] else {
+        panic!("one request")
+    };
+    assert!(request.contains("[agent] feat: search"), "{request}");
+    // Kept, and shown in the list as long as it is true.
+    window.store.read_with(window.cx, |store, _| {
+        let steps: Vec<_> = store.items().iter().map(|item| item.next_step()).collect();
+        assert_eq!(steps, [None, Some("Test the search"), None]);
+    });
+    window.press("escape secondary-b");
+    assert!(!window.briefing().unwrap().is_outdated());
+    assert_eq!(window.requests().len(), 1);
+}
+
+#[gpui::test]
+fn a_summary_goes_on_without_its_page_and_only_once(cx: &mut TestAppContext) {
+    let mut window = Window::open(with_history(), cx);
+    window.press("down secondary-b");
+    // All before the agent gets to answer.
+    let keys = if cfg!(target_os = "macos") {
+        "cmd-r cmd-r escape cmd-b cmd-r"
+    } else {
+        "ctrl-r ctrl-r escape ctrl-b ctrl-r"
+    };
+    for key in keys.split(' ') {
+        let key = gpui::Keystroke::parse(key).unwrap();
+        window
+            .cx
+            .update(|window, cx| window.dispatch_keystroke(key, cx));
+    }
+    // The page opened anew knows about it.
+    let busy = window.palette.read_with(window.cx, |palette, cx| {
+        let page = palette.page.as_ref().map(|page| &page.view);
+        matches!(page, Some(PageView::Briefing(view)) if view.read(cx).is_summarizing())
+    });
+    assert!(busy);
+    window.cx.run_until_parked();
+    assert_eq!(window.requests().len(), 1);
+    assert!(window.briefing().unwrap().summary.is_some());
+}
+
+#[gpui::test]
+fn what_is_understood_no_longer_counts(cx: &mut TestAppContext) {
+    let mut window = Window::open(with_history(), cx);
+    window.press("down secondary-b");
+    window.press("secondary-u");
+    assert!(!window.page_is_open());
+    assert_eq!(window.notice().as_deref(), Some("Marked as understood"));
+    let note = window.computer.notes.lock().unwrap()[Path::new("/work/signal")].clone();
+    assert_eq!(note.understood.as_deref(), Some("abc1234"));
+    window.store.read_with(window.cx, |store, _| {
+        let state = store.items()[1].inspection.state().unwrap();
+        assert_eq!(state.unseen, 0);
+    });
+    // The list has its keys back.
+    window.write("not");
+    assert_eq!(window.hits(), ["notes"]);
+}
+
+#[gpui::test]
+fn a_failed_briefing_says_why_and_stays_open(cx: &mut TestAppContext) {
+    let computer = Computer {
+        answer: Some("I would rather not."),
+        notes_are_locked: true,
+        ..with_history()
+    };
+    let mut window = Window::open(computer, cx);
+    window.press("down secondary-b");
+    for (key, text) in [
+        ("secondary-r", "Agent did not answer with a summary · #"),
+        ("secondary-u", "This could not be saved · #"),
+    ] {
+        window.press(key);
+        let notice = window.notice().unwrap();
+        assert!(notice.starts_with(text), "{notice}");
+        assert_eq!(window.briefing().unwrap().summary, None);
+    }
+    // Can be tried again.
+    window.press("secondary-r");
+    assert_eq!(window.requests().len(), 2);
+}
+
+#[gpui::test]
+fn briefing_without_an_agent_or_a_repository(cx: &mut TestAppContext) {
+    let computer = Computer {
+        damaged: vec!["atlas"],
+        ..three()
+    };
+    let mut window = Window::open(computer, cx);
+    // From the menu.
+    window.press("secondary-k down down enter");
+    assert_eq!(window.briefing().unwrap().state, None);
+    assert!(window.notice().unwrap().contains(" · #"));
+    window.press("secondary-r secondary-u");
+    assert_eq!(window.requests(), [""; 0]);
+    assert!(window.page_is_open());
+    window.press("secondary-s escape");
+    assert!(!window.page_is_open());
 }
 
 /// Entries of a list are only as wide as their text unless they ask for more.

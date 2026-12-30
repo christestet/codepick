@@ -4,10 +4,10 @@
 use codepick_core::Session;
 use gpui::{
     AnyElement, App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, FontWeight,
-    IntoElement, MouseButton, Render, Role, ScrollHandle, SharedString, Window, div, point,
-    prelude::*, px,
+    IntoElement, Render, Role, ScrollHandle, SharedString, Window, div, point, prelude::*, px,
 };
 
+use super::page::{self, item, line, part};
 use crate::actions::{
     ContinueSession, Dismiss, SESSIONS, ScrollDown, ScrollUp, SelectNext, SelectPrevious,
 };
@@ -78,11 +78,8 @@ impl SessionsView {
         }
     }
 
-    fn scroll(&mut self, pages: f32, cx: &mut Context<Self>) {
-        let step = self.page.bounds().size.height * 0.8 * pages;
-        let lowest = -self.page.max_offset().y;
-        let y = (self.page.offset().y - step).clamp(lowest, px(0.));
-        self.page.set_offset(point(px(0.), y));
+    fn scroll(&mut self, share: f32, cx: &mut Context<Self>) {
+        page::scroll(&self.page, share);
         cx.notify();
     }
 
@@ -142,82 +139,42 @@ impl SessionsView {
     }
 
     fn render_page(&self, session: &Session, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let dim = theme.dim;
-        let part = |title: SharedString, lines: Vec<AnyElement>| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(5.))
-                .child(
-                    div()
-                        .text_size(TEXT_DETAIL)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(dim)
-                        .child(title),
-                )
-                .children(lines)
-        };
-        let line = |text: &String| div().child(text.clone()).into_any_element();
         let mut asks: Vec<_> = session
             .asks
             .iter()
             .enumerate()
-            .map(|(index, ask)| {
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(22.))
-                            .text_color(dim)
-                            .child(format!("{}.", index + 1)),
-                    )
-                    .child(div().flex_1().min_w_0().child(ask.clone()))
-                    .into_any_element()
-            })
+            .map(|(index, ask)| item(format!("{}.", index + 1), ask.clone(), cx))
             .collect();
         if session.turns as usize > session.asks.len() {
-            asks.push(line(&"…".to_owned()));
+            asks.push(line("…"));
         }
+        let lines = |texts: &[String]| texts.iter().cloned().map(line).collect();
         let files = if session.files.is_empty() {
-            let note = div().text_color(dim).child(wording::NO_FILES_EDITED);
-            vec![note.into_any_element()]
+            let note = div().text_color(cx.theme().dim);
+            vec![note.child(wording::NO_FILES_EDITED).into_any_element()]
         } else {
-            session.files.iter().map(line).collect()
+            lines(&session.files)
         };
-        div()
-            .id("session-page")
-            .track_scroll(&self.page)
-            .overflow_y_scroll()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .px(px(20.))
-            .py(px(16.))
-            .text_size(TEXT_BODY)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.))
-                    .child(
-                        div()
-                            .text_size(TEXT_TITLE)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(session.title.clone()),
-                    )
-                    .child(part(wording::requests(session.turns).into(), asks))
-                    .when(!session.reply.is_empty(), |page| {
-                        page.child(part(wording::RESULT.into(), vec![line(&session.reply)]))
-                    })
-                    .when(!session.commits.is_empty(), |page| {
-                        let commits = session.commits.iter().map(line).collect();
-                        page.child(part(wording::COMMITS_MEANWHILE.into(), commits))
-                    })
-                    .child(part(wording::FILES_EDITED.into(), files)),
-            )
+        let mut parts = vec![
+            div()
+                .text_size(TEXT_TITLE)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(session.title.clone())
+                .into_any_element(),
+            part(wording::requests(session.turns), asks, cx),
+        ];
+        if !session.reply.is_empty() {
+            parts.push(part(wording::RESULT, vec![line(session.reply.clone())], cx));
+        }
+        if !session.commits.is_empty() {
+            parts.push(part(
+                wording::COMMITS_MEANWHILE,
+                lines(&session.commits),
+                cx,
+            ));
+        }
+        parts.push(part(wording::FILES_EDITED, files, cx));
+        page::text(&self.page, parts)
     }
 
     fn render_body(&self, cx: &Context<Self>) -> AnyElement {
@@ -228,15 +185,7 @@ impl SessionsView {
                 None => wording::READING_SESSIONS,
                 Some(_) => wording::NO_SESSIONS,
             };
-            return div()
-                .flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .text_size(TEXT_TITLE)
-                .text_color(theme.dim)
-                .child(text)
-                .into_any_element();
+            return page::message(text, cx);
         };
         let now = unix_now();
         let rows = sessions.iter().enumerate();
@@ -270,46 +219,20 @@ impl SessionsView {
 
 impl Render for SessionsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         div()
             .key_context(SESSIONS)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_by(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_by(-1, cx)))
-            .on_action(cx.listener(|this, _: &ScrollDown, _, cx| this.scroll(1., cx)))
-            .on_action(cx.listener(|this, _: &ScrollUp, _, cx| this.scroll(-1., cx)))
+            .on_action(cx.listener(|this, _: &ScrollDown, _, cx| this.scroll(0.8, cx)))
+            .on_action(cx.listener(|this, _: &ScrollUp, _, cx| this.scroll(-0.8, cx)))
             .on_action(cx.listener(|this, _: &ContinueSession, _, cx| this.resume(cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(
-                div()
-                    .id("sessions-header")
-                    .flex()
-                    .flex_none()
-                    .items_baseline()
-                    .gap(px(9.))
-                    .h(px(64.))
-                    .pt(px(22.))
-                    .px(px(20.))
-                    .border_b_1()
-                    .border_color(theme.line)
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-                    .child(
-                        div()
-                            .text_size(TEXT_TITLE)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.project.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(TEXT_DETAIL)
-                            .text_color(theme.dim)
-                            .child(wording::SESSIONS),
-                    ),
-            )
+            .child(page::header(self.project.clone(), wording::SESSIONS, cx))
             .child(div().flex_1().min_h_0().child(self.render_body(cx)))
     }
 }
