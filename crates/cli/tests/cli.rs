@@ -106,6 +106,8 @@ impl Home {
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .envs(surroundings(&self.path()))
+            // macOS asks the user, not the environment.
+            .env("CODEPICK_LANGUAGE", "en")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

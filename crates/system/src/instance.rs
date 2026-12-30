@@ -184,8 +184,16 @@ impl Instance {
         }
 
         // Nobody may keep the others waiting, or fill the memory.
-        stream.set_read_timeout(Some(Duration::from_secs(1)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(1)))?;
+        let limit = Some(Duration::from_secs(1));
+        let limits = stream
+            .set_read_timeout(limit)
+            .and_then(|()| stream.set_write_timeout(limit));
+        match limits {
+            // macOS says so once the other one has hung up, as those with news do at once.
+            // What it wrote is still there, and nothing more can keep us waiting.
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+            limits => limits?,
+        }
         let mut line = String::new();
         BufReader::new((&stream).take(4096)).read_line(&mut line)?;
         let (answer, call) = match serde_json::from_str(&line)? {

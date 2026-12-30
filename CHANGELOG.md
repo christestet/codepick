@@ -8,6 +8,10 @@
   the PowerShell that every Windows has. The shortcut, the icon, notifications and starting at
   login work as elsewhere. It has to be built from source, there is no installer yet.
 
+### Fixed
+
+- On macOS, an open window did not notice at once that an agent asks for permission.
+
 ## 0.9.0 (2026-12-30)
 
 ### Added
