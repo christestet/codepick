@@ -22,7 +22,7 @@ Inside `desktop`:
 | `watch.rs` | looks at the projects now and then and shows notifications |
 | `palette.rs`, `palette/` | the window: search field, list, menu, and the pages that take the place of the list |
 | `actions.rs` | all keys. The key caps in the window are read from here |
-| `wording.rs` | every text on screen |
+| `wording.rs`, `wording/` | every text on screen, a file for each language |
 | `theme.rs`, `ui/` | colours, sizes and small building blocks |
 | `trace.rs`, `logging.rs`, `doctor.rs` | finding errors, see below |
 
@@ -148,7 +148,7 @@ On Wayland, a window that opens from a notification or the menu of the icon may 
 
 Cmd+, or Ctrl+, opens them. A choice counts at once and without a restart, but only if it could be saved.
 
-They are in the table `settings` of the GTK app (`projects.sqlite3`), so agent, terminal and the agents left out are the same in both. The shortcut (`shortcut_everywhere`) and the icon (`menu_icon`) are Codepick's own. Whether it starts at login is not stored: the file for it is the answer.
+They are in the table `settings` of the GTK app (`projects.sqlite3`), so agent, terminal and the agents left out are the same in both. The shortcut (`shortcut_everywhere`), the language (`language`) and the icon (`menu_icon`) are Codepick's own. Whether it starts at login is not stored: the file for it is the answer.
 
 macOS knows such shortcuts by the place of a key, not by its letter. `Ctrl+Alt+Z@KeyY` is Z on a German keyboard, which is where Y is on a US one; the window shows only the part before the `@`.
 
@@ -159,9 +159,22 @@ For trying something out, variables win over what is stored until something else
 | `CODEPICK_SHORTCUT` | keys such as `Cmd+Shift+P`, or `none` |
 | `CODEPICK_SUMMARIZER` | id of the preferred agent |
 | `CODEPICK_TERMINAL` | id of the terminal |
+| `CODEPICK_LANGUAGE` | code of the language, such as `de` |
 | `CODEPICK_WITHOUT` | ids of agents to leave out, separated by commas |
 
 **A new setting**: a field and a `Change` in `core/src/settings.rs`, a row in `palette/settings.rs`. Adapters read it from `Choices` each time they need it.
+
+## Languages
+
+English and German. The window follows the system: the first of its languages that there is, else English. The settings choose another, which counts at once, also for the menu of the icon. Agents write new summaries in the same language; the ones there are stay as they are. For trying it out: `CODEPICK_LANGUAGE=de`.
+
+Log, `--doctor` and the reasons that come from other programs stay in English, so that bug reports can be read by everyone.
+
+**A new text**: into `wording/english.rs`. The compiler then names every language it is missing in. One with something to fill in is a function, because other languages may need another order or plural.
+
+**A new language**: copy `wording/german.rs`, translate, add it to `LANGUAGES` in `wording.rs` and to `CFBundleLocalizations` in `packaging/macos.sh`. Then look at the pictures: long words need room.
+
+The GTK app keeps its own catalogs in `po/`. Use its words, so that both say the same.
 
 ## Finding projects
 
@@ -195,7 +208,7 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 1. Facts and rules go to `core`, with a test there.
 2. If it needs the system: a method on a port, the adapter in `system` with a test against real files.
 3. An `Operation` in `store.rs`.
-4. An action with its key in `actions.rs`, its text in `wording.rs`, then the view.
+4. An action with its key in `actions.rs`, its text in `wording/`, then the view.
    A new page is a file in `palette/` built from the parts in `page.rs`, and a variant of `PageView`.
 5. A test in `palette/tests.rs` that presses the keys.
 
@@ -211,4 +224,4 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Still missing compared to the GTK app
 
-Notes, translations, packages. Windows has never been built.
+Notes, packages. Windows has never been built.

@@ -26,17 +26,21 @@ fn pictures() {
     let store = cx.update(|cx| cx.new(|cx| ProjectStore::new(services, cx)));
     let window = cx
         .open_window(size(gpui::px(720.), gpui::px(640.)), |window, cx| {
-            let palette = cx.new(|cx| Palette::new(store, settings, window, cx));
+            let palette = cx.new(|cx| Palette::new(store, settings.clone(), window, cx));
             palette.focus_handle(cx).focus(window, cx);
             palette
         })
         .unwrap();
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures");
     std::fs::create_dir_all(folder).unwrap();
-    for (name, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
+    for (name, appearance, language) in [
+        ("light", WindowAppearance::Light, "en"),
+        ("dark", WindowAppearance::Dark, "en"),
+        ("german", WindowAppearance::Dark, "de"),
     ] {
+        let change = Change::Language(Some(language.to_owned()));
+        cx.update(|cx| settings.update(cx, |settings, cx| settings.change(change, cx)));
+        cx.run_until_parked();
         cx.update(|cx| Theme::install(appearance, cx));
         for view in [
             "palette", "menu", "sessions", "briefing", "facts", "settings", "sending",
@@ -69,7 +73,7 @@ fn pictures() {
                             palette.page.as_ref().map(|p| &p.view)
                         {
                             view.update(cx, |view, cx| {
-                                view.select_title(crate::wording::RENEW_SUMMARIES, cx)
+                                view.select_title(crate::wording::texts().renew_summaries, cx)
                             });
                         }
                     })

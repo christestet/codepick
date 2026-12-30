@@ -32,4 +32,4 @@ pub use shortcut::{
 };
 pub use summarizer::AgentSummarizer;
 pub use terminals::terminal;
-pub use tray::{Picked, Tray, TrayLook};
+pub use tray::{Picked, Tray, TrayLook, TrayTexts};

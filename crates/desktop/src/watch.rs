@@ -92,8 +92,8 @@ impl Watch {
                     // This way nothing important is lost.
                     show(
                         "hello".into(),
-                        wording::HELLO,
-                        wording::HELLO_HINT,
+                        wording::texts().hello,
+                        wording::texts().hello_hint,
                         None,
                         cx,
                     );
@@ -115,17 +115,17 @@ impl Watch {
             About::Waiting(_) => (
                 format!("waiting {path}"),
                 Place::Sessions(project),
-                wording::SHOW_SESSION,
+                wording::texts().show_session,
             ),
             About::Review { .. } => (
                 format!("review {path}"),
                 Place::Briefing(project),
-                wording::OPEN_BRIEFING,
+                wording::texts().open_briefing,
             ),
             About::Summary { .. } => (
                 format!("summary {path}"),
                 Place::Briefing(project),
-                wording::OPEN_BRIEFING,
+                wording::texts().open_briefing,
             ),
         };
         tracing::info!(tag, "notice");

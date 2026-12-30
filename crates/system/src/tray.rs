@@ -22,10 +22,15 @@ pub enum Picked {
     Quit,
 }
 
-pub struct TrayLook {
+/// The entries of the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrayTexts {
     pub open: &'static str,
     pub settings: &'static str,
     pub quit: &'static str,
+}
+
+pub struct TrayLook {
     /// Four bytes for each pixel: red, green, blue, opacity. On macOS only the last counts.
     pub pixels: Vec<u8>,
     pub width: u32,
@@ -35,7 +40,8 @@ pub struct TrayLook {
 /// There until dropped. All of it belongs on the main thread, and there can be only one.
 pub struct Tray {
     look: TrayLook,
-    icon: Option<TrayIcon>,
+    /// With what its menu says.
+    icon: Option<(TrayIcon, TrayTexts)>,
 }
 
 impl Tray {
@@ -58,27 +64,26 @@ impl Tray {
         Self { look, icon: None }
     }
 
-    pub fn show(&mut self, on: bool) -> Result<(), Error> {
-        if !on {
-            self.icon = None;
-        } else if self.icon.is_none() {
-            self.icon = Some(
-                self.build()
-                    .map_err(|reason| Error::TrayUnavailable { reason })?,
-            );
+    /// Shows the icon with these texts, or takes it away.
+    pub fn show(&mut self, texts: Option<TrayTexts>) -> Result<(), Error> {
+        let unavailable = |reason| Error::TrayUnavailable { reason };
+        match (texts, &mut self.icon) {
+            (None, _) => self.icon = None,
+            (Some(texts), None) => {
+                self.icon = Some((self.build(&texts).map_err(unavailable)?, texts));
+            }
+            (Some(texts), Some((icon, shown))) if texts != *shown => {
+                icon.set_menu(Some(Box::new(menu(&texts).map_err(unavailable)?)));
+                *shown = texts;
+            }
+            _ => {}
         }
         Ok(())
     }
 
-    fn build(&self) -> Result<TrayIcon, String> {
+    fn build(&self, texts: &TrayTexts) -> Result<TrayIcon, String> {
         let look = &self.look;
-        let menu = Menu::with_items(&[
-            &MenuItem::with_id(OPEN, look.open, true, None),
-            &MenuItem::with_id(SETTINGS, look.settings, true, None),
-            &PredefinedMenuItem::separator(),
-            &MenuItem::with_id(QUIT, look.quit, true, None),
-        ])
-        .map_err(|error| error.to_string())?;
+        let menu = menu(texts)?;
         let icon = Icon::from_rgba(look.pixels.clone(), look.width, look.height)
             .map_err(|error| error.to_string())?;
         let builder = TrayIconBuilder::new()
@@ -94,6 +99,16 @@ impl Tray {
             .build()
             .map_err(|error| error.to_string())
     }
+}
+
+fn menu(texts: &TrayTexts) -> Result<Menu, String> {
+    Menu::with_items(&[
+        &MenuItem::with_id(OPEN, texts.open, true, None),
+        &MenuItem::with_id(SETTINGS, texts.settings, true, None),
+        &PredefinedMenuItem::separator(),
+        &MenuItem::with_id(QUIT, texts.quit, true, None),
+    ])
+    .map_err(|error| error.to_string())
 }
 
 /// Whether a click opens the window, and with which token. On macOS it opens the menu.

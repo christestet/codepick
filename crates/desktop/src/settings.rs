@@ -6,6 +6,7 @@ use codepick_core::{Agent, Change, Error, Options, Preferences, Settings};
 use gpui::{AppContext, Context, EventEmitter, Keystroke, Task};
 
 use crate::trace::{Failure, Operation};
+use crate::wording;
 
 /// The keys that work everywhere. Only on the main thread.
 pub trait Keys {
@@ -26,7 +27,7 @@ pub trait TrayIcon {
 
 impl TrayIcon for codepick_system::Tray {
     fn show(&mut self, on: bool) -> Result<(), Error> {
-        self.show(on)
+        self.show(on.then(wording::tray))
     }
 }
 
@@ -161,6 +162,7 @@ impl SettingsStore {
                             } => this.options.hidden.retain(|other| other != project),
                             // It may be one that was not offered.
                             Change::SearchIn { on: true, .. } => this.look_around(cx),
+                            Change::Language(_) => this.speak(),
                             _ => {}
                         }
                         cx.emit(SettingsEvent::Changed(change));
@@ -175,6 +177,15 @@ impl SettingsStore {
             .ok();
         })
         .detach();
+    }
+
+    fn speak(&mut self) {
+        let of_system = self.preferences.languages();
+        wording::speak(self.settings.language.as_deref(), &of_system);
+        // For its menu.
+        if let Err(error) = self.set_icon(self.settings.icon) {
+            tracing::warn!(%error, "the icon keeps its language");
+        }
     }
 
     /// Back to what is stored, after a try that led nowhere.

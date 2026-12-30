@@ -100,6 +100,8 @@ pub struct Note {
 pub trait Preferences: Send + Sync {
     /// From memory, so it may be called anywhere.
     fn settings(&self) -> Settings;
+    /// The languages of the system, the most wanted one first, such as `de-AT`.
+    fn languages(&self) -> Vec<String>;
     /// What there is to choose from.
     fn options(&self) -> Options;
     /// Counts at once, but only if it could be saved.

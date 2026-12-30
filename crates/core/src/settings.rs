@@ -23,6 +23,8 @@ pub struct Settings {
     pub roots: Vec<PathBuf>,
     /// Whether projects agents worked in are found as well.
     pub from_sessions: bool,
+    /// Code of the language, such as `de`; `None` goes by the system.
+    pub language: Option<String>,
     /// Whether there is an icon in the menu bar or panel.
     pub icon: bool,
     /// Whether Codepick tells anything unasked, see [`Self::tells`].
@@ -49,6 +51,7 @@ pub enum Change {
         on: bool,
     },
     FromSessions(bool),
+    Language(Option<String>),
     Icon(bool),
     RenewSummaries(bool),
     Notify(bool),
@@ -65,9 +68,10 @@ pub enum Change {
     StartAtLogin(bool),
 }
 
-/// Names under which settings are stored. All but the first two are those of the GTK app.
+/// Names under which settings are stored. All but the first three are those of the GTK app.
 pub const SHORTCUT: &str = "shortcut_everywhere";
 pub const ICON: &str = "menu_icon";
+pub const LANGUAGE: &str = "language";
 pub const AGENT: &str = "agent";
 pub const TERMINAL: &str = "terminal";
 pub const AGENTS_OFF: &str = "agents_off";
@@ -103,6 +107,7 @@ impl Settings {
                 .filter(|path| path.is_absolute())
                 .collect(),
             from_sessions: is_on(FROM_SESSIONS),
+            language: chosen(LANGUAGE),
             icon: is_on(ICON),
             notify: is_on(NOTIFY),
             notify_waiting: is_on(NOTIFY_WAITING),
@@ -152,6 +157,10 @@ impl Settings {
                 Some((ROOTS, roots.join("\n")))
             }
             Change::FromSessions(on) => switch(&mut self.from_sessions, FROM_SESSIONS, *on),
+            Change::Language(code) => {
+                self.language.clone_from(code);
+                Some((LANGUAGE, code.clone().unwrap_or_default()))
+            }
             Change::Icon(on) => switch(&mut self.icon, ICON, *on),
             Change::RenewSummaries(on) => switch(&mut self.renew_summaries, RENEW_SUMMARIES, *on),
             Change::Notify(on) => switch(&mut self.notify, NOTIFY, *on),
@@ -231,6 +240,7 @@ mod tests {
             search_in("/work", true),
             search_in("/work", false),
             Change::FromSessions(false),
+            Change::Language(Some("de".to_owned())),
             Change::Icon(false),
             Change::RenewSummaries(true),
             Change::Notify(false),

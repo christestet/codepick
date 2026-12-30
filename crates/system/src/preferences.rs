@@ -5,7 +5,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
-use codepick_core::settings::{AGENT, AGENTS_OFF, SHORTCUT, TERMINAL};
+use codepick_core::settings::{AGENT, AGENTS_OFF, LANGUAGE, SHORTCUT, TERMINAL};
 use codepick_core::{Change, Error, Options, Preferences, Settings};
 use rusqlite::{OpenFlags, params};
 
@@ -16,7 +16,8 @@ const TABLE: &str =
     "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)";
 
 /// Variables win over what is stored, for trying something out.
-const VARIABLES: [(&str, &str); 4] = [
+const VARIABLES: [(&str, &str); 5] = [
+    (LANGUAGE, "CODEPICK_LANGUAGE"),
     (SHORTCUT, "CODEPICK_SHORTCUT"),
     (AGENT, "CODEPICK_SUMMARIZER"),
     (TERMINAL, "CODEPICK_TERMINAL"),
@@ -110,6 +111,10 @@ impl SettingsFile {
 impl Preferences for SettingsFile {
     fn settings(&self) -> Settings {
         self.choices.get()
+    }
+
+    fn languages(&self) -> Vec<String> {
+        sys_locale::get_locales().collect()
     }
 
     fn options(&self) -> Options {

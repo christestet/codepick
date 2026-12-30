@@ -73,6 +73,10 @@ impl Preferences for Computer {
         self.settings.lock().unwrap().clone()
     }
 
+    fn languages(&self) -> Vec<String> {
+        vec!["en-US".to_owned()]
+    }
+
     fn options(&self) -> Options {
         Options {
             agents: vec![&AGENT],
