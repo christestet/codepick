@@ -20,6 +20,8 @@ pub trait Catalog: Send + Sync {
     /// Looks for projects on the disk, for the next [`Self::load`]. Takes up to some seconds.
     fn search(&self) -> Searched;
     fn set_pinned(&self, project: &Project, pinned: bool) -> Result<(), Error>;
+    /// Puts a folder into the list by hand, also one the user had hidden.
+    fn add(&self, folder: &Path, now: i64) -> Result<(), Error>;
     /// By its id, see [`crate::Opener::id`]; `None` goes by the settings again.
     fn set_opener(&self, project: &Project, id: Option<&str>) -> Result<(), Error>;
 }

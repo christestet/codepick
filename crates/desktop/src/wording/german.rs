@@ -114,7 +114,7 @@ pub static GERMAN: Texts = Texts {
     no_matches: "Keine Treffer",
     no_matches_hint: "Probiere einen kürzeren Namen oder einen Teil des Pfads.",
     no_projects: "Noch keine Projekte",
-    no_projects_hint: "Öffne eines in VS Code oder wähle in den Einstellungen Ordner zum Durchsuchen.",
+    no_projects_hint: "Füge hier eines hinzu oder wähle in den Einstellungen Ordner zum Durchsuchen.",
     pinned: "Angeheftet",
     recent: "Zuletzt geöffnet",
     found: "Gefunden",
@@ -235,4 +235,7 @@ pub static GERMAN: Texts = Texts {
     opener: "Enter öffnet Projekte in",
     opener_hint: "Automatisch: der zuletzt genutzte Editor. Ein Projekt kann einen eigenen haben.",
     in_terminal: |name| format!("{name} im Terminal"),
+    add_project: "Projekt hinzufügen …",
+    add: "Hinzufügen",
+    added: "Hinzugefügt",
 };

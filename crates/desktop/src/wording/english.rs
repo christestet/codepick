@@ -118,7 +118,7 @@ texts_and_english! {
         no_matches: "No matches";
         no_matches_hint: "Try a shorter name or part of the path.";
         no_projects: "No projects yet";
-        no_projects_hint: "Open one in VS Code, or choose folders to search in the settings.";
+        no_projects_hint: "Add one here, or choose folders to search in the settings.";
         pinned: "Pinned";
         recent: "Recently opened";
         found: "Found";
@@ -135,6 +135,9 @@ texts_and_english! {
         notes_unreadable: "Codepick's notes could not be read";
         not_saved: "This could not be saved";
         no_git: "Git could not be started";
+        add_project: "Add project …";
+        add: "Add";
+        added: "Added";
         choose_opener: "Enter opens it in …";
         opener: "Enter opens projects in";
         opener_hint: "Automatic: the editor last used. A project can have its own.";

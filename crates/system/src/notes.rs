@@ -158,10 +158,13 @@ impl Notebook for NoteFiles {
     #[tracing::instrument(level = "debug", skip_all, fields(project = %project.display()))]
     fn set_memo(&self, project: &Path, memo: &Memo) -> Result<(), Error> {
         let path = self.database().ok_or_else(no_home)?;
-        // Saving without a change does not make it younger.
+        // Saving without a change does not make it younger, and saying nothing about a project
+        // that is not known here leaves it unknown.
         open_to_write(&path, PROJECTS)?
             .execute(
-                "INSERT INTO projects(path, note, state, updated) VALUES(?1, ?2, ?3, ?4) \
+                "INSERT INTO projects(path, note, state, updated) \
+                 SELECT ?1, ?2, ?3, ?4 WHERE ?2 != '' OR ?3 != 0 \
+                 OR EXISTS(SELECT 1 FROM projects WHERE path = ?1) \
                  ON CONFLICT(path) DO UPDATE SET note = excluded.note, state = excluded.state, \
                  updated = CASE WHEN note != excluded.note OR state != excluded.state \
                  THEN excluded.updated ELSE updated END",

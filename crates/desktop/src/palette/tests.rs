@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "helpers of tests")]
 
+mod adding;
 mod agents;
 mod notes;
 mod openers;
@@ -73,6 +74,8 @@ struct Computer {
     on_disk: Vec<&'static str>,
     found: Mutex<Vec<&'static str>>,
     hidden: Mutex<HashSet<PathBuf>>,
+    /// By hand.
+    added: Mutex<Vec<PathBuf>>,
 }
 
 impl Preferences for Computer {
@@ -256,6 +259,17 @@ impl Catalog for Computer {
             })
             .collect();
         projects.sort_by_key(|project| project.section);
+        let added = self.added.lock().unwrap();
+        let added = added.iter().filter(|path| !path.starts_with("/work"));
+        projects.extend(added.map(|path| Project {
+            path: path.clone(),
+            name: path.file_name().unwrap().to_string_lossy().into(),
+            editor: "code".to_owned(),
+            own_opener: None,
+            opener: Opener::default(),
+            kind: Kind::Folder,
+            section: Section::Recent,
+        }));
         let found = self.found.lock().unwrap();
         projects.extend(found.iter().map(|name| Project {
             path: format!("/disk/{name}").into(),
@@ -296,6 +310,17 @@ impl Catalog for Computer {
             changed,
             problems: Vec::new(),
         }
+    }
+
+    fn add(&self, folder: &Path, _: i64) -> Result<(), Error> {
+        if self.notes_are_locked {
+            return Err(Error::NotesNotSaved {
+                reason: "database is locked".to_owned(),
+            });
+        }
+        self.hidden.lock().unwrap().remove(folder);
+        self.added.lock().unwrap().push(folder.into());
+        Ok(())
     }
 
     fn set_opener(&self, project: &Project, id: Option<&str>) -> Result<(), Error> {

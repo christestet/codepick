@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use codepick_core::{Change, Settings, notices::Kind, settings::DEFAULT_SHORTCUT};
 use gpui::{
     AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    IntoElement, Keystroke, PathPromptOptions, Render, Role, ScrollHandle, SharedString,
-    Subscription, Window, div, prelude::*, px,
+    IntoElement, Keystroke, Render, Role, ScrollHandle, SharedString, Subscription, Window, div,
+    prelude::*, px,
 };
 
 use super::page;
@@ -17,7 +17,7 @@ use crate::actions::{
 use crate::settings::{SettingsStore, keys_of};
 use crate::store::ProjectStore;
 use crate::theme::ActiveTheme;
-use crate::ui::{KeyCaps, TEXT_BODY, TEXT_DETAIL};
+use crate::ui::{KeyCaps, NoFolderDialog, TEXT_BODY, TEXT_DETAIL, ask_for_folder};
 use crate::wording;
 
 struct Row {
@@ -46,9 +46,6 @@ enum Label {
     Text(SharedString),
     Keys(SharedString),
 }
-
-/// The user wanted to choose a folder, but there is no dialog for it.
-pub struct NoFolderDialog;
 
 pub struct SettingsView {
     settings: Entity<SettingsStore>,
@@ -276,28 +273,14 @@ impl SettingsView {
     }
 
     fn choose_folder(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(wording::texts().search_here.into()),
-        });
+        let chosen = ask_for_folder(wording::texts().search_here, cx);
         cx.spawn(async move |this, cx| {
-            // An error means that the program ends.
-            let Ok(chosen) = chosen.await else {
-                return;
-            };
-            // Here it means that the page has closed.
+            let chosen = chosen.await;
+            // An error means that the page has closed.
             this.update(cx, |this, cx| match chosen {
-                Ok(paths) => {
-                    for folder in paths.into_iter().flatten() {
-                        this.change(Change::SearchIn { folder, on: true }, cx);
-                    }
-                }
-                Err(error) => {
-                    tracing::error!(code = "no_folder_dialog", "{error:#}");
-                    cx.emit(NoFolderDialog);
-                }
+                Ok(Some(folder)) => this.change(Change::SearchIn { folder, on: true }, cx),
+                Ok(None) => {}
+                Err(problem) => cx.emit(problem),
             })
             .ok();
         })

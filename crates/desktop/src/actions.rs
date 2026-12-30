@@ -24,6 +24,8 @@ actions!(
         /// What the user noted about the selected project.
         ShowNote,
         SaveNote,
+        /// Puts a folder into the list.
+        AddProject,
         /// Asks what Enter shall open the selected project with.
         ChooseOpener,
         /// Begins a session with the preferred agent.
@@ -149,6 +151,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("b"), Dismiss, briefing),
         KeyBinding::new(secondary!("m"), ShowNote, palette),
         KeyBinding::new(secondary!("e"), ChooseOpener, palette),
+        KeyBinding::new(secondary!("d"), AddProject, palette),
         KeyBinding::new("enter", SaveNote, note),
         KeyBinding::new("down", SelectNext, note),
         KeyBinding::new("up", SelectPrevious, note),
