@@ -1,6 +1,6 @@
 Package {
     name: "codepick"
-    version: "0.7.0"
+    version: "0.8.0"
     entry: "codepick.main"
     ffi: Ffi { symbols: ["cp_score"] }
     deps: [
