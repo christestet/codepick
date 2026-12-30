@@ -33,6 +33,9 @@ struct Adapter {
     /// The variable that moves its data, and where they are below the home folder else.
     variable: &'static str,
     below_home: &'static str,
+    /// Arguments to answer one request from standard input: without tools, project files,
+    /// settings of the user or a trace in its sessions. `None` if it cannot do all of that.
+    summarize: Option<&'static [&'static str]>,
     /// Its sessions inside of that. If this does not exist, the agent was never used.
     store: &'static str,
     /// Opens the store for one run.
@@ -88,6 +91,18 @@ pub fn agents() -> impl Iterator<Item = &'static Agent> {
     ADAPTERS.iter().map(|adapter| &adapter.agent)
 }
 
+/// How to have this agent answer one request.
+pub(crate) fn summarize_arguments(agent: &Agent) -> Option<&'static [&'static str]> {
+    let adapter = ADAPTERS.iter().find(|adapter| adapter.agent == *agent)?;
+    adapter.summarize
+}
+
+/// Agents the user does not want: `CODEPICK_WITHOUT` names them, separated by commas.
+pub(crate) fn is_wanted(agent: &Agent) -> bool {
+    let without = env::var("CODEPICK_WITHOUT").unwrap_or_default();
+    !without.split(',').any(|id| id.trim() == agent.id)
+}
+
 /// Reads the sessions of all known agents.
 pub struct AgentTranscripts {
     home: Option<PathBuf>,
@@ -95,14 +110,10 @@ pub struct AgentTranscripts {
 }
 
 impl AgentTranscripts {
-    /// The places the agents themselves use. `CODEPICK_WITHOUT` names agents to leave out,
-    /// separated by commas.
+    /// The places the agents themselves use.
     pub fn new() -> Self {
-        let without = env::var("CODEPICK_WITHOUT").unwrap_or_default();
-        let without: Vec<_> = without.split(',').map(str::trim).collect();
         Self::at(env::home_dir(), |adapter| {
-            (!without.contains(&adapter.agent.id))
-                .then(|| env::var_os(adapter.variable).map(PathBuf::from))
+            is_wanted(&adapter.agent).then(|| env::var_os(adapter.variable).map(PathBuf::from))
         })
     }
 

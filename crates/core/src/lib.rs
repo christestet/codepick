@@ -5,6 +5,7 @@
 //! a trait in [`ports`], implemented by `codepick-system`. Results are facts, never
 //! sentences; the wording belongs to the front end.
 
+pub mod briefing;
 pub mod editor;
 pub mod error;
 pub mod git;
@@ -14,9 +15,13 @@ pub mod search;
 pub mod session;
 pub mod state;
 
+pub use briefing::{Briefing, Summary};
 pub use editor::Editor;
 pub use error::Error;
-pub use ports::{Catalog, History, Inspector, Latest, Launcher, Listing, OpenIn, Transcripts};
+pub use ports::{
+    Catalog, History, Inspector, Latest, Launcher, Listing, Note, Notebook, Notes, OpenIn,
+    Summarizer, Transcripts,
+};
 pub use project::{Kind, Project, Section};
 pub use session::{Agent, Session};
 pub use state::{Level, ProjectState};

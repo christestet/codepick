@@ -18,6 +18,18 @@ pub static ADAPTER: Adapter = Adapter {
     },
     variable: "CODEX_HOME",
     below_home: ".codex",
+    summarize: Some(&[
+        "exec",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--sandbox",
+        "read-only",
+        "--color",
+        "never",
+        "-",
+    ]),
     store: "sessions",
     open: |store| Ok(Box::new(Codex::open(store)?)),
     #[cfg(test)]

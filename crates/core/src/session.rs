@@ -148,12 +148,12 @@ pub fn belongs(folder: &Path, project: &Path, home: Option<&Path>) -> bool {
     folder == project || (Some(project) != home && folder.starts_with(project))
 }
 
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// At most `max` bytes, cut between characters.
-fn clip(text: &str, max: usize) -> String {
+pub(crate) fn clip(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_owned();
     }

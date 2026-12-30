@@ -21,6 +21,12 @@ actions!(
         /// Past sessions of coding agents in the selected project.
         ShowSessions,
         ContinueSession,
+        /// Where the selected project stands and how it got there.
+        ShowBriefing,
+        /// Sends the facts of the briefing to an agent.
+        Summarize,
+        /// Confirms the state shown, so that only newer commits count.
+        Understood,
         ScrollUp,
         ScrollDown,
         /// Closes what is on top: the menu, else the window.
@@ -67,11 +73,16 @@ const NUMBER_KEYS: [&str; 9] = [
 pub const PALETTE: &str = "Palette";
 pub const MENU: &str = "ActionsMenu";
 pub const SESSIONS: &str = "Sessions";
+pub const BRIEFING: &str = "Briefing";
+/// Instead of [`PALETTE`] while a page is open, so that keys for the hidden list are off.
+pub const PAGE: &str = "Page";
 
 pub fn bind_keys(cx: &mut App) {
     let palette = Some(PALETTE);
     let menu = Some(MENU);
     let sessions = Some(SESSIONS);
+    let briefing = Some(BRIEFING);
+    let page = Some(PAGE);
     cx.bind_keys([
         KeyBinding::new("enter", Open, palette),
         KeyBinding::new("shift-enter", OpenInNewWindow, palette),
@@ -91,10 +102,18 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("s"), ShowSessions, palette),
         KeyBinding::new("down", SelectNext, sessions),
         KeyBinding::new("up", SelectPrevious, sessions),
-        KeyBinding::new("pagedown", ScrollDown, sessions),
-        KeyBinding::new("pageup", ScrollUp, sessions),
+        KeyBinding::new("pagedown", ScrollDown, page),
+        KeyBinding::new("pageup", ScrollUp, page),
+        KeyBinding::new("escape", Dismiss, page),
+        KeyBinding::new(secondary!("b"), ShowBriefing, palette),
+        KeyBinding::new(secondary!("b"), ShowBriefing, sessions),
+        KeyBinding::new("down", SelectNext, briefing),
+        KeyBinding::new("up", SelectPrevious, briefing),
+        KeyBinding::new(secondary!("r"), Summarize, briefing),
+        KeyBinding::new(secondary!("u"), Understood, briefing),
+        KeyBinding::new(secondary!("s"), ShowSessions, briefing),
+        KeyBinding::new(secondary!("b"), Dismiss, briefing),
         KeyBinding::new("enter", ContinueSession, sessions),
-        KeyBinding::new("escape", Dismiss, sessions),
         KeyBinding::new(secondary!("s"), Dismiss, sessions),
         KeyBinding::new(secondary!("q"), Quit, None),
     ]);

@@ -15,8 +15,12 @@ pub struct GitInspector;
 
 impl Inspector for GitInspector {
     #[tracing::instrument(level = "debug", skip_all, fields(path = %project.path.display()))]
-    fn inspect(&self, project: &Project) -> Result<Option<ProjectState>, Error> {
-        inspect(project.folder())
+    fn inspect(
+        &self,
+        project: &Project,
+        understood: Option<&str>,
+    ) -> Result<Option<ProjectState>, Error> {
+        inspect(project.folder(), understood)
     }
 
     #[tracing::instrument(level = "debug", skip_all, fields(path = %project.path.display()))]
@@ -34,38 +38,53 @@ impl Inspector for GitInspector {
     }
 }
 
-fn inspect(folder: &Path) -> Result<Option<ProjectState>, Error> {
+fn inspect(folder: &Path, understood: Option<&str>) -> Result<Option<ProjectState>, Error> {
     let status = match git(folder, "status", STATUS) {
         Err(Error::GitFailed { reason, .. }) if reason.contains(NO_REPOSITORY) => return Ok(None),
         other => parse_status(&other?),
     };
     // Before the first commit there is no log to read, which Git calls an error.
     if status.unborn {
-        return Ok(Some(ProjectState::assess(status, None, &[])));
+        return Ok(Some(ProjectState::assess(status, None, Vec::new())));
     }
     let last = git(folder, "log", &["-1", LOG_FORMAT])?;
+    let last = parse_log(&last).into_iter().next();
+    let since = understood
+        .filter(|commit| is_sha(commit))
+        .map(|commit| recent(folder, &format!("{commit}..HEAD")));
+    if let Some(Ok(commits)) = since {
+        let mut state = ProjectState::assess(status, last, commits);
+        state.since_understood = true;
+        return Ok(Some(state));
+    }
+    if let Some(Err(error)) = since {
+        // Usually the commit was rewritten.
+        tracing::debug!(%error, "the understood commit is gone");
+    }
+    let commits = recent(folder, "--since=14.days")?;
+    Ok(Some(ProjectState::assess(status, last, commits)))
+}
+
+fn recent(folder: &Path, range: &str) -> Result<Vec<Commit>, Error> {
     let count = COMMIT_LIMIT.to_string();
-    let recent = git(
-        folder,
-        "log",
-        &[
-            "-n",
-            &count,
-            "--no-merges",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--numstat",
-            LOG_FORMAT,
-            "--since=14.days",
-            "--",
-            ".",
-        ],
-    )?;
-    Ok(Some(ProjectState::assess(
-        status,
-        parse_log(&last).into_iter().next(),
-        &parse_log(&recent),
-    )))
+    let arguments = [
+        "-n",
+        &count,
+        "--no-merges",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--numstat",
+        LOG_FORMAT,
+        range,
+        "--",
+        ".",
+    ];
+    Ok(parse_log(&git(folder, "log", &arguments)?))
+}
+
+/// It comes from a file and becomes an argument.
+fn is_sha(text: &str) -> bool {
+    (7..=64).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 const NO_REPOSITORY: &str = "not a git repository";
@@ -137,7 +156,7 @@ mod tests {
     }
 
     fn state(folder: &Path) -> ProjectState {
-        inspect(folder).unwrap().expect("a repository")
+        inspect(folder, None).unwrap().expect("a repository")
     }
 
     #[test]
@@ -145,7 +164,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         run(folder.path(), &["init", "-q"]);
         fs::write(folder.path().join(".git/config"), "[broken").unwrap();
-        let error = inspect(folder.path()).unwrap_err();
+        let error = inspect(folder.path(), None).unwrap_err();
         assert_eq!(error.code(), "git_failed");
         assert!(error.to_string().contains("config"), "{error}");
     }
@@ -154,7 +173,7 @@ mod tests {
     fn follows_a_repository_from_empty_to_reviewed_by_nobody() {
         let folder = tempfile::tempdir().unwrap();
         let folder = folder.path();
-        assert_eq!(inspect(folder), Ok(None));
+        assert_eq!(inspect(folder, None), Ok(None));
 
         run(folder, &["init", "-q"]);
         let empty = state(folder);
@@ -175,6 +194,15 @@ mod tests {
         let review = state(folder);
         assert_eq!((review.level, review.unseen), (Level::Review, 1));
         let last = review.last_commit.unwrap();
+        let after = |commit: &str| inspect(folder, Some(commit)).unwrap().unwrap();
+        let understood = after(&last.sha);
+        assert_eq!((understood.level, understood.unseen), (Level::Clean, 0));
+        assert!(understood.since_understood);
+        // Gone, or no commit at all.
+        for commit in ["0123456789abcdef", "--output=x"] {
+            assert_eq!(after(commit).unseen, 1);
+            assert!(!after(commit).since_understood);
+        }
         assert_eq!(last.subject, "fix: two");
 
         let project = Project {

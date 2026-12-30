@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "helpers of tests")]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -74,11 +75,27 @@ impl Home {
         fs::write(folder.join("one.jsonl"), talk.repeat(10)).unwrap();
     }
 
+    /// A Claude Code that runs this.
+    fn install_agent(&self, script: &str) {
+        let folder = self.path().join("bin");
+        fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("claude");
+        fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     fn doctor(&self) -> Output {
+        self.run("--doctor")
+    }
+
+    fn run(&self, option: &str) -> Output {
+        let path = std::env::var_os("PATH").unwrap();
+        let mut folders = vec![self.path().join("bin")];
+        folders.extend(std::env::split_paths(&path));
         Command::new(env!("CARGO_BIN_EXE_codepick-desktop"))
-            .arg("--doctor")
+            .arg(option)
             .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", std::env::join_paths(folders).unwrap())
             .env("HOME", self.path())
             .output()
             .unwrap()
@@ -118,6 +135,31 @@ fn a_healthy_computer() {
 }
 
 #[test]
+fn a_summary_from_request_to_answer() {
+    let home = Home::new();
+    home.install_agent(
+        "grep -q 'humidity sensor' || exit 1\necho 'Sure: {\"next\": \"Check it\"}'",
+    );
+    let output = home.run("--try-summary");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("next step: Check it"), "{text}");
+
+    home.install_agent("cat >/dev/null; echo 'unknown option --tools' >&2; exit 2");
+    let output = home.run("--try-summary");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!output.status.success(), "{text}");
+    assert!(text.contains("[summary_failed]"), "{text}");
+    assert!(text.contains("unknown option --tools"), "{text}");
+    // Names the command, not what was sent.
+    let log = format!("{:?}", home.log());
+    assert!(
+        log.contains("summary_failed") && !log.contains("humidity"),
+        "{log}"
+    );
+}
+
+#[test]
 fn every_problem_is_named_in_the_report_and_in_the_log() {
     let home = Home::new();
     let atlas = home.repository("atlas");
@@ -126,11 +168,23 @@ fn every_problem_is_named_in_the_report_and_in_the_log() {
     fs::write(home.editor_storage().join("state.vscdb"), "no database").unwrap();
 
     home.talk(&atlas, "new-kind");
+    let notes = home.path().join(if cfg!(target_os = "macos") {
+        "Library/Application Support/codepick"
+    } else {
+        ".local/share/codepick"
+    });
+    fs::create_dir_all(&notes).unwrap();
+    fs::write(notes.join("projects.sqlite3"), "no database, only text").unwrap();
 
     let output = home.doctor();
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(!output.status.success(), "{text}");
-    for code in ["history_unreadable", "git_failed", "sessions_unreadable"] {
+    for code in [
+        "history_unreadable",
+        "git_failed",
+        "sessions_unreadable",
+        "notes_unreadable",
+    ] {
         assert!(text.contains(&format!("[{code}]")), "{text}");
         let logged = home.log().into_iter().find(|line| line["code"] == code);
         let logged = logged.expect("a log line");

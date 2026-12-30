@@ -4,7 +4,7 @@
 //!
 //! They land in `target/pictures`. Ignored, because they need a graphics card.
 
-use codepick_core::git::{Commit, Status};
+use codepick_core::briefing::{SummaryText, mark};
 use gpui::{HeadlessAppContext, PlatformTextSystem, WindowAppearance, size};
 
 use super::*;
@@ -25,7 +25,9 @@ fn pictures() {
         catalog: computer.clone(),
         inspector: computer.clone(),
         launcher: computer.clone(),
-        transcripts: computer,
+        transcripts: computer.clone(),
+        notebook: computer.clone(),
+        summarizer: computer,
     };
     let store = cx.update(|cx| cx.new(|cx| ProjectStore::new(services, cx)));
     let window = cx
@@ -42,14 +44,17 @@ fn pictures() {
         ("dark", WindowAppearance::Dark),
     ] {
         cx.update(|cx| Theme::install(appearance, cx));
-        for view in ["palette", "menu", "sessions"] {
+        for view in ["palette", "menu", "sessions", "briefing", "facts"] {
             window
                 .update(&mut cx, |palette, window, cx| {
                     palette.close_menu(window, cx);
-                    palette.close_sessions(window, cx);
+                    palette.close_page(window, cx);
+                    // The third has no summary.
+                    palette.select(if view == "facts" { 2 } else { 0 }, cx);
                     match view {
                         "menu" => palette.show_actions(window, cx),
                         "sessions" => palette.show_sessions(window, cx),
+                        "briefing" | "facts" => palette.show_briefing(window, cx),
                         _ => {}
                     }
                 })
@@ -75,8 +80,11 @@ fn demo() -> Computer {
         let commit = Commit {
             at: unix_now() - age,
             subject: subject.to_owned(),
+            sha: subject.to_owned(),
+            why: "The old way broke whenever the laptop was closed.".to_owned(),
+            added: 48,
+            removed: 12,
             by_agent,
-            ..Commit::default()
         };
         let status = Status {
             branch: "main".to_owned(),
@@ -84,7 +92,7 @@ fn demo() -> Computer {
             ahead,
             ..Status::default()
         };
-        ProjectState::assess(status, Some(commit.clone()), &[commit])
+        ProjectState::assess(status, Some(commit.clone()), vec![commit])
     };
     let states = [
         (
@@ -105,7 +113,35 @@ fn demo() -> Computer {
         ),
         ("dotfiles", state("fix: prompt", 190 * HOUR, false, 0, 0)),
     ];
+    let states: HashMap<_, _> = states.into();
+    let talks = talks();
+    let summary = Summary {
+        path: "/work/signal".into(),
+        mark: mark(states.get("signal"), talks.first()),
+        at: unix_now() - 120,
+        by: "claude".to_owned(),
+        text: SummaryText {
+            goal: "The connection should survive when the laptop sleeps.".to_owned(),
+            state: "The fix is in place and committed; a test is missing.".to_owned(),
+            changed: vec![
+                "The socket is closed when the system goes to sleep".to_owned(),
+                "New attempts wait from one second up to a minute, so that a server that is \
+                 just starting is not flooded"
+                    .to_owned(),
+            ],
+            why: "The client kept writing into a dead connection.".to_owned(),
+            open: vec!["Should a test put the system to sleep?".to_owned()],
+            next: "Decide on the sleep test".to_owned(),
+            check: vec!["Why does the pause grow?".to_owned()],
+        },
+    };
+    let note = Note {
+        summary: Some(summary),
+        ..Note::default()
+    };
     Computer {
+        notes: Mutex::new([("/work/signal".into(), note)].into()),
+        answer: Some(""),
         names: vec![
             "signal",
             "atlas-studio",
@@ -116,10 +152,10 @@ fn demo() -> Computer {
             "book-shelf",
         ],
         pins: Mutex::new(["signal", "atlas-studio"].map(str::to_owned).into()),
-        states: states.into(),
+        states,
         damaged: vec!["weather-station"],
         sessions: [
-            ("signal", talks()),
+            ("signal", talks),
             (
                 "field-notes",
                 vec![session(

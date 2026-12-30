@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use codepick_core::{Error, Kind, ProjectState, Section, Session};
+use codepick_core::{Agent, Error, Kind, ProjectState, Section, Session, Summary};
 
 use crate::trace::Failure;
 
@@ -24,6 +24,76 @@ pub const ACTIONS: &str = "Actions";
 pub const CLOSE: &str = "Close";
 pub const BACK: &str = "Back";
 pub const SESSIONS: &str = "Agent sessions";
+pub const BRIEFING: &str = "Briefing";
+pub const SUMMARIZE: &str = "Summarize";
+pub const UNDERSTOOD: &str = "Understood";
+pub const MARKED_UNDERSTOOD: &str = "Marked as understood";
+pub const READING_STATE: &str = "Reading the state of the project …";
+pub const NOTHING_NEW: &str = "No new commits and no agent session in this project";
+pub const NO_SUMMARIZER: &str = "Install Claude Code or Codex for AI summaries.";
+pub const NEXT_STEP: &str = "Next step";
+pub const GOAL: &str = "What this is about";
+pub const STANDING: &str = "Where it stands";
+pub const CHANGED: &str = "What changed";
+pub const WHY: &str = "Why";
+pub const OPEN_POINTS: &str = "Open points";
+pub const CHECK: &str = "Can you answer these?";
+pub const BY_AGENT: &str = "Agent";
+pub const BY_PERSON: &str = "Person";
+/// What agents write their summaries in: the language of this window.
+pub const LANGUAGE: &str = "English";
+
+pub fn commits(count: usize, capped: bool, since_understood: bool) -> String {
+    let start = if since_understood {
+        "Since you last confirmed"
+    } else {
+        "Last 14 days"
+    };
+    let more = if capped { "at least " } else { "" };
+    let count = counted(count as u64, "commit", "commits");
+    format!("{start} ({more}{count})")
+}
+
+pub fn more(count: usize) -> String {
+    format!("and {count} more")
+}
+
+pub fn you_said(text: &str) -> String {
+    format!("You: {text}")
+}
+
+pub fn agent_said(text: &str) -> String {
+    format!("Agent: {text}")
+}
+
+pub fn summary_offer(agent: &Agent) -> String {
+    format!(
+        "“{SUMMARIZE}” sends commit texts, file names and session excerpts to {}.",
+        agent.name
+    )
+}
+
+pub fn summarizing(agent: &Agent) -> String {
+    format!(
+        "{} is summarizing, usually less than a minute …",
+        agent.name
+    )
+}
+
+pub fn summary_origin(summary: &Summary, outdated: bool, now: i64) -> String {
+    let by = codepick_system::agents().find(|agent| agent.id == summary.by);
+    let by = by.map_or(&*summary.by, |agent| agent.name);
+    let hint = if outdated {
+        "Outdated: something changed since then."
+    } else {
+        "It may contain mistakes."
+    };
+    format!("AI summary by {by}, {}. {hint}", ago(now - summary.at))
+}
+
+pub fn next_step(text: &str) -> String {
+    format!("Next: {text}")
+}
 pub const CONTINUE_SESSION: &str = "Continue session";
 pub const READING_SESSIONS: &str = "Reading the sessions …";
 pub const NO_SESSIONS: &str = "No agent sessions in this project yet";
@@ -119,6 +189,11 @@ fn error(error: &Error) -> String {
         Error::SessionIdInvalid { agent } => {
             format!("This session of {agent} cannot be continued")
         }
+        Error::NotesUnreadable { .. } => "Codepick's notes could not be read".to_owned(),
+        Error::NotesNotSaved { .. } => "This could not be saved".to_owned(),
+        Error::SummarizerMissing => NO_SUMMARIZER.to_owned(),
+        Error::SummaryFailed { agent, reason } => format!("{agent} reported: {reason}"),
+        Error::SummaryInvalid { agent } => format!("{agent} did not answer with a summary"),
         Error::PinsNotSaved { reason } => format!("Pins could not be saved: {reason}"),
         Error::GitUnavailable { .. } => "Git could not be started".to_owned(),
         Error::GitFailed { reason, .. } => format!("Git reported: {reason}"),

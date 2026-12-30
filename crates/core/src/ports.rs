@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::git::Commit;
-use crate::{Error, Project, ProjectState, Session};
+use crate::{Agent, Error, Project, ProjectState, Session, Summary};
 
 /// Where the project list comes from.
 pub trait Catalog: Send + Sync {
@@ -26,8 +26,13 @@ pub struct Listing {
 
 /// Finds out where a project stands. Never changes anything in it.
 pub trait Inspector: Send + Sync {
-    /// `None` if there is no repository.
-    fn inspect(&self, project: &Project) -> Result<Option<ProjectState>, Error>;
+    /// `None` if there is no repository. Only commits after `understood` need a look; without
+    /// it, or if that commit is gone, those of the last two weeks.
+    fn inspect(
+        &self,
+        project: &Project,
+        understood: Option<&str>,
+    ) -> Result<Option<ProjectState>, Error>;
     /// Newest first, none if there is no repository.
     fn commits_since(&self, project: &Project, at: i64) -> Result<Vec<Commit>, Error>;
 }
@@ -53,6 +58,34 @@ pub struct History {
     /// Newest first.
     pub sessions: Vec<Session>,
     pub problems: Vec<Error>,
+}
+
+/// What Codepick itself remembers about projects.
+pub trait Notebook: Send + Sync {
+    fn read(&self, projects: &[PathBuf]) -> Notes;
+    /// The user knows everything up to this commit.
+    fn set_understood(&self, project: &Path, commit: &str) -> Result<(), Error>;
+    fn save_summary(&self, summary: &Summary) -> Result<(), Error>;
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notes {
+    pub notes: HashMap<PathBuf, Note>,
+    pub problems: Vec<Error>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Note {
+    pub understood: Option<String>,
+    pub summary: Option<Summary>,
+}
+
+/// Has an agent summarize. This is the only way anything leaves the computer.
+pub trait Summarizer: Send + Sync {
+    /// Who would do it.
+    fn agent(&self) -> Option<&'static Agent>;
+    /// The agent's answer. Takes up to a few minutes.
+    fn ask(&self, agent: &'static Agent, request: &str) -> Result<String, Error>;
 }
 
 /// Starts other programs.

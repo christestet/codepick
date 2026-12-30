@@ -1,16 +1,19 @@
 //! The window's one view: search, results, details and commands.
 
+mod briefing;
 mod menu;
+mod page;
 mod results;
 mod row;
 mod sessions;
 #[cfg(test)]
 mod tests;
 
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use codepick_core::{OpenIn, Project};
+use codepick_core::{Briefing, OpenIn, Project};
 use gpui::{
     App, ClipboardItem, Context, DismissEvent, Entity, FocusHandle, Focusable, FontWeight,
     IntoElement, ListAlignment, ListState, MouseButton, Render, Role, SharedString, Subscription,
@@ -20,11 +23,12 @@ use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
 use crate::actions::*;
 use crate::assets::{Icon, LOGO};
-use crate::store::{Inspection, ProjectStore, StoreEvent, unix_now};
+use crate::store::{Inspection, Prepared, ProjectStore, StoreEvent, unix_now};
 use crate::theme::ActiveTheme;
 use crate::trace::Failure;
 use crate::ui::{Command, TEXT_BODY, TEXT_DETAIL, TEXT_SEARCH, TEXT_TITLE, icon};
 use crate::wording;
+use briefing::{BriefingEvent, BriefingView};
 use menu::{ActionsMenu, Chosen, MenuItem};
 use results::{Entry, Results};
 use sessions::{Resume, SessionsView};
@@ -35,7 +39,9 @@ pub struct Palette {
     results: Results,
     list: ListState,
     menu: Option<OpenMenu>,
-    sessions: Option<OpenSessions>,
+    page: Option<Page>,
+    /// Projects an agent is summarizing, whether or not their page is still open.
+    summarizing: HashSet<PathBuf>,
     /// Short feedback at the bottom, until the next key press changes something.
     notice: Option<SharedString>,
     home: Option<PathBuf>,
@@ -43,9 +49,14 @@ pub struct Palette {
 }
 
 /// Takes the place of the list.
-struct OpenSessions {
-    view: Entity<SessionsView>,
+struct Page {
+    view: PageView,
     _subscriptions: [Subscription; 2],
+}
+
+enum PageView {
+    Sessions(Entity<SessionsView>),
+    Briefing(Entity<BriefingView>),
 }
 
 struct OpenMenu {
@@ -90,7 +101,8 @@ impl Palette {
             results: Results::default(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             menu: None,
-            sessions: None,
+            page: None,
+            summarizing: HashSet::new(),
             notice: None,
             home: std::env::home_dir(),
             _subscriptions: subscriptions,
@@ -172,6 +184,7 @@ impl Palette {
         let items = vec![
             MenuItem::new(wording::OPEN, Open),
             MenuItem::new(wording::OPEN_IN_NEW_WINDOW, OpenInNewWindow),
+            MenuItem::new(wording::BRIEFING, ShowBriefing),
             MenuItem::new(wording::SESSIONS, ShowSessions),
             MenuItem::new(pin, TogglePin),
             MenuItem::new(wording::REVEAL, Reveal),
@@ -213,7 +226,7 @@ impl Palette {
             }
         })
         .detach();
-        self.sessions = Some(OpenSessions {
+        self.page = Some(Page {
             _subscriptions: [
                 cx.subscribe(&view, move |this, _, resume: &Resume, cx| {
                     let project = project.clone();
@@ -221,16 +234,117 @@ impl Palette {
                     this.close_after(resuming, cx);
                 }),
                 cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
-                    this.close_sessions(window, cx);
+                    this.close_page(window, cx);
                 }),
             ],
-            view,
+            view: PageView::Sessions(view),
         });
         cx.notify();
     }
 
-    fn close_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.sessions = None;
+    fn show_briefing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.selected() else {
+            return;
+        };
+        self.notice = None;
+        let preparing = self.store.read(cx).briefing(project.clone(), cx);
+        let summarizing = self.summarizing.contains(&project.path);
+        let view = cx.new(|cx| BriefingView::new(&project, summarizing, cx));
+        view.focus_handle(cx).focus(window, cx);
+        let shown = view.downgrade();
+        cx.spawn(async move |this, cx| {
+            let Prepared {
+                briefing,
+                agent,
+                failures,
+            } = preparing.await;
+            // An error means that the user has gone back or closed the window.
+            shown
+                .update(cx, |view, cx| view.show(briefing, agent, cx))
+                .ok();
+            if let Some(failure) = failures.first() {
+                let text = wording::failure(failure);
+                this.update(cx, |this, cx| this.tell(text, cx)).ok();
+            }
+        })
+        .detach();
+        self.page = Some(Page {
+            _subscriptions: [
+                cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
+                    this.on_briefing(project.clone(), event, window, cx);
+                }),
+                cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
+                    this.close_page(window, cx);
+                }),
+            ],
+            view: PageView::Briefing(view),
+        });
+        cx.notify();
+    }
+
+    fn on_briefing(
+        &mut self,
+        project: Arc<Project>,
+        event: &BriefingEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.notice = None;
+        match event {
+            BriefingEvent::Summarize(briefing, agent) => {
+                let summarizing = self
+                    .store
+                    .read(cx)
+                    .summarize((**briefing).clone(), agent, cx);
+                self.summarizing.insert(project.path.clone());
+                // Goes on if the user leaves the page: the summary is kept for next time.
+                cx.spawn(async move |this, cx| {
+                    let result = summarizing.await;
+                    this.update(cx, |this, cx| this.summarized(&project.path, result, cx))
+                        .ok();
+                })
+                .detach();
+            }
+            BriefingEvent::Understood(commit) => {
+                let saving = self.store.read(cx).understood(project, commit.clone(), cx);
+                cx.spawn_in(window, async move |this, cx| {
+                    let saved = saving.await;
+                    this.update_in(cx, |this, window, cx| match saved {
+                        Ok(()) => {
+                            this.close_page(window, cx);
+                            this.store.update(cx, |store, cx| store.reload(cx));
+                            this.tell(wording::MARKED_UNDERSTOOD, cx);
+                        }
+                        Err(failure) => this.tell(wording::failure(&failure), cx),
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        }
+    }
+
+    fn summarized(
+        &mut self,
+        project: &Path,
+        result: Result<Briefing, Failure>,
+        cx: &mut Context<Self>,
+    ) {
+        self.summarizing.remove(project);
+        match &result {
+            Ok(_) => self.store.update(cx, |store, cx| store.reload(cx)),
+            Err(failure) => self.tell(wording::failure(failure), cx),
+        }
+        // Perhaps opened anew since then, perhaps another project's.
+        if let Some(PageView::Briefing(view)) = self.page.as_ref().map(|page| &page.view)
+            && view.read(cx).is_about(project)
+        {
+            view.update(cx, |view, cx| view.summarized(result.ok(), cx));
+        }
+    }
+
+    fn close_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = None;
         self.notice = None;
         self.search.focus_handle(cx).focus(window, cx);
         cx.notify();
@@ -363,9 +477,14 @@ impl Palette {
         let text = item.map(|item| {
             let session = item.session.as_ref();
             let name = session.map_or(&item.project.name, |session| &session.title);
-            let name = name.clone();
+            let name = match item.next_step() {
+                Some(step) => wording::next_step(step),
+                None => name.clone(),
+            };
             match &item.inspection {
-                Inspection::Known(state) if session.is_some() => (name, wording::details(state)),
+                Inspection::Known(state) if session.is_some() || item.next_step().is_some() => {
+                    (name, wording::details(state))
+                }
                 Inspection::Known(state) => {
                     let last = state.last_commit.as_ref();
                     let title = last.map(|commit| wording::last_commit(&commit.subject));
@@ -442,21 +561,22 @@ impl Palette {
                     .text_color(theme.accent)
                     .children(self.notice.clone()),
             )
-            .when(self.sessions.is_some(), |footer| {
-                footer
+            .map(|footer| match self.page.as_ref().map(|page| &page.view) {
+                Some(PageView::Sessions(_)) => footer
                     .child(Command::new(wording::CONTINUE_SESSION, ContinueSession))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
-                    .child(Command::new(wording::BACK, Dismiss))
+                    .child(Command::new(wording::BACK, Dismiss)),
+                Some(PageView::Briefing(_)) => footer
+                    .child(Command::new(wording::SUMMARIZE, Summarize))
+                    .child(Command::new(wording::UNDERSTOOD, Understood))
+                    .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
+                    .child(Command::new(wording::BACK, Dismiss)),
+                None if self.results.is_empty() => footer,
+                None => footer
+                    .child(Command::new(wording::OPEN, Open))
+                    .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
+                    .child(Command::new(wording::ACTIONS, ShowActions)),
             })
-            .when(
-                self.sessions.is_none() && !self.results.is_empty(),
-                |footer| {
-                    footer
-                        .child(Command::new(wording::OPEN, Open))
-                        .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
-                        .child(Command::new(wording::ACTIONS, ShowActions))
-                },
-            )
     }
 }
 
@@ -471,7 +591,7 @@ impl Render for Palette {
                 .child(menu.view.clone())
         });
         div()
-            .key_context(PALETTE)
+            .key_context(if self.page.is_some() { PAGE } else { PALETTE })
             .relative()
             .flex()
             .flex_col()
@@ -524,9 +644,13 @@ impl Render for Palette {
             .on_action(
                 cx.listener(|this, _: &ShowSessions, window, cx| this.show_sessions(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &ShowBriefing, window, cx| this.show_briefing(window, cx)),
+            )
             .on_action(|_: &Dismiss, _, cx| cx.quit())
-            .map(|root| match &self.sessions {
-                Some(sessions) => root.child(sessions.view.clone()),
+            .map(|root| match self.page.as_ref().map(|page| &page.view) {
+                Some(PageView::Sessions(view)) => root.child(view.clone()),
+                Some(PageView::Briefing(view)) => root.child(view.clone()),
                 None => root
                     .child(self.render_header(cx))
                     .child(self.render_list(cx))

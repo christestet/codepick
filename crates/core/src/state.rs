@@ -17,17 +17,25 @@ pub enum Level {
 pub struct ProjectState {
     pub level: Level,
     pub branch: String,
+    /// The newest commit, empty if there is none.
+    pub head: String,
     pub dirty: u32,
+    /// The first uncommitted files, as Git's status names them.
+    pub files: Vec<String>,
     pub ahead: u32,
     /// Agent commits of the last two weeks; `capped` means there are more.
     pub unseen: u32,
     pub capped: bool,
+    /// The commits that may need a look, newest first, and whether they are the ones since
+    /// the user last understood everything.
+    pub recent: Vec<Commit>,
+    pub since_understood: bool,
     pub last_commit: Option<Commit>,
 }
 
 impl ProjectState {
     /// `recent` are the commits that may still need a look, `last` is the newest of all.
-    pub fn assess(status: Status, last: Option<Commit>, recent: &[Commit]) -> Self {
+    pub fn assess(status: Status, last: Option<Commit>, recent: Vec<Commit>) -> Self {
         let unseen = recent.iter().filter(|commit| commit.by_agent).count() as u32;
         let level = if unseen > 0 {
             Level::Review
@@ -41,10 +49,16 @@ impl ProjectState {
         Self {
             level,
             branch: status.branch,
+            head: last
+                .as_ref()
+                .map_or_else(String::new, |commit| commit.sha.clone()),
             dirty: status.dirty,
+            files: status.files,
             ahead: status.ahead,
             unseen,
             capped: recent.len() >= COMMIT_LIMIT,
+            recent,
+            since_understood: false,
             last_commit: last,
         }
     }
@@ -66,7 +80,7 @@ mod tests {
                 by_agent,
                 ..Commit::default()
             };
-            ProjectState::assess(status, None, &[commit]).level
+            ProjectState::assess(status, None, vec![commit]).level
         };
         assert_eq!(level(0, 0, false), Level::Clean);
         assert_eq!(level(0, 1, false), Level::Unpushed);
