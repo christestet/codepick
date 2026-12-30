@@ -2,8 +2,6 @@ use std::collections::HashSet;
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -94,12 +92,26 @@ pub struct ListPayload {
     pub version: &'static str,
 }
 
-pub fn read_regular_file(path: &Path, max_bytes: usize) -> Option<String> {
-    let mut file = OpenOptions::new()
+/// Opens a file but never follows a link at its end.
+#[cfg(unix)]
+fn open_no_follow(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
         .open(path)
-        .ok()?;
+}
+
+#[cfg(not(unix))]
+fn open_no_follow(path: &Path) -> io::Result<File> {
+    if fs::symlink_metadata(path)?.is_symlink() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    OpenOptions::new().read(true).open(path)
+}
+
+pub fn read_regular_file(path: &Path, max_bytes: usize) -> Option<String> {
+    let mut file = open_no_follow(path).ok()?;
     let metadata = file.metadata().ok()?;
     if !metadata.is_file() || metadata.len() > max_bytes as u64 {
         return None;
@@ -415,6 +427,28 @@ fn project_from_value(value: &Value) -> Option<Project> {
     })
 }
 
+/// A file that exists but could not be used. Without this, a broken profile looks the
+/// same as an empty one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// The editor it belongs to; empty for the pins.
+    pub editor: &'static str,
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+/// Why the pins cannot be read. They must not be saved then, or they would be lost.
+pub fn pins_problem() -> Option<Problem> {
+    let path = config_path();
+    let readable =
+        !path.exists() || read_json(&path, MAX_JSON_BYTES).is_some_and(|v| v.is_object());
+    (!readable).then(|| Problem {
+        editor: "",
+        path,
+        reason: "not a readable JSON object".to_owned(),
+    })
+}
+
 pub fn load_pins_from(path: &Path) -> Vec<Project> {
     let Some(Value::Object(root)) = read_json(path, MAX_JSON_BYTES) else {
         return Vec::new();
@@ -521,11 +555,7 @@ fn open_database_snapshot(database: &Path, max_bytes: u64) -> Option<DatabaseSna
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let mut path = database.as_os_str().to_os_string();
         path.push(suffix);
-        let file = match OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
-            .open(PathBuf::from(path))
-        {
+        let file = match open_no_follow(Path::new(&path)) {
             Ok(file) => file,
             Err(error) if !suffix.is_empty() && error.kind() == io::ErrorKind::NotFound => {
                 continue;
@@ -541,42 +571,80 @@ fn open_database_snapshot(database: &Path, max_bytes: u64) -> Option<DatabaseSna
     Some(DatabaseSnapshot { files })
 }
 
-fn history_from_db_with_limits(
-    database: &Path,
-    database_max_bytes: u64,
-    sql_value_max_bytes: usize,
-    max_sql_steps: i32,
-) -> Option<Value> {
-    let snapshot = open_database_snapshot(database, database_max_bytes)?;
-    let staged = tempfile::Builder::new()
-        .prefix("vscode-projects-")
-        .tempdir()
-        .ok()?;
-    let staged_database = staged.path().join("state.vscdb");
-    // SQLite discovers WAL/SHM files by adjacent names. A private namespace of
-    // /proc/self/fd links preserves that contract while binding every name to
-    // the descriptor snapshot above.
+/// SQLite discovers WAL/SHM files by adjacent names. A private namespace of
+/// /proc/self/fd links preserves that contract while binding every name to
+/// the descriptor snapshot.
+#[cfg(target_os = "linux")]
+fn open_staged(snapshot: &DatabaseSnapshot, staged: &Path) -> Result<Connection, String> {
+    use std::os::fd::AsRawFd;
     for (suffix, file) in &snapshot.files {
-        let mut link = staged_database.as_os_str().to_os_string();
+        let mut link = staged.as_os_str().to_os_string();
         link.push(suffix);
-        symlink(format!("/proc/self/fd/{}", file.as_raw_fd()), link).ok()?;
+        std::os::unix::fs::symlink(format!("/proc/self/fd/{}", file.as_raw_fd()), link)
+            .map_err(text)?;
     }
-
-    let uri = format!("file:{}?mode=ro", staged_database.to_string_lossy());
-    let connection = Connection::open_with_flags(
+    let uri = format!("file:{}?mode=ro", staged.to_string_lossy());
+    Connection::open_with_flags(
         uri,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_URI
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .ok()?;
-    connection.busy_timeout(Duration::from_millis(200)).ok()?;
+    .map_err(text)
+}
+
+/// Without /proc the snapshot is copied. The -shm file is left out: it belongs to
+/// the running editor, and SQLite rebuilds it from the WAL in the private copy.
+#[cfg(not(target_os = "linux"))]
+fn open_staged(snapshot: &DatabaseSnapshot, staged: &Path) -> Result<Connection, String> {
+    for (suffix, file) in &snapshot.files {
+        if suffix == "-shm" {
+            continue;
+        }
+        let mut copy = staged.as_os_str().to_os_string();
+        copy.push(suffix);
+        let mut source = file.take(MAX_DATABASE_BYTES);
+        let mut target = File::create_new(copy).map_err(text)?;
+        io::copy(&mut source, &mut target).map_err(text)?;
+    }
+    Connection::open_with_flags(
+        staged,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(text)
+}
+
+fn text(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+/// `None` means there is no history: no database, or none stored in it.
+fn history_from_db_with_limits(
+    database: &Path,
+    database_max_bytes: u64,
+    sql_value_max_bytes: usize,
+    max_sql_steps: i32,
+) -> Result<Option<Value>, String> {
+    if !database.exists() {
+        return Ok(None);
+    }
+    let snapshot = open_database_snapshot(database, database_max_bytes)
+        .ok_or("a link, too large or not readable")?;
+    let staged = tempfile::Builder::new()
+        .prefix("vscode-projects-")
+        .tempdir()
+        .map_err(text)?;
+    let staged_database = staged.path().join("state.vscdb");
+    let connection = open_staged(&snapshot, &staged_database)?;
+    connection
+        .busy_timeout(Duration::from_millis(200))
+        .map_err(text)?;
     connection
         .set_limit(Limit::SQLITE_LIMIT_LENGTH, sql_value_max_bytes as i32)
-        .ok()?;
+        .map_err(text)?;
     connection
         .progress_handler(max_sql_steps.max(1), Some(|| true))
-        .ok()?;
+        .map_err(text)?;
 
     let encoded: Option<Vec<u8>> = connection
         .query_row(
@@ -585,17 +653,23 @@ fn history_from_db_with_limits(
             |row| row.get(0),
         )
         .optional()
-        .ok()?;
-    serde_json::from_slice(&encoded?).ok()
+        .map_err(text)?;
+    encoded
+        .map(|bytes| serde_json::from_slice(&bytes).map_err(text))
+        .transpose()
 }
 
-pub fn history_from_db(database: &Path) -> Option<Value> {
+pub fn read_history(database: &Path) -> Result<Option<Value>, String> {
     history_from_db_with_limits(
         database,
         MAX_DATABASE_BYTES,
         MAX_SQL_VALUE_BYTES,
         MAX_SQL_STEPS,
     )
+}
+
+pub fn history_from_db(database: &Path) -> Option<Value> {
+    read_history(database).ok().flatten()
 }
 
 fn add_project(
@@ -627,6 +701,16 @@ fn collect_with_roots(
     config_root: &Path,
     shared_root: &Path,
 ) -> Vec<Project> {
+    collect_reporting(limit, excluded, config_root, shared_root, &mut Vec::new())
+}
+
+fn collect_reporting(
+    limit: usize,
+    excluded: &HashSet<String>,
+    config_root: &Path,
+    shared_root: &Path,
+    problems: &mut Vec<Problem>,
+) -> Vec<Project> {
     let limit = limit.min(100);
     if limit == 0 {
         return Vec::new();
@@ -640,13 +724,23 @@ fn collect_with_roots(
         let user_dir = config_root.join(editor.config_dir).join("User");
         // Current releases share MRU state outside the editor profile. Retain
         // the editor-local database and legacy JSON as compatibility fallbacks.
-        let mut data = history_from_db(
-            &shared_root
+        let mut read = |database: PathBuf| {
+            read_history(&database).unwrap_or_else(|reason| {
+                problems.push(Problem {
+                    editor: editor.command,
+                    path: database,
+                    reason,
+                });
+                None
+            })
+        };
+        let mut data = read(
+            shared_root
                 .join(editor.shared_dir)
                 .join("sharedStorage/state.vscdb"),
         );
         if data.is_none() {
-            data = history_from_db(&user_dir.join("globalStorage/state.vscdb"));
+            data = read(user_dir.join("globalStorage/state.vscdb"));
         }
         if data.is_none() {
             data = read_json(&user_dir.join("globalStorage/storage.json"), MAX_JSON_BYTES);
@@ -664,12 +758,35 @@ fn collect_with_roots(
     rows
 }
 
-pub fn collect(limit: usize, excluded: &HashSet<String>) -> Vec<Project> {
-    let config_root = env::var_os("XDG_CONFIG_HOME")
+/// Where VS Code and its relatives keep their profiles.
+fn editor_config_root() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return home_dir().join("Library/Application Support");
+    }
+    let variable = if cfg!(windows) {
+        "APPDATA"
+    } else {
+        "XDG_CONFIG_HOME"
+    };
+    env::var_os(variable)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| home_dir().join(".config"));
-    collect_with_roots(limit, excluded, &config_root, &shared_data_home())
+        .unwrap_or_else(|| home_dir().join(".config"))
+}
+
+pub fn collect(limit: usize, excluded: &HashSet<String>) -> Vec<Project> {
+    collect_with_roots(limit, excluded, &editor_config_root(), &shared_data_home())
+}
+
+#[cfg(unix)]
+fn executable(metadata: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    metadata.mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn executable(_: &fs::Metadata) -> bool {
+    true
 }
 
 fn command_available(command: &str) -> bool {
@@ -678,7 +795,7 @@ fn command_available(command: &str) -> bool {
     };
     env::split_paths(&path).any(|directory| {
         fs::metadata(directory.join(command))
-            .map(|metadata| metadata.is_file() && metadata.mode() & 0o111 != 0)
+            .map(|metadata| metadata.is_file() && executable(&metadata))
             .unwrap_or(false)
     })
 }
@@ -705,12 +822,24 @@ pub fn preferred_editor(rows: &[Project]) -> String {
 }
 
 pub fn list_payload(limit: usize) -> ListPayload {
+    list_reporting(limit, &mut Vec::new())
+}
+
+/// As [`list_payload`], and names every source that could not be read.
+pub fn list_reporting(limit: usize, problems: &mut Vec<Problem>) -> ListPayload {
+    problems.extend(pins_problem());
     let pinned: Vec<Project> = load_pins()
         .into_iter()
         .filter(|row| row.is_remote() || Path::new(&row.path).exists())
         .collect();
     let excluded: HashSet<String> = pinned.iter().map(|row| row.identity().to_owned()).collect();
-    let recent = collect(limit.clamp(1, 100), &excluded);
+    let recent = collect_reporting(
+        limit.clamp(1, 100),
+        &excluded,
+        &editor_config_root(),
+        &shared_data_home(),
+        problems,
+    );
     let all: Vec<Project> = pinned.iter().chain(&recent).cloned().collect();
     ListPayload {
         pinned,
@@ -899,7 +1028,7 @@ mod tests {
         .unwrap();
         drop(db);
         assert!(
-            history_from_db_with_limits(&database, MAX_DATABASE_BYTES, 16, MAX_SQL_STEPS).is_none()
+            history_from_db_with_limits(&database, MAX_DATABASE_BYTES, 16, MAX_SQL_STEPS).is_err()
         );
     }
 
@@ -971,6 +1100,22 @@ mod tests {
         assert_eq!(rows[0], ("/first".to_owned(), "folder"));
         assert_eq!(rows[1], ("/second.code-workspace".to_owned(), "workspace"));
         assert_eq!(rows.len(), MAX_RECENT_ENTRIES - 1);
+    }
+
+    #[test]
+    fn a_broken_history_is_named_and_a_missing_one_is_not() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut problems = Vec::new();
+        let mut collect =
+            || collect_reporting(5, &HashSet::new(), temp.path(), temp.path(), &mut problems);
+        assert!(collect().is_empty());
+        let folder = temp.path().join("Code/User/globalStorage");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("state.vscdb"), "this is no database at all").unwrap();
+        assert!(collect().is_empty());
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].editor, "code");
+        assert_eq!(problems[0].path, folder.join("state.vscdb"));
     }
 
     #[test]
