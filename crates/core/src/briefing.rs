@@ -293,7 +293,6 @@ fn redact(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Opener;
     use crate::git::Commit;
 
     static AGENT: Agent = Agent {
@@ -406,7 +405,7 @@ mod tests {
                     name: name.to_owned(),
                     editor: "code".to_owned(),
                     own_opener: None,
-                    opener: Opener::default(),
+                    opener: None,
                     kind: crate::Kind::Folder,
                     section,
                 },

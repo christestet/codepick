@@ -1,6 +1,6 @@
 //! The projects and their state, shared by all views.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use codepick_core::search::{Candidate, search};
 use codepick_core::{
     Agent, Briefing, Catalog, Error, Facts, History, Inspector, Launcher, Memo, News, Note,
-    Notebook, OpenIn, Preferences, Project, ProjectState, Session, Summarizer, Summary,
+    Notebook, OpenIn, Opener, Preferences, Project, ProjectState, Session, Summarizer, Summary,
     Transcripts, briefing, notices,
 };
 use futures::StreamExt;
@@ -61,35 +61,49 @@ pub struct Item {
     pub session: Option<Session>,
     note: Note,
     candidate: Candidate,
+    /// Whether that happened since everything was last to be looked at again.
+    inspected: bool,
 }
 
 impl Item {
-    fn new(
-        project: Arc<Project>,
-        inspection: Inspection,
-        session: Option<Session>,
-        note: Note,
-    ) -> Self {
-        let state_text = inspection.state().map(|state| {
-            let subject = state.last_commit.as_ref().map(|commit| &commit.subject);
-            let subject = subject.map_or("", String::as_str);
-            format!("{} {subject}", wording::details(state))
-        });
-        let context = format!(
-            "{} {} {} {} {}",
-            project.path.display(),
-            project.opener.name(),
-            wording::memo(&note.memo).unwrap_or_default(),
-            state_text.unwrap_or_default(),
-            session.as_ref().map(wording::session).unwrap_or_default()
-        );
-        Self {
-            candidate: Candidate::new(&project.name, &context, project.pinned()),
+    fn new(project: Arc<Project>, note: Note, before: Option<Self>) -> Self {
+        // What is known stays on screen until it was looked at again.
+        let (inspection, session, inspected) = before
+            .map(|item| (item.inspection, item.session, item.inspected))
+            .unwrap_or_default();
+        let mut item = Self {
             project,
             inspection,
             session,
             note,
-        }
+            candidate: Candidate::default(),
+            inspected,
+        };
+        item.describe();
+        item
+    }
+
+    /// Makes what is known now what a search finds.
+    fn describe(&mut self) {
+        let Self { project, .. } = self;
+        let state_text = self.inspection.state().map(|state| {
+            let subject = state.last_commit.as_ref().map(|commit| &commit.subject);
+            let subject = subject.map_or("", String::as_str);
+            format!("{} {subject}", wording::details(state))
+        });
+        let opener = project.opener.as_ref();
+        let context = format!(
+            "{} {} {} {} {}",
+            project.path.display(),
+            opener.map_or("", Opener::name),
+            wording::memo(&self.note.memo).unwrap_or_default(),
+            state_text.unwrap_or_default(),
+            self.session
+                .as_ref()
+                .map(wording::session)
+                .unwrap_or_default()
+        );
+        self.candidate = Candidate::new(&project.name, &context, project.pinned());
     }
 
     /// What the user noted about it.
@@ -126,6 +140,8 @@ pub struct ProjectStore {
     services: Services,
     items: Vec<Item>,
     loaded: bool,
+    /// Whether the sessions have to be read with the next list.
+    sessions_due: bool,
     /// Projects an agent is summarizing.
     summarizing: HashSet<PathBuf>,
     /// Replacing them cancels the run before.
@@ -142,6 +158,7 @@ impl ProjectStore {
             services,
             items: Vec::new(),
             loaded: false,
+            sessions_due: true,
             summarizing: HashSet::new(),
             refresh: Task::ready(()),
             talks: Task::ready(()),
@@ -189,7 +206,7 @@ impl ProjectStore {
             // An error only means that the program ends.
             this.update(cx, |this, cx| {
                 if changed {
-                    this.reload(cx);
+                    this.relist(cx);
                 }
                 for failure in failures {
                     cx.emit(StoreEvent::Failed(failure));
@@ -223,8 +240,19 @@ impl ProjectStore {
         })
     }
 
-    /// Shows the list as soon as it is known; the states follow one by one.
+    /// Reads the list and looks at every project again.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        for item in &mut self.items {
+            item.inspected = false;
+        }
+        self.sessions_due = true;
+        self.relist(cx);
+    }
+
+    /// Reads the list again, for changes of Codepick itself. Shows it as soon as it is known;
+    /// the states of projects that were not looked at yet follow one by one, as each one
+    /// costs a few processes.
+    pub fn relist(&mut self, cx: &mut Context<Self>) {
         let operation = Operation::start("reload");
         let Services {
             catalog,
@@ -239,55 +267,48 @@ impl ProjectStore {
         }));
         self.refresh = cx.spawn(async move |this, cx| {
             let (listing, mut notes) = loading.await;
-            let projects: Vec<_> = listing.projects.into_iter().map(Arc::new).collect();
-            operation.run(|| tracing::info!(projects = projects.len(), "listed"));
-            let failures: Vec<_> = listing
-                .problems
-                .into_iter()
-                .chain(notes.problems)
-                .map(|error| operation.failed(error))
-                .collect();
-            let jobs = projects.clone();
-            let jobs = jobs.into_iter().map(|project| {
-                let note = notes.notes.get(&project.path);
-                let understood = note.and_then(|note| note.understood.clone());
-                (project, understood)
-            });
-            let jobs: Vec<_> = jobs.collect();
-            let projects = projects.into_iter().map(|project| {
+            let problems = listing.problems.into_iter().chain(notes.problems);
+            let failures: Vec<_> = problems.map(|error| operation.failed(error)).collect();
+            let projects = listing.projects.into_iter().map(|project| {
                 let note = notes.notes.remove(&project.path).unwrap_or_default();
-                (project, note)
+                (Arc::new(project), note)
             });
-            let projects = projects.collect();
+            let projects: Vec<_> = projects.collect();
+            let listed = projects.len();
             let shown = this.update(cx, |this, cx| {
                 this.set_projects(projects, cx);
-                this.read_sessions(cx);
+                if this.sessions_due {
+                    this.read_sessions(cx);
+                }
                 for failure in failures {
                     cx.emit(StoreEvent::Failed(failure));
                 }
+                this.to_inspect()
             });
             // An error here and below only means that the window is gone.
-            if shown.is_err() {
+            let Ok(jobs) = shown else {
                 return;
-            }
+            };
+            operation.run(|| tracing::info!(projects = listed, inspecting = jobs.len(), "listed"));
             let background = cx.background_executor().clone();
             let mut inspections = stream::iter(jobs)
-                .map(|(project, understood)| {
+                .map(|(index, project, understood)| {
                     let inspector = inspector.clone();
                     background.spawn(operation.follow(async move {
                         let result = inspector.inspect(&project, understood.as_deref());
-                        (project, result)
+                        (index, project, result)
                     }))
                 })
                 .buffer_unordered(INSPECTIONS);
-            while let Some((project, result)) = inspections.next().await {
+            while let Some((index, project, result)) = inspections.next().await {
                 let inspection = match result {
                     Ok(Some(state)) => Inspection::Known(state),
                     Ok(None) => Inspection::NoRepository,
                     Err(error) => Inspection::Failed(operation.failed_on(&project.path, error)),
                 };
-                let shown =
-                    this.update(cx, |this, cx| this.set_inspection(&project, inspection, cx));
+                let shown = this.update(cx, |this, cx| {
+                    this.set_inspection(index, &project, inspection, cx);
+                });
                 if shown.is_err() {
                     return;
                 }
@@ -298,8 +319,18 @@ impl ProjectStore {
         });
     }
 
+    /// Position, project and the commit the user has understood.
+    fn to_inspect(&self) -> Vec<(usize, Arc<Project>, Option<String>)> {
+        let items = self.items.iter().enumerate();
+        items
+            .filter(|(_, item)| !item.inspected)
+            .map(|(index, item)| (index, item.project.clone(), item.note.understood.clone()))
+            .collect()
+    }
+
     /// Looks up the newest session of every project.
     fn read_sessions(&mut self, cx: &mut Context<Self>) {
+        self.sessions_due = false;
         let operation = Operation::start("sessions");
         let transcripts = self.services.transcripts.clone();
         let folders: Vec<_> = self
@@ -322,10 +353,8 @@ impl ProjectStore {
             this.update(cx, |this, cx| {
                 for item in &mut this.items {
                     // Two projects can share a folder: a workspace file and what is around it.
-                    let session = latest.sessions.get(item.project.folder()).cloned();
-                    let inspection = std::mem::take(&mut item.inspection);
-                    let note = std::mem::take(&mut item.note);
-                    *item = Item::new(item.project.clone(), inspection, session, note);
+                    item.session = latest.sessions.get(item.project.folder()).cloned();
+                    item.describe();
                 }
                 cx.emit(StoreEvent::StateChanged);
                 for failure in failures {
@@ -484,7 +513,7 @@ impl ProjectStore {
                 this.summarizing.remove(&path);
                 let briefing = match result {
                     Ok(briefing) => {
-                        this.reload(cx);
+                        this.relist(cx);
                         Some(Box::new(briefing))
                     }
                     Err(failure) => {
@@ -578,7 +607,7 @@ impl ProjectStore {
         cx.spawn(async move |this, cx| {
             let saved = operation.finish(saving.await);
             this.update(cx, |this, cx| match saved {
-                Ok(()) => this.reload(cx),
+                Ok(()) => this.relist(cx),
                 Err(failure) => cx.emit(StoreEvent::Failed(failure)),
             })
             .ok();
@@ -631,19 +660,15 @@ impl ProjectStore {
     }
 
     fn set_projects(&mut self, projects: Vec<(Arc<Project>, Note)>, cx: &mut Context<Self>) {
-        // What is known stays on screen until it was looked at again.
-        let mut before = std::mem::take(&mut self.items);
-        self.items = projects
-            .into_iter()
-            .map(|(project, note)| {
-                let known = before
-                    .iter_mut()
-                    .find(|item| item.project.path == project.path)
-                    .map(|item| (std::mem::take(&mut item.inspection), item.session.take()));
-                let (inspection, session) = known.unwrap_or_default();
-                Item::new(project, inspection, session, note)
-            })
+        let before = std::mem::take(&mut self.items).into_iter();
+        let mut before: HashMap<_, _> = before
+            .map(|item| (item.project.path.clone(), item))
             .collect();
+        for (project, note) in projects {
+            let known = before.remove(&project.path);
+            self.sessions_due |= known.is_none();
+            self.items.push(Item::new(project, note, known));
+        }
         self.loaded = true;
         cx.emit(StoreEvent::ListChanged);
         cx.notify();
@@ -651,17 +676,20 @@ impl ProjectStore {
 
     fn set_inspection(
         &mut self,
-        project: &Project,
+        index: usize,
+        project: &Arc<Project>,
         inspection: Inspection,
         cx: &mut Context<Self>,
     ) {
-        let item = self
-            .items
-            .iter_mut()
-            .find(|item| item.project.path == project.path);
-        if let Some(item) = item.filter(|item| item.inspection != inspection) {
-            let note = std::mem::take(&mut item.note);
-            *item = Item::new(item.project.clone(), inspection, item.session.take(), note);
+        let item = self.items.get_mut(index);
+        // Always the same one, as another list cancels these inspections.
+        let Some(item) = item.filter(|item| Arc::ptr_eq(&item.project, project)) else {
+            return;
+        };
+        item.inspected = true;
+        if item.inspection != inspection {
+            item.inspection = inspection;
+            item.describe();
             cx.emit(StoreEvent::StateChanged);
             cx.notify();
         }

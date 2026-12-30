@@ -192,29 +192,24 @@ impl Opener {
     }
 
     /// What the user chose for this project, else for all, else the editor it was last seen
-    /// in, else the first of those that are `installed`.
+    /// in, else the first of those that are `installed`. `None` if there is nothing: a guess
+    /// would only fail.
     pub fn choose(
         own: Option<&str>,
         last: &str,
         settings: &Settings,
         installed: &[&'static Editor],
         agents: &[&'static Agent],
-    ) -> Self {
+    ) -> Option<Self> {
         let named = |id: &str| Self::named(id, settings, agents);
         let chosen = own.and_then(named);
         let chosen = chosen.or_else(|| settings.opener.as_deref().and_then(named));
-        chosen.unwrap_or_else(|| {
+        chosen.or_else(|| {
             let mut offered = installed.iter().filter(|editor| settings.offers(editor.id));
             let first = offered.clone().next();
             let editor = offered.find(|editor| editor.id == last).or(first);
-            Self::Editor(editor.copied().unwrap_or_else(|| find(last)))
+            editor.map(|editor| Self::Editor(editor))
         })
-    }
-}
-
-impl Default for Opener {
-    fn default() -> Self {
-        Self::Editor(&EDITORS[0])
     }
 }
 
@@ -232,8 +227,11 @@ mod tests {
     fn unknown_editors_never_become_commands() {
         assert_eq!(find("codium").name, "VSCodium");
         assert_eq!(find("/tmp/evil").id, "code");
-        let opener = Opener::choose(None, "/tmp/evil", &Settings::default(), &[], &[]);
-        assert_eq!(opener.id(), "code");
+        let settings = Settings::default();
+        let choose = |installed: &[_]| Opener::choose(None, "/tmp/evil", &settings, installed, &[]);
+        assert_eq!(choose(&[find("zed")]).unwrap().id(), "zed");
+        // Nothing is installed, so nothing is promised.
+        assert_eq!(choose(&[]), None);
     }
 
     #[test]
@@ -244,7 +242,8 @@ mod tests {
                 opener: all.map(str::to_owned),
                 ..Settings::default()
             };
-            Opener::choose(own, last, &settings, &installed, &[&AGENT]).id()
+            let opener = Opener::choose(own, last, &settings, &installed, &[&AGENT]);
+            opener.unwrap().id()
         };
         assert_eq!(choose(Some("subl"), Some("zed"), "codium"), "subl");
         assert_eq!(choose(None, Some("agent:claude"), "codium"), "agent:claude");
@@ -266,7 +265,7 @@ mod tests {
         let installed = ["zed", "codium"].map(find);
         for own in ["zed", "agent:claude"] {
             let opener = Opener::choose(Some(own), "zed", &settings, &installed, &[&AGENT]);
-            assert_eq!(opener.id(), "codium", "{own}");
+            assert_eq!(opener.unwrap().id(), "codium", "{own}");
         }
     }
 

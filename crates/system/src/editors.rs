@@ -22,9 +22,9 @@ impl ProgramLauncher {
 }
 
 impl Launcher for ProgramLauncher {
-    #[tracing::instrument(level = "debug", skip_all, fields(opener = project.opener.id()))]
+    #[tracing::instrument(level = "debug", skip_all, fields(opener = project.opener.as_ref().map(Opener::id)))]
     fn open(&self, project: &Project, how: OpenIn) -> Result<(), Error> {
-        let opener = &project.opener;
+        let opener = project.opener.as_ref().ok_or(Error::OpenerMissing)?;
         let (editor, place) = match opener {
             Opener::Agent(agent) => return self.start(project, agent),
             Opener::Editor(editor) => (Some(*editor), locate(editor)),
@@ -218,7 +218,7 @@ mod tests {
                 name: String::new(),
                 editor: String::new(),
                 own_opener: None,
-                opener: Opener::Program(file.to_string_lossy().into()),
+                opener: Some(Opener::Program(file.to_string_lossy().into())),
                 kind: Kind::Folder,
                 section: Section::Recent,
             };

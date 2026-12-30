@@ -13,7 +13,7 @@ pub struct Project {
     /// Id of what the user chose for this project, see [`Opener::id`].
     pub own_opener: Option<String>,
     /// What opens it, all choices considered.
-    pub opener: Opener,
+    pub opener: Option<Opener>,
     pub kind: Kind,
     pub section: Section,
 }

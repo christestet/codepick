@@ -66,6 +66,8 @@ pub fn project_row(
     };
     let (hover, clear) = (theme.hover, gpui::transparent_black());
     let name: SharedString = project.name.clone().into();
+    let opener = project.opener.as_ref();
+    let opener = opener.map(|opener| SharedString::from(opener.name().to_owned()));
 
     div()
         .id(("project", hit))
@@ -143,7 +145,7 @@ pub fn project_row(
                 .flex_none()
                 .text_size(TEXT_DETAIL)
                 .text_color(theme.dim)
-                .child(SharedString::from(project.opener.name().to_owned())),
+                .children(opener),
         )
         .when(hit < NUMBERED, |row| {
             row.child(KeyCaps::of(&OpenResult(hit), cx))

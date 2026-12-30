@@ -3,7 +3,7 @@
 //! the user added, noted something about, or chose an editor for, stays even if no editor
 //! remembers it, until it is hidden.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -46,7 +46,7 @@ impl ProjectCatalog {
             return Ok(());
         };
         let Stored {
-            mut told,
+            told,
             found,
             hidden,
         } = read(path).map_err(|error| Error::NotesUnreadable {
@@ -81,16 +81,16 @@ impl ProjectCatalog {
                 path,
                 editor: editor.to_owned(),
                 own_opener: None,
-                opener: Opener::default(),
+                opener: None,
                 section,
             });
         }
         listing
             .projects
             .retain(|project| project.pinned() || !hidden.contains(&project.path));
+        let mut openers: HashMap<_, _> = told.into_iter().collect();
         for project in &mut listing.projects {
-            let known = told.iter_mut().find(|(path, _)| *path == project.path);
-            project.own_opener = known.and_then(|(_, opener)| opener.take());
+            project.own_opener = openers.remove(&project.path).flatten();
         }
         Ok(())
     }
@@ -351,7 +351,7 @@ mod tests {
                     name: String::new(),
                     editor: String::new(),
                     own_opener: None,
-                    opener: Opener::default(),
+                    opener: None,
                     kind: Kind::Folder,
                     section: *section,
                 })

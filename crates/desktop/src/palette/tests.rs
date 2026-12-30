@@ -51,6 +51,10 @@ struct Computer {
     /// Projects whose repository cannot be read.
     damaged: Vec<&'static str>,
     no_editor: bool,
+    /// None that is known.
+    no_editors: bool,
+    /// How often each project was looked at.
+    inspected: Mutex<HashMap<String, usize>>,
     notes: Mutex<HashMap<PathBuf, Note>>,
     notes_are_locked: bool,
     notes_are_damaged: bool,
@@ -96,7 +100,7 @@ impl Preferences for Computer {
                 _ => vec![&AGENT],
             },
             summarizers: vec![&AGENT],
-            editors: EDITORS.map(editor::find).into(),
+            editors: self.editors(),
             terminals: [("one", "One"), ("two", "Two")]
                 .map(|(id, name)| Terminal { id, name })
                 .into(),
@@ -249,7 +253,7 @@ impl Catalog for Computer {
                 name: (*name).to_owned(),
                 editor: "code".to_owned(),
                 own_opener: None,
-                opener: Opener::default(),
+                opener: None,
                 kind: Kind::Folder,
                 section: if pins.contains(*name) {
                     Section::Pinned
@@ -266,7 +270,7 @@ impl Catalog for Computer {
             name: path.file_name().unwrap().to_string_lossy().into(),
             editor: "code".to_owned(),
             own_opener: None,
-            opener: Opener::default(),
+            opener: None,
             kind: Kind::Folder,
             section: Section::Recent,
         }));
@@ -276,7 +280,7 @@ impl Catalog for Computer {
             name: (*name).to_owned(),
             editor: "code".to_owned(),
             own_opener: None,
-            opener: Opener::default(),
+            opener: None,
             kind: Kind::Folder,
             section: Section::Found,
         }));
@@ -286,7 +290,7 @@ impl Catalog for Computer {
         for project in &mut projects {
             project.own_opener = own.get(&project.path).cloned();
             let own = project.own_opener.as_deref();
-            let installed = EDITORS.map(editor::find);
+            let installed = self.editors();
             project.opener = Opener::choose(own, &project.editor, &settings, &installed, &[&AGENT]);
         }
         Listing {
@@ -362,6 +366,9 @@ impl Inspector for Computer {
         project: &Project,
         understood: Option<&str>,
     ) -> Result<Option<ProjectState>, Error> {
+        let mut inspected = self.inspected.lock().unwrap();
+        *inspected.entry(project.name.clone()).or_default() += 1;
+        drop(inspected);
         if self.damaged.contains(&project.name.as_str()) {
             return Err(Error::GitFailed {
                 command: "status",
@@ -479,7 +486,10 @@ impl Launcher for Computer {
         }
         let opened = (project.name.clone(), how);
         self.opened.lock().unwrap().push(opened);
-        self.openers.lock().unwrap().push(project.opener.id());
+        self.openers
+            .lock()
+            .unwrap()
+            .push(project.opener.as_ref().unwrap().id());
         Ok(())
     }
 }
@@ -610,6 +620,15 @@ impl<'a> Window<'a> {
 
     fn opened(&self) -> Vec<(String, OpenIn)> {
         self.computer.opened.lock().unwrap().clone()
+    }
+}
+
+impl Computer {
+    fn editors(&self) -> Vec<&'static codepick_core::Editor> {
+        if self.no_editors {
+            return Vec::new();
+        }
+        EDITORS.map(editor::find).into()
     }
 }
 

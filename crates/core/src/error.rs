@@ -6,6 +6,8 @@ use std::path::PathBuf;
 pub enum Error {
     #[error("{name} not found in PATH or the usual folders")]
     EditorMissing { name: String },
+    #[error("nothing is there or chosen to open projects with")]
+    OpenerMissing,
     #[error("there is no program {command}")]
     ProgramUnknown { command: String },
     #[error("cannot start {name}: {reason}")]
@@ -70,6 +72,7 @@ impl Error {
     pub fn code(&self) -> &'static str {
         match self {
             Self::EditorMissing { .. } => "editor_missing",
+            Self::OpenerMissing => "opener_missing",
             Self::ProgramUnknown { .. } => "program_unknown",
             Self::LaunchFailed { .. } => "launch_failed",
             Self::HistoryUnreadable { .. } => "history_unreadable",

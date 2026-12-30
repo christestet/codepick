@@ -409,3 +409,26 @@ fn what_closing_means_is_decided_outside(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(CLOSED.load(Ordering::Relaxed), 1);
 }
+
+#[gpui::test]
+fn a_closed_window_leaves_nothing_in_memory(cx: &mut TestAppContext) {
+    let mut codepick = Background::start(three(), None, cx);
+    // With each kind of page, and with the menu.
+    for keys in ["s", "k", "b", "s", "m", "e", ","] {
+        codepick.press(&format!("secondary-{keys}"));
+        let window = codepick.cx.windows()[0].downcast::<Palette>().unwrap();
+        let (palette, search) = window
+            .update(codepick.cx, |palette, _, cx| {
+                (cx.weak_entity(), palette.search.downgrade())
+            })
+            .unwrap();
+        window
+            .update(codepick.cx, |_, window, _| window.remove_window())
+            .unwrap();
+        codepick.cx.run_until_parked();
+        assert_eq!(codepick.windows(), 0, "{keys}");
+        assert!(palette.upgrade().is_none(), "the window with {keys}");
+        assert!(search.upgrade().is_none(), "the search with {keys}");
+        codepick.wish(Wish::Shortcut);
+    }
+}

@@ -1,6 +1,6 @@
 //! Recent projects from the history of VS Code and its relatives, and the shared pins.
 
-use codepick_core::{Error, Kind, Listing, Opener, Project, Section};
+use codepick_core::{Error, Kind, Listing, Project, Section};
 use vscode_history as history;
 
 const LIMIT: usize = 100;
@@ -70,7 +70,7 @@ fn local(row: history::Project, section: Section) -> Option<Project> {
         name: row.name,
         editor: row.editor,
         own_opener: None,
-        opener: Opener::default(),
+        opener: None,
         section,
     })
 }

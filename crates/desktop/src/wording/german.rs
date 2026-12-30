@@ -239,6 +239,7 @@ pub static GERMAN: Texts = Texts {
     add_project: "Projekt hinzufügen …",
     add: "Hinzufügen",
     added: "Hinzugefügt",
+    ask_opener: "Womit sollen Projekte aufgehen? Ändern geht in den Einstellungen.",
     name_opener: "Eigenes Programm …",
     own_command: "Eigenes Programm für Enter",
     program: "Programm",

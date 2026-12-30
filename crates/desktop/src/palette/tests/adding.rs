@@ -3,7 +3,7 @@
 use super::*;
 
 impl Window<'_> {
-    fn answer_dialog(&mut self, folder: Option<&str>) {
+    pub(super) fn answer_dialog(&mut self, folder: Option<&str>) {
         self.cx.simulate_path_prompt_response(|options| {
             assert!(options.directories && !options.files);
             folder.map(|folder| vec![folder.into()])
