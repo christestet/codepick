@@ -14,15 +14,15 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use codepick_core::git::{Commit, Status};
 use codepick_core::{
-    Agent, Briefing, Catalog, Change, Error, History, Inspector, Kind, Latest, Launcher, Listing,
-    Note, Notebook, Notes, OpenIn, Options, Preferences, Project, ProjectState, Searched, Section,
-    Session, Settings, Summarizer, Summary, Terminal, Transcripts,
+    Agent, Briefing, Catalog, Change, Claim, Error, History, Inspector, Kind, Latest, Launcher,
+    Listing, Note, Notebook, Notes, OpenIn, Options, Preferences, Project, ProjectState, Searched,
+    Section, Session, Settings, Summarizer, Summary, Terminal, Transcripts,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
 
 use super::{PageView, Palette};
 use crate::app;
-use crate::settings::{Keys, SettingsStore};
+use crate::settings::{Keys, SettingsStore, TrayIcon};
 use crate::store::{Inspection, ProjectStore, Services, unix_now};
 
 /// Everything outside the window, and what the window did to it.
@@ -55,6 +55,11 @@ struct Computer {
     /// The keys that are listened for.
     keys: Mutex<Option<String>>,
     keys_of_desktop: bool,
+    /// Whether there is one in the panel.
+    icon: Mutex<bool>,
+    no_panel: bool,
+    /// The mark of each project and kind.
+    claims: Mutex<HashMap<(PathBuf, &'static str), String>>,
     /// Projects only a search in `/disk` finds, and those it has found.
     on_disk: Vec<&'static str>,
     found: Mutex<Vec<&'static str>>,
@@ -79,6 +84,7 @@ impl Preferences for Computer {
                 .map(|(id, name)| Terminal { id, name })
                 .into(),
             shortcut: !self.keys_of_desktop,
+            notices: true,
             starts_at_login: *self.starts_at_login.lock().unwrap(),
             folders: vec!["/disk".into()],
             hidden: self.hidden.lock().unwrap().iter().cloned().collect(),
@@ -122,7 +128,27 @@ impl Keys for FakeKeys {
     }
 }
 
+struct FakeIcon(Arc<Computer>);
+
+impl TrayIcon for FakeIcon {
+    fn show(&mut self, on: bool) -> Result<(), Error> {
+        if on && self.0.no_panel {
+            return Err(Error::TrayUnavailable {
+                reason: "no panel".to_owned(),
+            });
+        }
+        *self.0.icon.lock().unwrap() = on;
+        Ok(())
+    }
+}
+
 impl Notebook for Computer {
+    fn claim(&self, claim: Claim, _: i64) -> Result<bool, Error> {
+        let mut claims = self.claims.lock().unwrap();
+        let before = claims.insert((claim.project.into(), claim.kind), claim.mark.to_owned());
+        Ok(before.as_deref() != Some(claim.mark))
+    }
+
     fn read(&self, projects: &[PathBuf]) -> Notes {
         let notes = self.notes.lock().unwrap();
         let known = |path: &PathBuf| Some((path.clone(), notes.get(path)?.clone()));
@@ -364,8 +390,10 @@ fn services(computer: &Arc<Computer>) -> Services {
 
 fn settings_store(computer: &Arc<Computer>) -> SettingsStore {
     let keys = Box::new(FakeKeys(computer.clone()));
-    let mut settings = SettingsStore::new(computer.clone(), Some(keys));
+    let icon = Box::new(FakeIcon(computer.clone()));
+    let mut settings = SettingsStore::new(computer.clone(), Some(keys)).with_icon(Some(icon));
     settings.listen().unwrap();
+    settings.show_icon();
     settings
 }
 

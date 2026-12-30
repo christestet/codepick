@@ -3,6 +3,12 @@ use std::borrow::Cow;
 use gpui::{AssetSource, SharedString};
 
 pub const LOGO: &str = "codepick.svg";
+/// Panels have icons in colour. macOS takes only the shape and colours it as it needs.
+pub const TRAY: &[u8] = if cfg!(target_os = "macos") {
+    include_bytes!("../assets/icons/menubar.svg")
+} else {
+    include_bytes!("../../../codepick.svg")
+};
 
 /// Everything the window draws is part of the program; no file has to be installed.
 pub struct Assets;

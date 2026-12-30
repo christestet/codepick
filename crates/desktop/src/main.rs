@@ -12,6 +12,7 @@ mod store;
 mod theme;
 mod trace;
 mod ui;
+mod watch;
 mod wording;
 
 use std::process::ExitCode;

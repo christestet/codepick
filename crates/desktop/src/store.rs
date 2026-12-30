@@ -7,8 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codepick_core::search::{Candidate, search};
 use codepick_core::{
-    Agent, Briefing, Catalog, Error, History, Inspector, Launcher, Note, Notebook, OpenIn,
-    Preferences, Project, ProjectState, Session, Summarizer, Transcripts, briefing,
+    Agent, Briefing, Catalog, Error, History, Inspector, Launcher, News, Note, Notebook, OpenIn,
+    Preferences, Project, ProjectState, Session, Summarizer, Transcripts, briefing, notices,
 };
 use futures::StreamExt;
 use futures::stream;
@@ -190,6 +190,30 @@ impl ProjectStore {
             })
             .ok();
         });
+    }
+
+    /// Looks at every project for something worth telling, without touching the list: it may
+    /// be on screen. Whatever is returned counts as told.
+    pub fn news(&self, cx: &App) -> Task<News> {
+        let services = self.services.clone();
+        cx.background_spawn(async move {
+            let settings = services.preferences.settings();
+            if !settings.notify {
+                return News::default();
+            }
+            let operation = Operation::start("look for news");
+            let (facts, problems) = operation.run(|| facts(&services));
+            for problem in problems {
+                operation.failed(problem);
+            }
+            let now = unix_now();
+            let told = operation.run(|| {
+                let claim = |claim: notices::Claim| services.notebook.claim(claim, now);
+                notices::news(&facts, &settings, now, claim)
+            });
+            // Nobody asked for it, so the log is the place for what went wrong.
+            operation.finish(told).unwrap_or_default()
+        })
     }
 
     /// Shows the list as soon as it is known; the states follow one by one.
@@ -546,6 +570,38 @@ impl ProjectStore {
             cx.notify();
         }
     }
+}
+
+/// What is known about every project right now, and what could not be read.
+fn facts(services: &Services) -> (Vec<notices::Facts>, Vec<Error>) {
+    let mut problems = services.catalog.search().problems;
+    let listing = services.catalog.load();
+    let paths: Vec<_> = listing.projects.iter().map(|p| p.path.clone()).collect();
+    let folders: Vec<_> = listing.projects.iter().map(|p| p.folder().into()).collect();
+    let mut notes = services.notebook.read(&paths);
+    let latest = services.transcripts.latest(&folders);
+    problems.extend(listing.problems);
+    problems.extend(notes.problems);
+    problems.extend(latest.problems);
+    let projects = listing.projects.into_iter().map(|project| {
+        let note = notes.notes.remove(&project.path).unwrap_or_default();
+        let inspected = services
+            .inspector
+            .inspect(&project, note.understood.as_deref());
+        let state = inspected.unwrap_or_else(|error| {
+            problems.push(error);
+            None
+        });
+        let session = latest.sessions.get(project.folder()).cloned();
+        let mark = briefing::mark(state.as_ref(), session.as_ref());
+        notices::Facts {
+            outdated: note.summary.is_some_and(|summary| summary.mark != mark),
+            project,
+            state,
+            session,
+        }
+    });
+    (projects.collect(), problems)
 }
 
 pub fn unix_now() -> i64 {

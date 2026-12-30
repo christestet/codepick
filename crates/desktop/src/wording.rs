@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use codepick_core::{Agent, Error, Kind, ProjectState, Section, Session, Summary};
+use codepick_core::{About, Agent, Error, Kind, Notice, ProjectState, Section, Session, Summary};
 
 use crate::trace::Failure;
 
@@ -33,6 +33,27 @@ pub const CHANGE_KEYS: &str = "Other shortcut";
 pub const PRESS_KEYS: &str = "Press the new keys, or Esc …";
 pub const START_AT_LOGIN: &str = "Start at login";
 pub const START_AT_LOGIN_HINT: &str = "In the background, without a window";
+pub const ICON: &str = if cfg!(target_os = "macos") {
+    "Icon in the menu bar"
+} else {
+    "Icon in the panel"
+};
+pub const ICON_HINT: &str = "Opens Codepick, or ends it";
+pub const NOTICES: &str = "Notifications";
+pub const NOTIFY: &str = "Tell me what is new";
+pub const NOTIFY_HINT: &str = "Also while no window is open";
+pub const NOTIFY_NEEDS_APP: &str = "macOS wants Codepick.app for this";
+pub const NOTIFY_WAITING: &str = "An agent is waiting";
+pub const NOTIFY_WAITING_HINT: &str = "For more than ten minutes";
+pub const NOTIFY_REVIEW: &str = "Agents changed much";
+pub const NOTIFY_REVIEW_HINT: &str = "At most once a day for a project";
+pub const HELLO: &str = "Codepick keeps an eye on your agents";
+pub const HELLO_HINT: &str =
+    "It tells you here when one is waiting for you. The settings turn this off.";
+pub const SHOW_SESSION: &str = "Show session";
+pub const OPEN_BRIEFING: &str = "Open briefing";
+pub const TRAY_OPEN: &str = "Search projects …";
+pub const TRAY_SETTINGS: &str = "Settings …";
 pub const FIND_PROJECTS: &str = "Find projects";
 pub const FROM_SESSIONS: &str = "Where agents worked";
 pub const FROM_SESSIONS_HINT: &str = "Git projects, from their sessions";
@@ -161,6 +182,31 @@ pub fn session_origin(session: &Session, now: i64) -> String {
     format!("{} · {}", session.agent.name, ago(now - session.at))
 }
 
+/// Title and text of a notice.
+pub fn notice(notice: &Notice) -> (String, String) {
+    let project = &notice.project.name;
+    match &notice.about {
+        About::Waiting(session) => (waiting(session), format!("{project}: {}", session.title)),
+        About::Review {
+            commits,
+            capped,
+            outdated,
+        } => {
+            let more = if *capped { "At least " } else { "" };
+            let count = counted(*commits as u64, "agent commit", "agent commits");
+            let briefing = if *outdated {
+                " The briefing is outdated."
+            } else {
+                ""
+            };
+            (
+                format!("Much has changed in {project}"),
+                format!("{more}{count} you have not confirmed yet.{briefing}"),
+            )
+        }
+    }
+}
+
 fn waiting(session: &Session) -> String {
     format!("{} is waiting for an answer", session.agent.name)
 }
@@ -239,6 +285,7 @@ fn error(error: &Error) -> String {
             format!("This session of {agent} cannot be continued")
         }
         Error::AutostartFailed { .. } => "Starting at login could not be changed".to_owned(),
+        Error::TrayUnavailable { .. } => "This desktop shows no such icons".to_owned(),
         Error::FolderUnreadable { path, .. } => {
             format!("{} could not be searched", path.display())
         }

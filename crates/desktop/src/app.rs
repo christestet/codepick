@@ -5,27 +5,33 @@ use std::time::Instant;
 
 use codepick_system::{
     AgentSummarizer, AgentTranscripts, Choices, GitInspector, Instance, NoteFiles, ProgramLauncher,
-    ProjectCatalog, SettingsFile, Shortcut,
+    ProjectCatalog, SettingsFile, Shortcut, Tray, TrayLook,
 };
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{
-    App, Application, AsyncApp, Bounds, Entity, Focusable, QuitMode, Size, Task, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
-    prelude::*, px, size,
+    App, Application, AsyncApp, Bounds, DevicePixels, Entity, Focusable, QuitMode, Size, SvgSize,
+    Task, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle,
+    WindowOptions, prelude::*, px, size,
 };
 
 use crate::actions::{Quit, bind_keys};
-use crate::assets::Assets;
+use crate::assets::{Assets, TRAY};
 use crate::palette::Palette;
 use crate::presence::{Presence, Wish};
-use crate::settings::{Keys, SettingsStore};
+use crate::settings::{Keys, SettingsStore, TrayIcon};
 use crate::store::{ProjectStore, Services, StoreEvent};
 use crate::theme::Theme;
 use crate::trace::Failure;
+use crate::watch::{Pace, Watch};
+use crate::wording;
 
 /// Matches the desktop entry, so that the shell shows name and icon.
 const APP_ID: &str = "io.codepick.Launcher";
+/// Notices show the name.
+const IDENTITY: (&str, &str) = ("io.codepick.Desktop", "Codepick");
+/// Width and height of the icon in the menu bar or panel. The system makes it smaller.
+const TRAY_SIZE: Size<DevicePixels> = size(DevicePixels(64), DevicePixels(64));
 const WINDOW: Size<gpui::Pixels> = size(px(720.), px(640.));
 
 /// The one Codepick of this user: stays in the background and comes when called. `hidden`
@@ -44,10 +50,30 @@ pub fn run(instance: Instance, hidden: bool) {
         instance.listen(move |call| {
             called.unbounded_send(Wish::Call(call)).ok();
         });
+        let pressed = wishes.clone();
         let shortcut = Shortcut::new(move || {
-            wishes.unbounded_send(Wish::Shortcut).ok();
+            pressed.unbounded_send(Wish::Shortcut).ok();
         });
-        let presence = prepare(Some(Box::new(shortcut)), None, leave, cx);
+        let picked = wishes.clone();
+        let icon = tray_look(cx).map(|look| -> Box<dyn TrayIcon> {
+            Box::new(Tray::new(look, move |pick| {
+                picked.unbounded_send(Wish::Tray(pick)).ok();
+            }))
+        });
+        let outside = Outside {
+            keys: Some(Box::new(shortcut)),
+            icon,
+        };
+        let services = services();
+        let store = cx.new(|cx| ProjectStore::new(services.clone(), cx));
+        let presence = prepare(&services, store.clone(), outside, None, leave, cx);
+        // What nobody sees must not count as told.
+        let watch = codepick_system::shows_notices().then(|| {
+            let visit = move |place, _: &mut App| {
+                wishes.unbounded_send(Wish::Visit(place)).ok();
+            };
+            cx.new(|cx| Watch::new(store, Pace::usual(), visit, cx))
+        });
         if !hidden {
             presence.update(cx, |presence, cx| presence.show(None, cx));
         }
@@ -55,6 +81,8 @@ pub fn run(instance: Instance, hidden: bool) {
             while let Some(wish) = wished.next().await {
                 presence.update(cx, |presence, cx| presence.fulfil(wish, cx));
             }
+            // Keeps it alive.
+            drop(watch);
         })
         .detach();
     });
@@ -64,7 +92,16 @@ pub fn run(instance: Instance, hidden: bool) {
 pub fn run_alone(failure: Failure) {
     application(QuitMode::LastWindowClosed).run(move |cx| {
         init(cx);
-        let presence = prepare(None, Some(failure), |cx| cx.quit(), cx);
+        let services = services();
+        let store = cx.new(|cx| ProjectStore::new(services.clone(), cx));
+        let presence = prepare(
+            &services,
+            store,
+            Outside::default(),
+            Some(failure),
+            |cx| cx.quit(),
+            cx,
+        );
         presence.update(cx, |presence, cx| presence.show(None, cx));
         // Keeps it alive.
         cx.on_app_quit(move |_| {
@@ -98,23 +135,57 @@ fn application(quit_mode: QuitMode) -> Application {
         .with_quit_mode(quit_mode)
 }
 
-fn prepare(
+/// What Codepick has outside its window, if it stays in the background.
+#[derive(Default)]
+struct Outside {
     keys: Option<Box<dyn Keys>>,
+    icon: Option<Box<dyn TrayIcon>>,
+}
+
+fn prepare(
+    services: &Services,
+    store: Entity<ProjectStore>,
+    outside: Outside,
     failure: Option<Failure>,
     closed: fn(&mut App),
     cx: &mut App,
 ) -> Entity<Presence> {
-    let services = services();
     let possible = codepick_system::shortcut_is_possible();
     if !possible {
         tracing::info!("shortcuts are left to the desktop");
     }
-    let mut settings = SettingsStore::new(services.preferences.clone(), keys.filter(|_| possible));
+    let keys = outside.keys.filter(|_| possible);
+    let mut settings =
+        SettingsStore::new(services.preferences.clone(), keys).with_icon(outside.icon);
     let failure = failure.or(settings.listen().err());
+    settings.show_icon();
     let settings = cx.new(|_| settings);
-    // Starts reading before the window exists.
-    let store = cx.new(|cx| ProjectStore::new(services, cx));
     cx.new(|_| Presence::new(store, settings, failure, closed))
+}
+
+/// Without one if it cannot be drawn, which would be an error in the picture.
+fn tray_look(cx: &App) -> Option<TrayLook> {
+    let renderer = cx.svg_renderer();
+    let drawn = renderer
+        .parse_svg(TRAY)
+        .and_then(|picture| renderer.render_parsed(&picture, SvgSize::Size(TRAY_SIZE)));
+    let drawn = drawn
+        .inspect_err(|error| tracing::error!(code = "icon_not_drawn", %error))
+        .ok()?;
+    let mut pixels = drawn.as_bytes(0)?.to_vec();
+    // GPUI has blue first.
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let size = drawn.size(0);
+    Some(TrayLook {
+        open: wording::TRAY_OPEN,
+        settings: wording::TRAY_SETTINGS,
+        quit: wording::QUIT,
+        pixels,
+        width: size.width.0 as u32,
+        height: size.height.0 as u32,
+    })
 }
 
 /// Goes to the background.
@@ -150,6 +221,7 @@ pub async fn connect(token: Option<String>, cx: &mut AsyncApp) {
 
 /// What every window and every test needs.
 pub fn init(cx: &mut App) {
+    cx.set_app_identity(IDENTITY.0, IDENTITY.1);
     gpui_base::init(cx);
     Theme::install(cx.window_appearance(), cx);
     // After gpui-base, so that Codepick's keys win.

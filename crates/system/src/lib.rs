@@ -16,6 +16,7 @@ mod programs;
 mod shortcut;
 mod summarizer;
 mod terminals;
+mod tray;
 
 pub use agents::{AgentTranscripts, agents};
 pub use autostart::IN_BACKGROUND;
@@ -25,9 +26,10 @@ pub use git::GitInspector;
 pub use instance::{Call, Claim, Instance, claim, is_running};
 pub use notes::NoteFiles;
 pub use preferences::{Choices, SettingsFile};
-pub use programs::locate_agent;
+pub use programs::{locate_agent, shows_notices};
 pub use shortcut::{
     Shortcut, is_possible as shortcut_is_possible, place_of_pressed_key, shown_keys,
 };
 pub use summarizer::AgentSummarizer;
 pub use terminals::terminal;
+pub use tray::{Picked, Tray, TrayLook};

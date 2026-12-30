@@ -1,0 +1,380 @@
+//! What is worth telling the user without being asked.
+//!
+//! Every fact is told once, by whichever Codepick sees it first. That is decided by a
+//! [`Claim`], which only the first one gets. The rules are those of the GTK app.
+
+use std::path::Path;
+
+use crate::{Error, Project, ProjectState, Session, Settings};
+
+const DAY: i64 = 86_400;
+/// So long nothing may have happened: whoever is at work there needs no notice.
+const QUIET: i64 = 600;
+/// More than this at once would only be noise. The others wait for the next look.
+const MOST: usize = 3;
+const MANY_COMMITS: usize = 5;
+const MANY_LINES: u64 = 300;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An agent needs an answer.
+    Waiting,
+    /// Agents changed much that nobody has looked at.
+    Review,
+}
+
+impl Kind {
+    /// The more urgent one first.
+    pub const ALL: [Self; 2] = [Self::Waiting, Self::Review];
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Review => "review",
+        }
+    }
+
+    /// Seconds between two notices of this kind about one project.
+    fn gap(self) -> i64 {
+        match self {
+            Self::Waiting => 0,
+            Self::Review => DAY,
+        }
+    }
+}
+
+/// What is known about one project.
+#[derive(Clone, Debug)]
+pub struct Facts {
+    pub project: Project,
+    pub state: Option<ProjectState>,
+    /// The newest one.
+    pub session: Option<Session>,
+    /// There is a summary, but something changed since.
+    pub outdated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+    pub project: Project,
+    pub about: About,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum About {
+    Waiting(Box<Session>),
+    Review {
+        commits: usize,
+        /// There are more.
+        capped: bool,
+        /// See [`Facts::outdated`].
+        outdated: bool,
+    },
+}
+
+/// The right to tell a fact.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Claim<'a> {
+    pub project: &'a Path,
+    pub kind: &'static str,
+    /// Another mark is another fact.
+    pub mark: &'a str,
+    /// Seconds since the last claim of this kind before there can be another one.
+    pub gap: i64,
+}
+
+impl<'a> Claim<'a> {
+    /// Granted at the first look only.
+    fn since(project: &'a Path) -> Self {
+        Self {
+            project,
+            kind: "since",
+            mark: "1",
+            gap: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct News {
+    pub notices: Vec<Notice>,
+    /// Codepick has never looked before.
+    pub first: bool,
+}
+
+/// `claim` tells whether the claim was granted. If that cannot be stored, nothing more is
+/// told: otherwise the same would be told again and again.
+pub fn news(
+    facts: &[Facts],
+    settings: &Settings,
+    now: i64,
+    mut claim: impl FnMut(Claim) -> Result<bool, Error>,
+) -> Result<News, Error> {
+    let mut news = News {
+        first: claim(Claim::since(Path::new("")))?,
+        ..News::default()
+    };
+    for facts in facts {
+        // The first look at a project only takes stock. Otherwise there would be a flood
+        // when Codepick is new or finds a dozen projects at once.
+        let first = claim(Claim::since(&facts.project.path))?;
+        if !first && news.notices.len() == MOST {
+            continue;
+        }
+        for kind in Kind::ALL {
+            let Some((mark, about)) = due(facts, kind, now).filter(|_| settings.tells(kind)) else {
+                continue;
+            };
+            let granted = claim(Claim {
+                project: &facts.project.path,
+                kind: kind.id(),
+                mark: &mark,
+                gap: kind.gap(),
+            })?;
+            // Two projects can share a folder and with it the session.
+            let told = news.notices.iter().any(|other| {
+                matches!((&other.about, &about), (About::Waiting(a), About::Waiting(b)) if a.id == b.id)
+            });
+            if granted && !first && !told {
+                news.notices.push(Notice {
+                    project: facts.project.clone(),
+                    about,
+                });
+                break;
+            }
+        }
+    }
+    Ok(news)
+}
+
+/// The fact of this kind, if there is one, and its mark.
+fn due(facts: &Facts, kind: Kind, now: i64) -> Option<(String, About)> {
+    match kind {
+        Kind::Waiting => {
+            let session = facts.session.as_ref()?;
+            let lately = (QUIET..DAY).contains(&(now - session.at));
+            (session.waits(now) && lately).then(|| {
+                let mark = format!("{}:{}", session.id, session.at);
+                (mark, About::Waiting(Box::new(session.clone())))
+            })
+        }
+        Kind::Review => {
+            let state = facts.state.as_ref()?;
+            let unseen = || state.recent.iter().filter(|commit| commit.by_agent);
+            let commits = unseen().count();
+            let lines: u64 = unseen().map(|commit| commit.added + commit.removed).sum();
+            let committed = state.last_commit.as_ref().map_or(0, |commit| commit.at);
+            let talked = facts.session.as_ref().map_or(0, |session| session.at);
+            let lately = (QUIET..14 * DAY).contains(&(now - committed.max(talked)));
+            ((commits >= MANY_COMMITS || lines >= MANY_LINES) && lately).then(|| {
+                let about = About::Review {
+                    commits,
+                    capped: state.capped,
+                    outdated: facts.outdated,
+                };
+                (state.head.clone(), about)
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+    use crate::git::{Commit, Status};
+    use crate::{Agent, Change, Section, project};
+
+    static AGENT: Agent = Agent {
+        id: "agent",
+        name: "Agent",
+        resume: &[],
+    };
+    const NOW: i64 = 100 * DAY;
+
+    /// Grants claims like the real one does.
+    #[derive(Default)]
+    struct Told(HashMap<(String, &'static str), (String, i64)>);
+
+    impl Told {
+        fn look(&mut self, facts: &[Facts], settings: &Settings, now: i64) -> Vec<String> {
+            let news = news(facts, settings, now, |claim| {
+                let key = (claim.project.to_string_lossy().into_owned(), claim.kind);
+                let before = self.0.get(&key);
+                let granted =
+                    before.is_none_or(|(mark, at)| mark != claim.mark && now - at >= claim.gap);
+                if granted {
+                    self.0.insert(key, (claim.mark.to_owned(), now));
+                }
+                Ok(granted)
+            });
+            let notices = news.unwrap().notices.into_iter();
+            notices
+                .map(|notice| {
+                    let kind = match notice.about {
+                        About::Waiting(_) => "waiting",
+                        About::Review { .. } => "review",
+                    };
+                    format!("{} {kind}", notice.project.name)
+                })
+                .collect()
+        }
+
+        /// What is told about projects that are known already.
+        fn now(facts: &[Facts]) -> Vec<String> {
+            let mut told = Self::default();
+            let known: Vec<_> = facts
+                .iter()
+                .map(|facts| quiet(&facts.project.name))
+                .collect();
+            told.look(&known, &Settings::default(), NOW - DAY);
+            told.look(facts, &Settings::default(), NOW)
+        }
+    }
+
+    fn quiet(name: &str) -> Facts {
+        Facts {
+            project: Project {
+                path: format!("/{name}").into(),
+                name: name.to_owned(),
+                editor: "code".to_owned(),
+                kind: project::Kind::Folder,
+                section: Section::Recent,
+            },
+            state: None,
+            session: None,
+            outdated: false,
+        }
+    }
+
+    fn waiting(name: &str, age: i64) -> Facts {
+        let mut session = Session::new(&AGENT, name, NOW - age);
+        session.question = true;
+        Facts {
+            session: Some(session),
+            ..quiet(name)
+        }
+    }
+
+    fn changed(name: &str, commits: usize, lines: u64, age: i64) -> Facts {
+        let commit = Commit {
+            sha: format!("{name}{commits}"),
+            at: NOW - age,
+            by_agent: true,
+            added: lines,
+            ..Commit::default()
+        };
+        let recent = vec![commit.clone(); commits];
+        Facts {
+            state: Some(ProjectState::assess(
+                Status::default(),
+                Some(commit),
+                recent,
+            )),
+            ..quiet(name)
+        }
+    }
+
+    #[test]
+    fn a_question_counts_after_a_while_and_for_a_day() {
+        for (age, told) in [
+            (QUIET - 1, false),
+            (QUIET, true),
+            (DAY - 1, true),
+            (DAY, false),
+        ] {
+            assert_eq!(Told::now(&[waiting("a", age)]).len() == 1, told, "{age}");
+        }
+        let mut answered = waiting("a", QUIET);
+        answered.session.as_mut().unwrap().question = false;
+        assert!(Told::now(&[answered]).is_empty());
+    }
+
+    #[test]
+    fn many_commits_or_many_lines_of_agents_count() {
+        let count = |facts| Told::now(&[facts]).len();
+        assert_eq!(count(changed("a", 5, 1, QUIET)), 1);
+        assert_eq!(count(changed("a", 1, 300, QUIET)), 1);
+        assert_eq!(count(changed("a", 4, 74, QUIET)), 0);
+        assert_eq!(count(changed("a", 5, 1, QUIET - 1)), 0);
+        assert_eq!(count(changed("a", 5, 1, 14 * DAY)), 0);
+        let mut by_person = changed("a", 9, 900, QUIET);
+        let state = by_person.state.as_mut().unwrap();
+        state.recent.iter_mut().for_each(|c| c.by_agent = false);
+        assert_eq!(count(by_person), 0);
+    }
+
+    #[test]
+    fn the_first_look_only_takes_stock() {
+        let (mut told, settings) = (Told::default(), Settings::default());
+        let facts = [waiting("a", QUIET), changed("b", 5, 1, QUIET)];
+        assert!(told.look(&facts, &settings, NOW).is_empty());
+        assert!(told.look(&facts, &settings, NOW + 1).is_empty());
+        // A new question is another fact.
+        let next = [waiting("a", QUIET + 1)];
+        assert_eq!(told.look(&next, &settings, NOW), ["a waiting"]);
+        assert!(told.look(&next, &settings, NOW).is_empty());
+    }
+
+    #[test]
+    fn changes_are_told_once_a_day() {
+        let (mut told, settings) = (Told::default(), Settings::default());
+        told.look(&[quiet("a")], &settings, NOW);
+        let mut look = |commits, now| told.look(&[changed("a", commits, 1, QUIET)], &settings, now);
+        assert_eq!(look(5, NOW), ["a review"]);
+        assert!(look(6, NOW + DAY - 1).is_empty());
+        assert_eq!(look(6, NOW + DAY), ["a review"]);
+    }
+
+    #[test]
+    fn one_notice_for_each_project_and_three_at_once() {
+        let both = Facts {
+            state: changed("a", 5, 1, QUIET).state,
+            ..waiting("a", QUIET)
+        };
+        assert_eq!(Told::now(&[both]), ["a waiting"]);
+        let many = ["a", "b", "c", "d"].map(|name| waiting(name, QUIET));
+        let mut told = Told::default();
+        let settings = Settings::default();
+        told.look(&["a", "b", "c", "d"].map(quiet), &settings, NOW);
+        assert_eq!(told.look(&many, &settings, NOW).len(), 3);
+        assert_eq!(told.look(&many, &settings, NOW), ["d waiting"]);
+    }
+
+    #[test]
+    fn a_session_of_two_projects_is_told_once() {
+        let mut other = waiting("b", QUIET);
+        other.session = waiting("a", QUIET).session;
+        assert_eq!(Told::now(&[waiting("a", QUIET), other]), ["a waiting"]);
+    }
+
+    #[test]
+    fn the_user_decides_what_is_told() {
+        let facts = [waiting("a", QUIET), changed("b", 5, 1, QUIET)];
+        let told = |changes: &[Change]| {
+            let mut settings = Settings::default();
+            for change in changes {
+                settings.apply(change);
+            }
+            let mut told = Told::default();
+            told.look(&[quiet("a"), quiet("b")], &settings, NOW);
+            told.look(&facts, &settings, NOW)
+        };
+        let off = |kind| Change::NotifyAbout { kind, on: false };
+        assert_eq!(told(&[]), ["a waiting", "b review"]);
+        assert_eq!(told(&[off(Kind::Waiting)]), ["b review"]);
+        assert_eq!(told(&[off(Kind::Review)]), ["a waiting"]);
+        assert!(told(&[Change::Notify(false)]).is_empty());
+    }
+
+    #[test]
+    fn what_cannot_be_stored_is_not_told() {
+        let failed = news(&[waiting("a", QUIET)], &Settings::default(), NOW, |_| {
+            Err(Error::NotesNotSaved {
+                reason: "locked".to_owned(),
+            })
+        });
+        assert_eq!(failed.unwrap_err().code(), "notes_not_saved");
+    }
+}

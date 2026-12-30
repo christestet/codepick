@@ -2,15 +2,25 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use codepick_system::Call;
+use codepick_core::Change;
+use codepick_system::{Call, Picked};
+use gpui::{SystemNotification, SystemNotificationResponse};
+use std::time::Duration;
 
 use super::*;
 use crate::presence::{Presence, Wish};
 use crate::trace::Failure;
+use crate::watch::{Pace, Watch};
+
+const PACE: Pace = Pace {
+    first: Duration::from_secs(60),
+    then: Duration::from_secs(600),
+};
 
 struct Background<'a> {
     computer: Arc<Computer>,
     presence: Entity<Presence>,
+    _watch: Entity<Watch>,
     cx: &'a mut TestAppContext,
 }
 
@@ -22,14 +32,41 @@ impl<'a> Background<'a> {
         let services = services(&computer);
         let store = cx.new(|cx| ProjectStore::new(services, cx));
         let settings = cx.new(|_| settings_store(&computer));
-        let presence = cx.new(|_| Presence::new(store, settings, failure, |_| {}));
+        let presence = cx.new(|_| Presence::new(store.clone(), settings, failure, |_| {}));
+        let watch = cx.new(|cx| {
+            let presence = presence.clone();
+            let visit = move |place, cx: &mut gpui::App| {
+                presence.update(cx, |presence, cx| presence.fulfil(Wish::Visit(place), cx));
+            };
+            Watch::new(store, PACE, visit, cx)
+        });
         presence.update(cx, |presence, cx| presence.show(None, cx));
         cx.run_until_parked();
         Self {
             computer,
             presence,
+            _watch: watch,
             cx,
         }
+    }
+
+    /// Lets time go by until it has looked again.
+    fn wait(&mut self) {
+        self.cx.executor().advance_clock(PACE.then);
+        self.cx.run_until_parked();
+    }
+
+    fn notices(&self) -> Vec<SystemNotification> {
+        self.cx.shown_system_notifications()
+    }
+
+    fn answer(&mut self, tag: &str) {
+        self.cx
+            .simulate_system_notification_response(SystemNotificationResponse {
+                tag: tag.to_owned().into(),
+                action_id: None,
+            });
+        self.cx.run_until_parked();
     }
 
     fn wish(&mut self, wish: Wish) {
@@ -81,6 +118,87 @@ fn closing_leaves_it_in_the_background_until_it_is_called(cx: &mut TestAppContex
     codepick.press("enter");
     assert_eq!(codepick.windows(), 0);
     assert_eq!(codepick.computer.opened.lock().unwrap().len(), 1);
+}
+
+#[gpui::test]
+fn the_icon_brings_the_window_and_the_settings(cx: &mut TestAppContext) {
+    let mut codepick = Background::start(three(), None, cx);
+    assert!(*codepick.computer.icon.lock().unwrap());
+    codepick.press("escape");
+    codepick.wish(Wish::Tray(Picked::Open { token: None }));
+    assert_eq!(codepick.windows(), 1);
+    assert!(codepick.palette(|palette, _| palette.page.is_none()));
+    // Whatever is open, or without a window.
+    for keys in ["secondary-k", "escape escape"] {
+        codepick.press(keys);
+        codepick.wish(Wish::Tray(Picked::Settings));
+        assert_eq!(codepick.windows(), 1);
+        assert!(codepick.palette(|palette, _| {
+            let page = palette.page.as_ref().map(|page| &page.view);
+            palette.menu.is_none() && matches!(page, Some(PageView::Settings(_)))
+        }));
+    }
+}
+
+/// An agent waits in `signal` since a quarter of an hour. `atlas` is quiet.
+fn with_question() -> Computer {
+    let question = session("s", 900, "Build it", "Which colour?");
+    Computer {
+        sessions: [("signal", vec![question])].into(),
+        ..three()
+    }
+}
+
+#[gpui::test]
+fn a_waiting_agent_is_told_once_and_leads_to_its_session(cx: &mut TestAppContext) {
+    let computer = with_question();
+    // It is known already.
+    let known = ["", "/work/signal"].map(|path| ((path.into(), "since"), "1".to_owned()));
+    computer.claims.lock().unwrap().extend(known);
+    let mut codepick = Background::start(computer, None, cx);
+    codepick.press("escape");
+    assert_eq!(codepick.windows(), 0);
+    codepick.wait();
+    codepick.wait();
+    let notices = codepick.notices();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].title, "Agent is waiting for an answer");
+    assert_eq!(notices[0].body, "signal: Build it");
+    assert_eq!(notices[0].actions[0].label, "Show session");
+    codepick.answer("waiting /work/signal");
+    assert_eq!(codepick.windows(), 1);
+    let shown = codepick.palette(|palette, cx| match &palette.page.as_ref()?.view {
+        PageView::Sessions(view) => view.read(cx).selected().map(|session| session.id.clone()),
+        _ => None,
+    });
+    assert_eq!(shown.as_deref(), Some("s"));
+    // Continues that session, not one of the first project in the list.
+    codepick.press("enter");
+    let resumed = codepick.computer.resumed.lock().unwrap().clone();
+    assert_eq!(resumed, [("signal".to_owned(), "s".to_owned())]);
+}
+
+#[gpui::test]
+fn the_first_look_says_hello_and_nothing_else(cx: &mut TestAppContext) {
+    let mut codepick = Background::start(with_question(), None, cx);
+    codepick.wait();
+    codepick.wait();
+    let titles: Vec<_> = codepick.notices().into_iter().map(|n| n.title).collect();
+    assert_eq!(titles, ["Codepick keeps an eye on your agents"]);
+    // One from before a restart leads nowhere, but the window comes.
+    codepick.press("escape");
+    codepick.answer("waiting /work/gone");
+    assert_eq!(codepick.windows(), 1);
+}
+
+#[gpui::test]
+fn nothing_is_told_or_looked_at_if_the_user_does_not_want_it(cx: &mut TestAppContext) {
+    let computer = with_question();
+    computer.change(&Change::Notify(false)).unwrap();
+    let mut codepick = Background::start(computer, None, cx);
+    codepick.wait();
+    assert!(codepick.notices().is_empty());
+    assert!(codepick.computer.claims.lock().unwrap().is_empty());
 }
 
 #[gpui::test]

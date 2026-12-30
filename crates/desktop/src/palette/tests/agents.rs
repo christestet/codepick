@@ -22,7 +22,7 @@ fn a_session_begins_with_the_preferred_agent(cx: &mut TestAppContext) {
 fn the_choice_in_the_settings_counts_at_once(cx: &mut TestAppContext) {
     let mut window = Window::open(two_agents(), cx);
     window.press("secondary-,");
-    window.press("down down down down down");
+    window.go_to(crate::wording::PREFERRED_AGENT);
     window.press("right");
     window.press("right");
     assert_eq!(window.computer.settings().agent.as_deref(), Some("other"));

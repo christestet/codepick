@@ -19,6 +19,7 @@ Inside `desktop`:
 | `store.rs` | the projects and everything that happens to them, all slow work in the background |
 | `settings.rs` | what the user chose, and the shortcut that goes with it |
 | `presence.rs` | when the window is there, and what calls it |
+| `watch.rs` | looks at the projects now and then and shows notifications |
 | `palette.rs`, `palette/` | the window: search field, list, menu, and the pages that take the place of the list |
 | `actions.rs` | all keys. The key caps in the window are read from here |
 | `wording.rs` | every text on screen |
@@ -52,6 +53,7 @@ Then, on both:
 ```sh
 cargo run -p codepick-desktop
 make check-desktop        # format, lints, all tests, and pictures of the window
+make app                  # macOS: target/Codepick.app, needed for notifications
 ```
 
 ## From an error to its cause
@@ -75,7 +77,7 @@ make check-desktop        # format, lints, all tests, and pictures of the window
 
 - An error is a variant of `core::Error` with a stable `code()`. No strings as errors, no `unwrap` outside tests; Clippy checks that.
 - What fails is either returned or logged. "Not a repository" is `Ok(None)`, "could not look" is an `Err`.
-- Whatever leaves the window is an `Operation` (`trace.rs`). It is started in `store.rs`, not in views.
+- Whatever leaves the window is an `Operation` (`trace.rs`). It is started in `store.rs` or `settings.rs`, not in views.
 - Views neither read files nor start processes nor block.
 - Times and other surroundings come in as arguments, so that tests can choose them.
 
@@ -111,6 +113,8 @@ What brings the window back:
 - **Ctrl+Alt+O**, on macOS and X11, or the keys chosen in the settings. If the window is in front, the same keys close it.
 - **Starting the program again.** The new process asks the one that runs for its window and ends (`system/src/instance.rs`). If it is another build, for example after an update, the old one ends and the new one takes over; a summary under way is lost then.
 - On macOS, its icon in the Dock.
+- **Its icon** in the menu bar or panel, see below.
+- **A notification**, which leads to the session or the briefing it is about.
 
 **Wayland** does not let programs listen for keys everywhere. Bind a key to `codepick-desktop` in the settings of the desktop instead, for Hyprland `bind = CTRL ALT, O, exec, codepick-desktop`. The desktop's activation token is passed on, so that the window can take the focus.
 
@@ -118,11 +122,32 @@ The keys only work while Codepick runs. “Start at login” in the settings tak
 
 If Codepick cannot find out whether it runs already, it opens a window all the same and ends with it; the log says why (`instance_unclear`). `--doctor` shows the shortcut and whether one runs.
 
+## Icon and notifications
+
+The icon has a menu: search, settings, quit. In a Linux panel a click opens the window at once. The settings turn it off. On Linux it is a StatusNotifierItem over D-Bus (`system/src/tray.rs`), which KDE and Waybar show; GNOME needs an extension for it. No GTK is involved. Without a session bus there is none, and the log says `tray_unavailable`.
+
+Codepick looks at all projects one minute after its start and then every ten minutes, and tells two things:
+
+| Notification | When | Again |
+| --- | --- | --- |
+| An agent is waiting | its question is older than ten minutes and younger than a day | for the next question |
+| Much has changed | five agent commits or 300 lines not confirmed, and ten minutes without activity | after a day, if there are new commits |
+
+At most one for a project and three at a time; the others follow at the next look. The first look at a project only takes stock, so a new Codepick does not report old things. The rules are in `core/src/notices.rs`. What was told is in the table `notices` of the GTK app, so of the two only one tells it. If that cannot be stored, nothing is told.
+
+**macOS** shows notifications only for apps, so `cargo run` has none: use `make app`. The app is signed for this Mac only. macOS asks for permission at the first notification and may not show that one, which is why Codepick begins with a greeting. `--doctor` says whether notifications are possible.
+
+On Wayland, a window that opens from a notification or the menu of the icon may come without the focus: only a click on the icon itself passes on an activation token.
+
+`CODEPICK_NOTICE_SECONDS=5` looks every five seconds, for trying it out.
+
+**A new kind**: a `Kind` and an `About` with its rule in `core/src/notices.rs`, a setting, its text in `wording.rs`, and where it leads in `watch.rs`.
+
 ## Settings
 
 Cmd+, or Ctrl+, opens them. A choice counts at once and without a restart, but only if it could be saved.
 
-They are in the table `settings` of the GTK app (`projects.sqlite3`), so agent, terminal and the agents left out are the same in both. The shortcut is Codepick's own (`shortcut_everywhere`). Whether it starts at login is not stored: the file for it is the answer.
+They are in the table `settings` of the GTK app (`projects.sqlite3`), so agent, terminal and the agents left out are the same in both. The shortcut (`shortcut_everywhere`) and the icon (`menu_icon`) are Codepick's own. Whether it starts at login is not stored: the file for it is the answer.
 
 macOS knows such shortcuts by the place of a key, not by its letter. `Ctrl+Alt+Z@KeyY` is Z on a German keyboard, which is where Y is on a US one; the window shows only the part before the `@`.
 
@@ -184,4 +209,4 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Still missing compared to the GTK app
 
-Automatic summaries, tray, translations, packages. Windows has never been built.
+Automatic summaries and their notification, notes, translations, packages. Windows has never been built.

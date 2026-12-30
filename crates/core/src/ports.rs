@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::git::Commit;
+use crate::notices::Claim;
 use crate::{Agent, Change, Error, Project, ProjectState, Session, Settings, Summary};
 
 /// Where the project list comes from.
@@ -76,6 +77,8 @@ pub trait Notebook: Send + Sync {
     /// The user knows everything up to this commit.
     fn set_understood(&self, project: &Path, commit: &str) -> Result<(), Error>;
     fn save_summary(&self, summary: &Summary) -> Result<(), Error>;
+    /// Whether the claim is new. Only one of several programs gets it.
+    fn claim(&self, claim: Claim, now: i64) -> Result<bool, Error>;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -113,6 +116,8 @@ pub struct Options {
     /// Whether Codepick may listen for keys itself, or the desktop has to.
     pub shortcut: bool,
     pub starts_at_login: bool,
+    /// Whether the system shows notices of this program.
+    pub notices: bool,
     /// Folders to search for projects: those in use, and likely ones. All of them exist.
     pub folders: Vec<PathBuf>,
     /// Projects the user does not want to see.

@@ -1,7 +1,7 @@
 //! When the window is there. Codepick stays in the background after its window has closed,
 //! so that it is back at once and a summary under way is not lost.
 
-use codepick_system::Call;
+use codepick_system::{Call, Picked};
 use gpui::{App, Context, DismissEvent, Entity, Subscription, Task, WindowHandle};
 
 use crate::app;
@@ -9,6 +9,7 @@ use crate::palette::Palette;
 use crate::settings::SettingsStore;
 use crate::store::ProjectStore;
 use crate::trace::Failure;
+use crate::watch::Place;
 use crate::wording;
 
 /// What Codepick is asked for from outside its window.
@@ -18,8 +19,12 @@ pub enum Wish {
     Shortcut,
     /// Another start of the program.
     Call(Call),
-    /// Its icon was clicked.
+    /// Its icon in the Dock was clicked.
     Reopen,
+    /// Its icon in the menu bar or panel was used.
+    Tray(Picked),
+    /// A notice was answered. It may be too old to lead anywhere.
+    Visit(Option<Place>),
 }
 
 pub struct Presence {
@@ -28,6 +33,8 @@ pub struct Presence {
     window: Option<WindowHandle<Palette>>,
     /// While a window is on its way.
     opening: Option<Task<()>>,
+    /// Where to go once it is there.
+    place: Option<Place>,
     /// What to do once the window has closed: hide or quit.
     closed: fn(&mut App),
     /// Something that went wrong before there was a window to say so.
@@ -49,6 +56,7 @@ impl Presence {
             settings,
             window: None,
             opening: None,
+            place: None,
             closed,
             failure,
             seen: false,
@@ -61,8 +69,13 @@ impl Presence {
         match wish {
             Wish::Shortcut if self.is_in_front(cx) => self.close(cx),
             Wish::Shortcut | Wish::Reopen => self.show(None, cx),
-            Wish::Call(Call::Show { token }) => self.show(token, cx),
-            Wish::Call(Call::Leave) => cx.quit(),
+            Wish::Call(Call::Show { token }) | Wish::Tray(Picked::Open { token }) => {
+                self.show(token, cx);
+            }
+            Wish::Tray(Picked::Settings) => self.visit(Place::Settings, cx),
+            Wish::Visit(Some(place)) => self.visit(place, cx),
+            Wish::Visit(None) => self.show(None, cx),
+            Wish::Call(Call::Leave) | Wish::Tray(Picked::Quit) => cx.quit(),
         }
     }
 
@@ -72,6 +85,11 @@ impl Presence {
                 .update(cx, |_, window, _| window.is_window_active())
                 .unwrap_or(false)
         })
+    }
+
+    fn visit(&mut self, place: Place, cx: &mut Context<Self>) {
+        self.place = Some(place);
+        self.show(None, cx);
     }
 
     /// `token` lets the window take the focus on Wayland.
@@ -85,6 +103,7 @@ impl Presence {
             raised.is_ok()
         });
         if raised {
+            self.go_to_place(cx);
             cx.activate(true);
             return;
         }
@@ -126,7 +145,17 @@ impl Presence {
         self.dismissal = palette
             .ok()
             .map(|palette| cx.subscribe(&palette, |this, _, _: &DismissEvent, cx| this.close(cx)));
+        self.go_to_place(cx);
         cx.activate(true);
+    }
+
+    fn go_to_place(&mut self, cx: &mut Context<Self>) {
+        if let (Some(window), Some(place)) = (self.window, self.place.take()) {
+            // An error means that it was closed just now.
+            window
+                .update(cx, |palette, window, cx| palette.visit(place, window, cx))
+                .ok();
+        }
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
