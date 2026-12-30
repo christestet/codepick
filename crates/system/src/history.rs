@@ -1,48 +1,44 @@
-use codepick_core::{Catalog, Error, Kind, Listing, Project, Section};
-use vscode_history as history;
+//! Recent projects from the history of VS Code and its relatives, and the shared pins.
 
-/// Recent projects from the history of VS Code and its relatives, and the shared pins.
-#[derive(Default)]
-pub struct VsCodeCatalog;
+use codepick_core::{Error, Kind, Listing, Project, Section};
+use vscode_history as history;
 
 const LIMIT: usize = 100;
 
-impl Catalog for VsCodeCatalog {
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn load(&self) -> Listing {
-        let mut problems = Vec::new();
-        let found = history::list_reporting(LIMIT, &mut problems);
-        let pinned = found.pinned.into_iter().map(|row| (row, Section::Pinned));
-        let recent = found.recent.into_iter().map(|row| (row, Section::Recent));
-        Listing {
-            projects: pinned
-                .chain(recent)
-                .filter_map(|(row, section)| local(row, section))
-                .collect(),
-            problems: problems.into_iter().map(error).collect(),
-        }
-    }
+/// Also names the editor for projects that no editor has opened yet.
+pub fn load() -> (Listing, String) {
+    let mut problems = Vec::new();
+    let found = history::list_reporting(LIMIT, &mut problems);
+    let pinned = found.pinned.into_iter().map(|row| (row, Section::Pinned));
+    let recent = found.recent.into_iter().map(|row| (row, Section::Recent));
+    let listing = Listing {
+        projects: pinned
+            .chain(recent)
+            .filter_map(|(row, section)| local(row, section))
+            .collect(),
+        problems: problems.into_iter().map(error).collect(),
+    };
+    (listing, found.default_editor)
+}
 
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn set_pinned(&self, project: &Project, pinned: bool) -> Result<(), Error> {
-        // Saving over a file that cannot be read would lose every pin in it.
-        if let Some(problem) = history::pins_problem() {
-            return Err(error(problem));
-        }
-        let kind = match project.kind {
-            Kind::Folder => "folder",
-            Kind::Workspace => "workspace",
-        };
-        history::set_pin(
-            &project.path.to_string_lossy(),
-            &project.editor,
-            kind,
-            pinned,
-        )
-        .map_err(|error| Error::PinsNotSaved {
-            reason: error.to_string(),
-        })
+pub fn set_pinned(project: &Project, pinned: bool) -> Result<(), Error> {
+    // Saving over a file that cannot be read would lose every pin in it.
+    if let Some(problem) = history::pins_problem() {
+        return Err(error(problem));
     }
+    let kind = match project.kind {
+        Kind::Folder => "folder",
+        Kind::Workspace => "workspace",
+    };
+    history::set_pin(
+        &project.path.to_string_lossy(),
+        &project.editor,
+        kind,
+        pinned,
+    )
+    .map_err(|error| Error::PinsNotSaved {
+        reason: error.to_string(),
+    })
 }
 
 fn error(problem: history::Problem) -> Error {

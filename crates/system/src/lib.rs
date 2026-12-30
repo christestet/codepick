@@ -3,6 +3,8 @@
 
 mod agents;
 mod autostart;
+mod catalog;
+mod discovery;
 mod editors;
 mod git;
 mod history;
@@ -17,9 +19,9 @@ mod terminals;
 
 pub use agents::{AgentTranscripts, agents};
 pub use autostart::IN_BACKGROUND;
+pub use catalog::ProjectCatalog;
 pub use editors::{ProgramLauncher, locate};
 pub use git::GitInspector;
-pub use history::VsCodeCatalog;
 pub use instance::{Call, Claim, Instance, claim, is_running};
 pub use notes::NoteFiles;
 pub use preferences::{Choices, SettingsFile};

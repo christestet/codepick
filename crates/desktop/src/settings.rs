@@ -110,8 +110,15 @@ impl SettingsStore {
                 this.settings = this.preferences.settings();
                 match saved {
                     Ok(change) => {
-                        if let Change::StartAtLogin(on) = change {
-                            this.options.starts_at_login = on;
+                        match &change {
+                            Change::StartAtLogin(on) => this.options.starts_at_login = *on,
+                            Change::Hide {
+                                project,
+                                hidden: false,
+                            } => this.options.hidden.retain(|other| other != project),
+                            // It may be one that was not offered.
+                            Change::SearchIn { on: true, .. } => this.look_around(cx),
+                            _ => {}
                         }
                         cx.emit(SettingsEvent::Changed(change));
                     }

@@ -124,6 +124,7 @@ pub struct ProjectStore {
     /// Replacing them cancels the run before.
     refresh: Task<()>,
     talks: Task<()>,
+    discovery: Task<()>,
 }
 
 impl EventEmitter<StoreEvent> for ProjectStore {}
@@ -137,8 +138,9 @@ impl ProjectStore {
             summarizing: HashSet::new(),
             refresh: Task::ready(()),
             talks: Task::ready(()),
+            discovery: Task::ready(()),
         };
-        store.reload(cx);
+        store.refresh(cx);
         store
     }
 
@@ -153,6 +155,41 @@ impl ProjectStore {
     /// Indices into [`Self::items`], best first.
     pub fn search(&self, query: &str) -> Vec<usize> {
         search(self.items.iter().map(|item| &item.candidate), query)
+    }
+
+    /// Looks at everything again, also for new projects.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.reload(cx);
+        self.discover(cx);
+    }
+
+    /// Searches for projects nobody has opened yet. The list changes only if that led to
+    /// something new.
+    pub fn discover(&mut self, cx: &mut Context<Self>) {
+        let operation = Operation::start("discover");
+        let catalog = self.services.catalog.clone();
+        let searching = cx.background_spawn(async move {
+            let searched = operation.run(|| catalog.search());
+            let failures = searched.problems.into_iter();
+            let failures: Vec<_> = failures.map(|error| operation.failed(error)).collect();
+            operation.run(|| tracing::info!(changed = searched.changed, "searched"));
+            // Every failure was logged above.
+            operation.finish(Ok(())).ok();
+            (searched.changed, failures)
+        });
+        self.discovery = cx.spawn(async move |this, cx| {
+            let (changed, failures) = searching.await;
+            // An error only means that the program ends.
+            this.update(cx, |this, cx| {
+                if changed {
+                    this.reload(cx);
+                }
+                for failure in failures {
+                    cx.emit(StoreEvent::Failed(failure));
+                }
+            })
+            .ok();
+        });
     }
 
     /// Shows the list as soon as it is known; the states follow one by one.

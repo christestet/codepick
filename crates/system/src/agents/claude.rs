@@ -63,18 +63,50 @@ const SILENT: &[&str] = &[
     "document",
 ];
 
+/// Newest first.
+fn transcripts(folder: &Path, problems: &mut Vec<Failure>) -> Vec<(PathBuf, i64)> {
+    let mut files = entries(folder).unwrap_or_else(|failure| {
+        problems.push(failure);
+        Vec::new()
+    });
+    files.retain(|(path, _)| is_jsonl(path));
+    files.sort_by_key(|(_, at)| Reverse(*at));
+    files
+}
+
 impl Reader for Claude {
+    /// The names of its folders are ambiguous, so the transcripts tell.
+    fn folders(&mut self, problems: &mut Vec<Failure>) -> Vec<(PathBuf, i64)> {
+        let stores = entries(&self.projects).unwrap_or_else(|failure| {
+            problems.push(failure);
+            Vec::new()
+        });
+        let mut folders = Vec::new();
+        let mut silent = None;
+        for (store, _) in stores.into_iter().filter(|(path, _)| path.is_dir()) {
+            let files = transcripts(&store, problems);
+            let Some(&(ref newest, at)) = files.first() else {
+                continue;
+            };
+            // The newest may be just beginning.
+            let mut files = files.iter().take(3);
+            match files.find_map(|(path, _)| records::first(path, "/cwd")) {
+                Some(folder) => folders.push((folder.into(), at)),
+                None => silent = Some(newest.clone()),
+            }
+        }
+        if let Some(path) = silent.filter(|_| folders.is_empty()) {
+            problems.push(Failure::new(&path, "unknown format of: folders"));
+        }
+        folders
+    }
+
     fn read(&mut self, wanted: Wanted, problems: &mut Vec<Failure>) -> Vec<Session> {
         let store = self.projects.join(slug(wanted.folder));
         if !store.is_dir() {
             return Vec::new();
         }
-        let mut files = entries(&store).unwrap_or_else(|failure| {
-            problems.push(failure);
-            Vec::new()
-        });
-        files.retain(|(path, _)| is_jsonl(path));
-        files.sort_by_key(|(_, at)| Reverse(*at));
+        let files = transcripts(&store, problems);
         files
             .into_iter()
             .filter_map(|(path, at)| session(&path, at, wanted.folder, wanted.depth, problems))

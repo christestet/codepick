@@ -1,11 +1,13 @@
 //! All settings on one page. Each is a row of choices, one of which is in effect; a choice
 //! counts at once.
 
+use std::path::{Path, PathBuf};
+
 use codepick_core::{Change, Settings, settings::DEFAULT_SHORTCUT};
 use gpui::{
     AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    IntoElement, Keystroke, Render, Role, ScrollHandle, SharedString, Subscription, Window, div,
-    prelude::*, px,
+    IntoElement, Keystroke, PathPromptOptions, Render, Role, ScrollHandle, SharedString,
+    Subscription, Window, div, prelude::*, px,
 };
 
 use super::page;
@@ -13,6 +15,7 @@ use crate::actions::{
     ChangeKeys, Confirm, Dismiss, SETTINGS, SelectLeft, SelectNext, SelectPrevious, SelectRight,
 };
 use crate::settings::{SettingsStore, keys_of};
+use crate::store::ProjectStore;
 use crate::theme::ActiveTheme;
 use crate::ui::{KeyCaps, TEXT_BODY, TEXT_DETAIL};
 use crate::wording;
@@ -29,8 +32,14 @@ struct Row {
 
 struct Choice {
     label: Label,
-    change: Change,
+    act: Act,
     in_effect: bool,
+}
+
+#[derive(Clone)]
+enum Act {
+    Change(Change),
+    ChooseFolder,
 }
 
 enum Label {
@@ -38,17 +47,24 @@ enum Label {
     Keys(SharedString),
 }
 
+/// The user wanted to choose a folder, but there is no dialog for it.
+pub struct NoFolderDialog;
+
 pub struct SettingsView {
     settings: Entity<SettingsStore>,
+    /// Tells what a search led to.
+    store: Entity<ProjectStore>,
+    home: Option<PathBuf>,
     selected: usize,
     /// While waiting for new keys.
     capture: Option<Subscription>,
     page: ScrollHandle,
     focus: FocusHandle,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<DismissEvent> for SettingsView {}
+impl EventEmitter<NoFolderDialog> for SettingsView {}
 
 impl Focusable for SettingsView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -57,10 +73,20 @@ impl Focusable for SettingsView {
 }
 
 impl SettingsView {
-    pub fn new(settings: Entity<SettingsStore>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        settings: Entity<SettingsStore>,
+        store: Entity<ProjectStore>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         settings.update(cx, SettingsStore::look_around);
         let subscriptions = [
-            cx.observe(&settings, |_, _, cx| cx.notify()),
+            cx.observe(&settings, |this, _, cx| {
+                // Rows can go, such as a project that is no longer hidden.
+                let last = this.rows(cx).len().saturating_sub(1);
+                this.selected = this.selected.min(last);
+                cx.notify();
+            }),
+            cx.observe(&store, |_, _, cx| cx.notify()),
             // However the page goes away, the shortcut works again.
             cx.on_release(|this, cx| {
                 if this.capture.is_some() {
@@ -71,6 +97,8 @@ impl SettingsView {
         ];
         Self {
             settings,
+            store,
+            home: std::env::home_dir(),
             selected: 0,
             capture: None,
             page: ScrollHandle::new(),
@@ -90,6 +118,7 @@ impl SettingsView {
             choices: switch(options.starts_at_login, Change::StartAtLogin),
             takes_keys: false,
         });
+        rows.extend(self.search_rows(cx));
         let agents = options.summarizers.iter().filter(|a| settings.uses(a));
         rows.push(Row {
             heading: Some(wording::AGENTS),
@@ -123,7 +152,117 @@ impl SettingsView {
             }),
             takes_keys: false,
         }));
+        let hidden = options.hidden.iter().enumerate();
+        rows.extend(hidden.map(|(index, project)| Row {
+            heading: (index == 0).then_some(wording::HIDDEN_PROJECTS),
+            title: self.short(project),
+            hint: SharedString::default(),
+            choices: vec![Choice {
+                label: Label::Text(wording::SHOW_AGAIN.into()),
+                act: Act::Change(Change::Hide {
+                    project: project.clone(),
+                    hidden: false,
+                }),
+                in_effect: false,
+            }],
+            takes_keys: false,
+        }));
         rows
+    }
+
+    /// Where projects are looked for.
+    fn search_rows(&self, cx: &App) -> Vec<Row> {
+        let store = self.settings.read(cx);
+        let (settings, options) = (store.settings(), store.options());
+        let mut rows = vec![Row {
+            heading: Some(wording::FIND_PROJECTS),
+            title: wording::FROM_SESSIONS.into(),
+            hint: wording::FROM_SESSIONS_HINT.into(),
+            choices: switch(settings.from_sessions, Change::FromSessions),
+            takes_keys: false,
+        }];
+        // Those turned off just now stay, to be turned on again.
+        let missing = settings.roots.iter();
+        let missing = missing.filter(|root| !options.folders.contains(root));
+        rows.extend(options.folders.iter().chain(missing).map(|folder| {
+            let on = settings.roots.contains(folder);
+            let hint = if !on {
+                String::new()
+            } else if options.folders.contains(folder) {
+                wording::projects_here(self.projects_in(folder, cx))
+            } else {
+                wording::FOLDER_MISSING.to_owned()
+            };
+            Row {
+                heading: None,
+                title: self.short(folder),
+                hint: hint.into(),
+                choices: switch(on, |on| Change::SearchIn {
+                    folder: folder.clone(),
+                    on,
+                }),
+                takes_keys: false,
+            }
+        }));
+        rows.push(Row {
+            heading: None,
+            title: wording::OTHER_FOLDER.into(),
+            hint: wording::OTHER_FOLDER_HINT.into(),
+            choices: vec![Choice {
+                label: Label::Text(wording::CHOOSE_FOLDER.into()),
+                act: Act::ChooseFolder,
+                in_effect: false,
+            }],
+            takes_keys: false,
+        });
+        rows
+    }
+
+    fn projects_in(&self, folder: &Path, cx: &App) -> usize {
+        let items = self.store.read(cx).items().iter();
+        items
+            .filter(|item| item.project.path.starts_with(folder))
+            .count()
+    }
+
+    fn short(&self, path: &Path) -> SharedString {
+        wording::short_path(path, self.home.as_deref()).into()
+    }
+
+    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(wording::SEARCH_HERE.into()),
+        });
+        cx.spawn(async move |this, cx| {
+            // An error means that the program ends.
+            let Ok(chosen) = chosen.await else {
+                return;
+            };
+            // Here it means that the page has closed.
+            this.update(cx, |this, cx| match chosen {
+                Ok(paths) => {
+                    for folder in paths.into_iter().flatten() {
+                        this.change(Change::SearchIn { folder, on: true }, cx);
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(code = "no_folder_dialog", "{error:#}");
+                    cx.emit(NoFolderDialog);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn act(&mut self, act: Act, cx: &mut Context<Self>) {
+        match act {
+            Act::Change(change) => self.change(change, cx),
+            Act::ChooseFolder => self.choose_folder(cx),
+        }
     }
 
     fn select(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -156,7 +295,7 @@ impl SettingsView {
             .ok()
             .and_then(|next| row.choices.into_iter().nth(next))
         {
-            self.change(choice.change, cx);
+            self.act(choice.act, cx);
         }
     }
 
@@ -222,7 +361,7 @@ impl SettingsView {
         let spoken = match &choice.label {
             Label::Text(text) | Label::Keys(text) => text.clone(),
         };
-        let change = choice.change;
+        let act = choice.act;
         div()
             .id(SharedString::from(format!("choice-{}-{}", id.0, id.1)))
             .role(Role::RadioButton)
@@ -247,7 +386,7 @@ impl SettingsView {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.select(id.0, cx);
                 if !in_effect {
-                    this.change(change.clone(), cx);
+                    this.act(act.clone(), cx);
                 }
             }))
             .child(match choice.label {
@@ -327,7 +466,7 @@ fn shortcut_row(settings: &Settings, possible: bool) -> Row {
             Some(keys) => Label::Keys(codepick_system::shown_keys(keys).to_owned().into()),
             None => Label::Text(wording::OFF.into()),
         },
-        change: Change::Shortcut(keys.map(str::to_owned)),
+        act: Act::Change(Change::Shortcut(keys.map(str::to_owned))),
         in_effect: on == keys,
     };
     let mut choices = Vec::new();
@@ -355,7 +494,7 @@ fn switch(on: bool, change: impl Fn(bool) -> Change) -> Vec<Choice> {
     [(false, wording::OFF), (true, wording::ON)]
         .map(|(value, label)| Choice {
             label: Label::Text(label.into()),
-            change: change(value),
+            act: Act::Change(change(value)),
             in_effect: on == value,
         })
         .into()
@@ -370,13 +509,13 @@ fn one_of(
     let mut choices: Vec<_> = found
         .map(|(id, name)| Choice {
             label: Label::Text(name.into()),
-            change: change(Some(id.to_owned())),
+            act: Act::Change(change(Some(id.to_owned()))),
             in_effect: chosen == Some(id),
         })
         .collect();
     let automatic = Choice {
         label: Label::Text(wording::AUTOMATIC.into()),
-        change: change(None),
+        act: Act::Change(change(None)),
         in_effect: choices.iter().all(|choice| !choice.in_effect),
     };
     choices.insert(0, automatic);

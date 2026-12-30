@@ -21,7 +21,7 @@ pub use editor::Editor;
 pub use error::Error;
 pub use ports::{
     Catalog, History, Inspector, Latest, Launcher, Listing, Note, Notebook, Notes, OpenIn, Options,
-    Preferences, Summarizer, Terminal, Transcripts,
+    Preferences, Searched, Summarizer, Terminal, Transcripts,
 };
 pub use project::{Kind, Project, Section};
 pub use session::{Agent, Session};

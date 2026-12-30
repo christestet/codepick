@@ -49,6 +49,8 @@ pub enum Error {
     ShortcutUnavailable { keys: String, reason: String },
     #[error("cannot change whether Codepick starts at login: {reason}")]
     AutostartFailed { reason: String },
+    #[error("cannot search {}: {reason}", path.display())]
+    FolderUnreadable { path: PathBuf, reason: String },
     #[error("cannot run git: {reason}")]
     GitUnavailable { reason: String },
     /// `command` is the Git subcommand.
@@ -81,6 +83,7 @@ impl Error {
             Self::ShortcutInvalid { .. } => "shortcut_invalid",
             Self::ShortcutUnavailable { .. } => "shortcut_unavailable",
             Self::AutostartFailed { .. } => "autostart_failed",
+            Self::FolderUnreadable { .. } => "folder_unreadable",
             Self::GitUnavailable { .. } => "git_unavailable",
             Self::GitFailed { .. } => "git_failed",
         }

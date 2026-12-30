@@ -123,6 +123,16 @@ pub fn head(path: &Path) -> io::Result<Value> {
     Ok(serde_json::from_slice(&line)?)
 }
 
+/// The first text at this path of keys, near the beginning of a transcript.
+pub fn first(path: &Path, pointer: &str) -> Option<String> {
+    const LIMIT: u64 = 1024 * 1024;
+    let lines = BufReader::new(File::open(path).ok()?.take(LIMIT)).split(b'\n');
+    lines.map_while(Result::ok).find_map(|line| {
+        let record: Value = serde_json::from_slice(&line).ok()?;
+        Some(text(&record, pointer).to_owned()).filter(|text| !text.is_empty())
+    })
+}
+
 /// Text at a path of keys, empty if there is none.
 pub fn text<'a>(value: &'a Value, pointer: &str) -> &'a str {
     value.pointer(pointer).and_then(Value::as_str).unwrap_or("")

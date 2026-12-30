@@ -12,15 +12,25 @@ use crate::{Agent, Change, Error, Project, ProjectState, Session, Settings, Summ
 
 /// Where the project list comes from.
 pub trait Catalog: Send + Sync {
+    /// From what is known already.
     fn load(&self) -> Listing;
+    /// Looks for projects on the disk, for the next [`Self::load`]. Takes up to some seconds.
+    fn search(&self) -> Searched;
     fn set_pinned(&self, project: &Project, pinned: bool) -> Result<(), Error>;
 }
 
 /// One broken source must not hide the others, so projects and problems come together.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Listing {
-    /// Pinned projects first, then recent ones, newest first. No path appears twice.
+    /// Pinned projects first, then recent ones, then found ones, newest first. No path appears twice.
     pub projects: Vec<Project>,
+    pub problems: Vec<Error>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Searched {
+    /// Whether projects came or went.
+    pub changed: bool,
     pub problems: Vec<Error>,
 }
 
@@ -101,6 +111,10 @@ pub struct Options {
     /// Whether Codepick may listen for keys itself, or the desktop has to.
     pub shortcut: bool,
     pub starts_at_login: bool,
+    /// Folders to search for projects: those in use, and likely ones. All of them exist.
+    pub folders: Vec<PathBuf>,
+    /// Projects the user does not want to see.
+    pub hidden: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

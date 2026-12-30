@@ -148,6 +148,12 @@ fn demo() -> Computer {
             "dotfiles",
             "book-shelf",
         ],
+        settings: Mutex::new(Settings {
+            roots: vec!["/disk".into()],
+            ..Settings::default()
+        }),
+        on_disk: vec!["bird-feeder", "tide-table"],
+        hidden: Mutex::new([PathBuf::from("/disk/old-experiment")].into()),
         pins: Mutex::new(["signal", "atlas-studio"].map(str::to_owned).into()),
         states,
         damaged: vec!["weather-station"],

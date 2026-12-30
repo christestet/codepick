@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use codepick_core::editor::EDITORS;
 use codepick_core::git::Commit;
-use codepick_core::{Briefing, Error, Latest, Project, ProjectState};
+use codepick_core::{Briefing, Error, Latest, Project, ProjectState, Section};
 
 use crate::logging;
 use crate::store::{Services, unix_now};
@@ -75,12 +75,31 @@ pub fn examine(services: &Services) -> Report {
     report.line(format_args!("summaries {summarizer}"));
 
     let start = Instant::now();
+    let searched = operation.run(|| services.catalog.search());
+    report.line(format_args!(
+        "search    in {} folders{}, {} ms",
+        settings.roots.len(),
+        if settings.from_sessions {
+            " and where agents worked"
+        } else {
+            ""
+        },
+        start.elapsed().as_millis()
+    ));
+    for problem in searched.problems {
+        report.problem(operation.failed(problem));
+    }
+
+    let start = Instant::now();
     let listing = operation.run(|| services.catalog.load());
     report.line(format_args!(
         "projects  {} in {} ms",
         listing.projects.len(),
         start.elapsed().as_millis()
     ));
+    let found = listing.projects.iter();
+    let found = found.filter(|p| p.section == Section::Found).count();
+    report.line(format_args!("found     {found} of them"));
     for problem in listing.problems {
         report.problem(operation.failed(problem));
     }

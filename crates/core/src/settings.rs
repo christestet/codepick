@@ -1,5 +1,7 @@
 //! What the user can choose.
 
+use std::path::PathBuf;
+
 /// As in the GTK app.
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+O";
 
@@ -14,6 +16,10 @@ pub struct Settings {
     pub terminal: Option<String>,
     /// Ids of agents that are left alone. Named like this, new ones take part by themselves.
     pub agents_off: Vec<String>,
+    /// Folders that are searched for projects.
+    pub roots: Vec<PathBuf>,
+    /// Whether projects agents worked in are found as well.
+    pub from_sessions: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +31,16 @@ pub enum Change {
         id: String,
         used: bool,
     },
+    SearchIn {
+        folder: PathBuf,
+        on: bool,
+    },
+    FromSessions(bool),
+    /// Not one of [`Settings`], but remembered next to them.
+    Hide {
+        project: PathBuf,
+        hidden: bool,
+    },
     /// Not one of [`Settings`]: the system itself remembers it.
     StartAtLogin(bool),
 }
@@ -34,6 +50,8 @@ pub const SHORTCUT: &str = "shortcut_everywhere";
 pub const AGENT: &str = "agent";
 pub const TERMINAL: &str = "terminal";
 pub const AGENTS_OFF: &str = "agents_off";
+pub const ROOTS: &str = "roots";
+pub const FROM_SESSIONS: &str = "from_sessions";
 const NO_SHORTCUT: &str = "none";
 
 impl Settings {
@@ -42,6 +60,7 @@ impl Settings {
         let chosen = |name| stored(name).filter(|text| !text.is_empty());
         let shortcut = chosen(SHORTCUT).unwrap_or_else(|| DEFAULT_SHORTCUT.to_owned());
         let agents_off = chosen(AGENTS_OFF).unwrap_or_default();
+        let roots = chosen(ROOTS).unwrap_or_default();
         let agents_off = agents_off.split(',').map(str::trim);
         Self {
             shortcut: (!shortcut.eq_ignore_ascii_case(NO_SHORTCUT)).then_some(shortcut),
@@ -51,6 +70,12 @@ impl Settings {
                 .filter(|id| !id.is_empty())
                 .map(str::to_owned)
                 .collect(),
+            roots: roots
+                .lines()
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .collect(),
+            from_sessions: chosen(FROM_SESSIONS).is_none_or(|text| text != "0"),
         }
     }
 
@@ -77,7 +102,23 @@ impl Settings {
                 }
                 Some((AGENTS_OFF, self.agents_off.join(",")))
             }
-            Change::StartAtLogin(_) => None,
+            Change::SearchIn { folder, on } => {
+                self.roots.retain(|other| other != folder);
+                if *on {
+                    self.roots.push(folder.clone());
+                }
+                let roots: Vec<_> = self
+                    .roots
+                    .iter()
+                    .map(|root| root.to_string_lossy())
+                    .collect();
+                Some((ROOTS, roots.join("\n")))
+            }
+            Change::FromSessions(on) => {
+                self.from_sessions = *on;
+                Some((FROM_SESSIONS, u8::from(*on).to_string()))
+            }
+            Change::Hide { .. } | Change::StartAtLogin(_) => None,
         }
     }
 
@@ -105,6 +146,10 @@ mod tests {
             id: id.to_owned(),
             used,
         };
+        let search_in = |folder: &str, on| Change::SearchIn {
+            folder: folder.into(),
+            on,
+        };
         for change in [
             Change::Shortcut(None),
             Change::Shortcut(Some("Cmd+Shift+Z@KeyY".to_owned())),
@@ -115,6 +160,11 @@ mod tests {
             agent("codex", false),
             agent("codex", false),
             agent("claude", true),
+            search_in("/work", true),
+            search_in("/my projects, all", true),
+            search_in("/work", true),
+            search_in("/work", false),
+            Change::FromSessions(false),
         ] {
             stored.extend(settings.apply(&change));
             let read = Settings::read(|name| stored.get(name).cloned());
@@ -122,12 +172,14 @@ mod tests {
         }
         assert_eq!(settings.agents_off, ["codex"]);
         assert_eq!(settings.agent, None);
+        assert_eq!(settings.roots, [PathBuf::from("/my projects, all")]);
+        assert!(!settings.from_sessions);
     }
 
     #[test]
     fn without_any_choice_everything_takes_part() {
         let settings = Settings::default();
         assert_eq!(settings.shortcut.as_deref(), Some(DEFAULT_SHORTCUT));
-        assert!(settings.agents_off.is_empty());
+        assert!(settings.agents_off.is_empty() && settings.from_sessions);
     }
 }

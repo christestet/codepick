@@ -1,0 +1,332 @@
+//! The project list: what the editors remember, then what a search found, without what the
+//! user has hidden. Found and hidden projects are in the tables of the GTK app.
+
+use std::collections::HashSet;
+use std::env;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use codepick_core::{Catalog, Error, Kind, Listing, Project, Searched, Section};
+use rusqlite::{Connection, OpenFlags, params};
+
+use crate::discovery::{self, Discovery};
+use crate::{AgentTranscripts, Choices, history, notes};
+
+const FOUND: &str = "CREATE TABLE IF NOT EXISTS found(path TEXT PRIMARY KEY, at INTEGER NOT NULL)";
+const HIDDEN: &str = "CREATE TABLE IF NOT EXISTS hidden(path TEXT PRIMARY KEY)";
+
+pub struct ProjectCatalog {
+    /// `None` without a home folder.
+    database: Option<PathBuf>,
+    home: Option<PathBuf>,
+    temporary: Vec<PathBuf>,
+    transcripts: Arc<AgentTranscripts>,
+    choices: Choices,
+    /// One search at a time, so that the last one to start is also the last to be stored.
+    searching: Mutex<()>,
+}
+
+impl ProjectCatalog {
+    pub fn new(transcripts: Arc<AgentTranscripts>, choices: Choices) -> Self {
+        Self {
+            database: notes::database(),
+            home: env::home_dir(),
+            temporary: discovery::temporary(),
+            transcripts,
+            choices,
+            searching: Mutex::new(()),
+        }
+    }
+
+    /// Adds what the search found below everything known.
+    fn complete(&self, listing: &mut Listing, editor: &str) -> Result<(), Error> {
+        let Some(path) = self.database.as_ref().filter(|path| path.exists()) else {
+            return Ok(());
+        };
+        let (found, hidden) = read(path).map_err(|error| Error::NotesUnreadable {
+            path: path.clone(),
+            reason: error.to_string(),
+        })?;
+        // The same folder may be known under a link.
+        let known: HashSet<_> = listing
+            .projects
+            .iter()
+            .filter_map(|project| project.path.canonicalize().ok())
+            .collect();
+        let found = found
+            .into_iter()
+            .map(|(path, _)| path)
+            .filter(|path| !known.contains(path) && path.exists());
+        listing.projects.extend(found.map(|path| {
+            Project {
+                name: path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into(),
+                path,
+                editor: editor.to_owned(),
+                kind: Kind::Folder,
+                section: Section::Found,
+            }
+        }));
+        listing
+            .projects
+            .retain(|project| project.pinned() || !hidden.contains(&project.path));
+        Ok(())
+    }
+
+    /// `true` if projects came or went.
+    fn store(&self, places: &[(PathBuf, i64)]) -> Result<bool, Error> {
+        let path = self.database.as_ref().ok_or_else(notes::no_home)?;
+        if places.is_empty() && !path.exists() {
+            return Ok(false);
+        }
+        let mut database = notes::open_to_write(path, FOUND)?;
+        replace(&mut database, places).map_err(notes::not_saved)
+    }
+}
+
+impl Catalog for ProjectCatalog {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn load(&self) -> Listing {
+        let (mut listing, editor) = history::load();
+        if let Err(error) = self.complete(&mut listing, &editor) {
+            listing.problems.push(error);
+        }
+        listing
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn search(&self) -> Searched {
+        let _one = self
+            .searching
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let settings = self.choices.get();
+        let home = self.home.as_deref();
+        let mut problems = Vec::new();
+        let mut discovery = Discovery::default();
+        for root in &settings.roots {
+            problems.extend(discovery.below(root, home).err());
+        }
+        if settings.from_sessions {
+            let (folders, failed) = self.transcripts.folders();
+            problems.extend(failed);
+            for (folder, at) in folders {
+                discovery.around(&folder, at, home, &self.temporary);
+            }
+        }
+        let places = discovery.finish();
+        tracing::debug!(projects = places.len(), "found");
+        let changed = self.store(&places).unwrap_or_else(|error| {
+            problems.push(error);
+            false
+        });
+        Searched { changed, problems }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn set_pinned(&self, project: &Project, pinned: bool) -> Result<(), Error> {
+        history::set_pinned(project, pinned)
+    }
+}
+
+fn replace(database: &mut Connection, places: &[(PathBuf, i64)]) -> rusqlite::Result<bool> {
+    let before = found(database)?;
+    if before == places {
+        return Ok(false);
+    }
+    let change = database.transaction()?;
+    change.execute("DELETE FROM found", [])?;
+    for (path, at) in places {
+        change.execute(
+            "INSERT OR REPLACE INTO found(path, at) VALUES(?1, ?2)",
+            params![path.to_string_lossy(), at],
+        )?;
+    }
+    change.commit()?;
+    let paths = |places: &[(PathBuf, i64)]| -> HashSet<PathBuf> {
+        places.iter().map(|(path, _)| path.clone()).collect()
+    };
+    Ok(paths(&before) != paths(places))
+}
+
+type Found = Vec<(PathBuf, i64)>;
+
+fn read(path: &Path) -> rusqlite::Result<(Found, HashSet<PathBuf>)> {
+    let database = notes::open(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok((found(&database)?, hidden(&database)?))
+}
+
+/// Newest first, as [`Discovery::finish`] orders them.
+fn found(database: &Connection) -> rusqlite::Result<Found> {
+    if !database.table_exists(None, "found")? {
+        return Ok(Vec::new());
+    }
+    database
+        .prepare("SELECT path, at FROM found ORDER BY at DESC, path")?
+        .query_map([], |row| Ok((row.get::<_, String>(0)?.into(), row.get(1)?)))?
+        .collect()
+}
+
+fn hidden<T: FromIterator<PathBuf>>(database: &Connection) -> rusqlite::Result<T> {
+    if !database.table_exists(None, "hidden")? {
+        return Ok(T::from_iter([]));
+    }
+    database
+        .prepare("SELECT path FROM hidden ORDER BY path")?
+        .query_map([], |row| Ok(row.get::<_, String>(0)?.into()))?
+        .collect()
+}
+
+/// For the settings. Whatever is wrong with the file, [`ProjectCatalog::load`] tells.
+pub(crate) fn hidden_projects(database: &Path) -> Vec<PathBuf> {
+    if !database.exists() {
+        return Vec::new();
+    }
+    notes::open(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|database| hidden(&database))
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "hidden projects not read");
+            Vec::new()
+        })
+}
+
+pub(crate) fn set_hidden(database: &Path, project: &Path, is_hidden: bool) -> Result<(), Error> {
+    let sql = if is_hidden {
+        "INSERT OR IGNORE INTO hidden(path) VALUES(?1)"
+    } else {
+        "DELETE FROM hidden WHERE path = ?1"
+    };
+    notes::open_to_write(database, HIDDEN)?
+        .execute(sql, [project.to_string_lossy()])
+        .map(drop)
+        .map_err(notes::not_saved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codepick_core::Settings;
+    use std::fs;
+
+    struct Home {
+        _keep: tempfile::TempDir,
+        path: PathBuf,
+        catalog: ProjectCatalog,
+    }
+
+    impl Home {
+        fn new() -> Self {
+            let home = tempfile::Builder::new().prefix("home").tempdir().unwrap();
+            let path = home.path().canonicalize().unwrap();
+            let choices = Choices::default();
+            choices.set(Settings {
+                roots: vec![path.join("work")],
+                ..Settings::default()
+            });
+            let transcripts = AgentTranscripts::below(&path, choices.clone());
+            let catalog = ProjectCatalog {
+                database: Some(path.join("projects.sqlite3")),
+                home: Some(path.clone()),
+                temporary: Vec::new(),
+                transcripts: Arc::new(transcripts),
+                choices,
+                searching: Mutex::new(()),
+            };
+            Self {
+                _keep: home,
+                path,
+                catalog,
+            }
+        }
+
+        fn project(&self, name: &str) -> PathBuf {
+            let path = self.path.join(name);
+            fs::create_dir_all(path.join(".git")).unwrap();
+            path
+        }
+
+        /// What is listed below `known`.
+        fn listed(&self, known: &[(&Path, Section)]) -> Vec<(PathBuf, Section)> {
+            let projects = known
+                .iter()
+                .map(|(path, section)| Project {
+                    path: path.to_path_buf(),
+                    name: String::new(),
+                    editor: String::new(),
+                    kind: Kind::Folder,
+                    section: *section,
+                })
+                .collect();
+            let mut listing = Listing {
+                projects,
+                ..Listing::default()
+            };
+            self.catalog.complete(&mut listing, "zed").unwrap();
+            let projects = listing.projects.into_iter();
+            projects.map(|p| (p.path, p.section)).collect()
+        }
+    }
+
+    #[test]
+    fn a_search_is_kept_and_tells_whether_anything_changed() {
+        let home = Home::new();
+        let atlas = home.project("work/atlas");
+        let changed = || {
+            let searched = home.catalog.search();
+            assert_eq!(searched.problems, []);
+            searched.changed
+        };
+        assert!(changed());
+        assert!(!changed());
+        assert_eq!(home.listed(&[]), [(atlas.clone(), Section::Found)]);
+        // Gone at once, even before the next search.
+        fs::remove_dir_all(&atlas).unwrap();
+        assert_eq!(home.listed(&[]), []);
+        assert!(changed());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn known_projects_are_not_found_again_even_under_a_link() {
+        let home = Home::new();
+        let atlas = home.project("work/atlas");
+        let link = home.path.join("link");
+        std::os::unix::fs::symlink(&atlas, &link).unwrap();
+        home.catalog.search();
+        assert_eq!(
+            home.listed(&[(&link, Section::Recent)]),
+            [(link.clone(), Section::Recent)]
+        );
+    }
+
+    #[test]
+    fn hidden_projects_stay_away_unless_pinned() {
+        let home = Home::new();
+        let atlas = home.project("work/atlas");
+        home.catalog.search();
+        let database = home.catalog.database.as_ref().unwrap();
+        set_hidden(database, &atlas, true).unwrap();
+        set_hidden(database, &atlas, true).unwrap();
+        assert_eq!(home.listed(&[]), []);
+        assert_eq!(home.listed(&[(&atlas, Section::Recent)]), []);
+        assert_eq!(home.listed(&[(&atlas, Section::Pinned)]).len(), 1);
+        assert_eq!(hidden_projects(database), std::slice::from_ref(&atlas));
+        set_hidden(database, &atlas, false).unwrap();
+        assert_eq!(home.listed(&[]), [(atlas, Section::Found)]);
+    }
+
+    #[test]
+    fn a_broken_file_is_told_and_hides_nothing_known() {
+        let home = Home::new();
+        home.project("work/atlas");
+        fs::write(home.path.join("projects.sqlite3"), "no database, but text").unwrap();
+        let searched = home.catalog.search();
+        assert_eq!(searched.problems[0].code(), "notes_not_saved");
+        let mut listing = Listing::default();
+        let error = home.catalog.complete(&mut listing, "").unwrap_err();
+        assert_eq!(error.code(), "notes_unreadable");
+    }
+}

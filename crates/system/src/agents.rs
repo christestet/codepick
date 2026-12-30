@@ -55,6 +55,8 @@ trait Reader {
     /// The newest sessions held in `folder` or below, newest first. One that cannot be read
     /// adds a problem and does not hide the others.
     fn read(&mut self, wanted: Wanted, problems: &mut Vec<Failure>) -> Vec<Session>;
+    /// Where the agent has worked, and when it last did.
+    fn folders(&mut self, problems: &mut Vec<Failure>) -> Vec<(PathBuf, i64)>;
 }
 
 #[derive(Clone, Copy)]
@@ -130,6 +132,21 @@ impl AgentTranscripts {
             home,
             choices,
         }
+    }
+
+    /// Without anything the user has set up otherwise.
+    #[cfg(test)]
+    pub(crate) fn below(home: &Path, choices: Choices) -> Self {
+        Self::at(Some(home.to_owned()), choices, |_| None)
+    }
+
+    /// Where agents have worked, and when. A folder may come more than once.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn folders(&self) -> (Vec<(PathBuf, i64)>, Vec<Error>) {
+        let mut folders = Vec::new();
+        let problems = self.each(|reader, problems| folders.extend(reader.folders(problems)));
+        folders.retain(|(folder, _): &(PathBuf, i64)| folder.is_absolute());
+        (folders, problems)
     }
 
     /// Runs `work` for every agent that was ever used here, unless the user left it out.

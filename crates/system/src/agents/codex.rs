@@ -141,6 +141,12 @@ fn index(sessions: &Path) -> Result<(Vec<Rollout>, Option<Failure>), Failure> {
 }
 
 impl Reader for Codex {
+    fn folders(&mut self, problems: &mut Vec<Failure>) -> Vec<(PathBuf, i64)> {
+        problems.extend(self.problem.take());
+        let folders = self.rollouts.iter();
+        folders.map(|r| (r.folder.clone(), r.at)).collect()
+    }
+
     fn read(&mut self, wanted: Wanted, problems: &mut Vec<Failure>) -> Vec<Session> {
         problems.extend(self.problem.take());
         let own =

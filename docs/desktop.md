@@ -135,6 +135,17 @@ For trying something out, variables win over what is stored until something else
 
 **A new setting**: a field and a `Change` in `core/src/settings.rs`, a row in `palette/settings.rs`. Adapters read it from `Choices` each time they need it.
 
+## Finding projects
+
+Besides what VS Code remembers, the list has a section “Found”: Git projects nobody had to open first. They come from two places, both in the settings:
+
+- **Where agents worked**, on by default. A worktree leads to the project it belongs to. Temporary and hidden folders do not count.
+- **Folders the user chose**, up to three levels deep. Nothing else on the disk is searched. Links are not followed, and `node_modules`, `target` and the like are skipped.
+
+The search (`system/src/discovery.rs`) runs in the background at the start and whenever the window is called. Its result is kept, so the list is complete at once the next time. “Hide from the list” takes a project out, the settings bring it back.
+
+Rules and tables (`found`, `hidden`, the settings `roots` and `from_sessions`) are those of the GTK app, so both show the same.
+
 ## The briefing
 
 `core/src/briefing.rs` has the rules: what is told to an agent (`material`), the request, how its answer is read, and when a summary is outdated (`mark`).
@@ -171,4 +182,4 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Still missing compared to the GTK app
 
-Automatic summaries, starting a new agent session, tray, finding projects on disk, translations, packages. Windows has never been built.
+Automatic summaries, starting a new agent session, tray, translations, packages. Windows has never been built.
