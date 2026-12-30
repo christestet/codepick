@@ -184,6 +184,8 @@ Besides what VS Code remembers, the list has a section “Found”: Git projects
 - **Where agents worked**, on by default. A worktree leads to the project it belongs to. Temporary and hidden folders do not count.
 - **Folders the user chose**, up to three levels deep. Nothing else on the disk is searched. Links are not followed, and `node_modules`, `target` and the like are skipped.
 
+**By hand**, Cmd+D or Ctrl+D adds any folder, also one without Git. It stays in the list until it is hidden, and adding a hidden one brings it back. This is a row in the table `projects`, as in the GTK app.
+
 The search (`system/src/discovery.rs`) runs in the background at the start and whenever the window is called. Its result is kept, so the list is complete at once the next time. “Hide from the list” takes a project out, the settings bring it back.
 
 Rules and tables (`found`, `hidden`, the settings `roots` and `from_sessions`) are those of the GTK app, so both show the same.
@@ -194,7 +196,7 @@ Cmd+M or Ctrl+M opens the note on the selected project: one line for what Git an
 
 They are in the table `projects` of the GTK app, so both show the same. What the GTK app keeps in the same row, such as the editor, stays as it is. The rules are in `core/src/memo.rs`; in the code a note of the user is a `Memo`, because `Note` is everything Codepick remembers about a project.
 
-A project with a note stays in the list, even if no editor remembers it any more, and counts as one the user works on, not as merely found. If the note cannot be read, the page does not open: saving would overwrite it.
+A project that ever had a note stays in the list until it is hidden, even if no editor remembers it any more, and counts as one the user works on, not as merely found. If the note cannot be read, the page does not open: saving would overwrite it.
 
 ## What Enter opens
 
@@ -246,4 +248,4 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Still missing compared to the GTK app
 
-Packages, adding a single folder by hand, and naming an own command as editor. Windows has never been built.
+Packages, and naming an own command as editor. Windows has never been built.

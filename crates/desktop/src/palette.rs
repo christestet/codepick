@@ -28,7 +28,9 @@ use crate::settings::{SettingsEvent, SettingsStore};
 use crate::store::{Inspection, Prepared, ProjectStore, StoreEvent, unix_now};
 use crate::theme::ActiveTheme;
 use crate::trace::Failure;
-use crate::ui::{Command, TEXT_BODY, TEXT_DETAIL, TEXT_SEARCH, TEXT_TITLE, icon};
+use crate::ui::{
+    Command, NoFolderDialog, TEXT_BODY, TEXT_DETAIL, TEXT_SEARCH, TEXT_TITLE, ask_for_folder, icon,
+};
 use crate::watch::Place;
 use crate::wording;
 use briefing::{BriefingEvent, BriefingView};
@@ -36,7 +38,7 @@ use menu::{ActionsMenu, Chosen, MenuItem};
 use note::{NoteView, Save};
 use results::{Entry, Results};
 use sessions::{Resume, SessionsView};
-use settings::{NoFolderDialog, SettingsView};
+use settings::SettingsView;
 
 pub struct Palette {
     store: Entity<ProjectStore>,
@@ -44,6 +46,8 @@ pub struct Palette {
     search: Entity<InputState>,
     results: Results,
     list: ListState,
+    /// To be selected once it is in the list.
+    added: Option<PathBuf>,
     menu: Option<OpenMenu>,
     page: Option<Page>,
     /// Short feedback at the bottom, until the next key press changes something.
@@ -103,6 +107,15 @@ impl Palette {
             cx.subscribe(&store, |this, _, event, cx| match event {
                 StoreEvent::ListChanged | StoreEvent::StateChanged => {
                     let before = this.results.selected();
+                    let items = this.store.read(cx).items();
+                    let listed =
+                        |path: &mut PathBuf| items.iter().any(|item| item.project.path == *path);
+                    if let Some(added) = this.added.take_if(listed) {
+                        this.find(Some(added), cx);
+                        this.list
+                            .scroll_to_reveal_item(this.results.selected_entry());
+                        return;
+                    }
                     let keep = this.results.selected_project().map(|p| p.path.clone());
                     this.find(keep.clone(), cx);
                     // If it is gone, the next one takes its place.
@@ -155,6 +168,7 @@ impl Palette {
             search,
             results: Results::default(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
+            added: None,
             menu: None,
             page: None,
             notice: None,
@@ -260,6 +274,7 @@ impl Palette {
             MenuItem::new(pin, TogglePin),
             MenuItem::new(wording::texts().reveal, Reveal),
             MenuItem::new(wording::texts().copy_path, CopyPath),
+            MenuItem::new(wording::texts().add_project, AddProject),
         ]);
         if !project.pinned() {
             items.push(MenuItem::new(wording::texts().hide, Hide));
@@ -301,6 +316,44 @@ impl Palette {
             });
             self.show_menu(items.collect(), window, cx);
         }
+    }
+
+    fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice = None;
+        let chosen = ask_for_folder(wording::texts().add, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let folder = match chosen.await {
+                Ok(Some(folder)) => folder,
+                Ok(None) => return,
+                Err(NoFolderDialog) => {
+                    // An error here and below means that the window has closed.
+                    this.update(cx, |this, cx| {
+                        this.tell(wording::texts().no_folder_dialog, cx);
+                    })
+                    .ok();
+                    return;
+                }
+            };
+            let Ok(adding) =
+                this.update(cx, |this, cx| this.store.read(cx).add(folder.clone(), cx))
+            else {
+                return;
+            };
+            let added = adding.await;
+            this.update_in(cx, |this, window, cx| match added {
+                Ok(()) => {
+                    // A search could keep it out of sight.
+                    this.search
+                        .update(cx, |search, cx| search.set_value("", window, cx));
+                    this.added = Some(folder);
+                    this.store.update(cx, |store, cx| store.reload(cx));
+                    this.tell(wording::texts().added, cx);
+                }
+                Err(failure) => this.tell(wording::failure(&failure), cx),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn choose_opener(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -844,7 +897,9 @@ impl Palette {
                     .child(Command::new(wording::texts().save, SaveNote))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
                     .child(Command::new(wording::texts().cancel, Dismiss)),
-                None if self.results.is_empty() => footer,
+                None if self.results.is_empty() => {
+                    footer.child(Command::new(wording::texts().add_project, AddProject))
+                }
                 None => footer
                     .child(Command::new(wording::texts().open, Open))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
@@ -951,6 +1006,7 @@ impl Render for Palette {
             .on_action(
                 cx.listener(|this, _: &ChooseOpener, window, cx| this.choose_opener(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &AddProject, window, cx| this.add_project(window, cx)))
             .on_action(cx.listener(|this, opener: &UseOpener, _, cx| {
                 this.use_opener(opener.0.clone(), cx);
             }))

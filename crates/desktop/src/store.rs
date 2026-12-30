@@ -586,6 +586,16 @@ impl ProjectStore {
         .detach();
     }
 
+    /// Puts a folder into the list by hand.
+    pub fn add(&self, folder: PathBuf, cx: &App) -> Task<Result<(), Failure>> {
+        let operation = Operation::start("add project").on(folder.display());
+        let catalog = self.services.catalog.clone();
+        cx.background_spawn(async move {
+            let added = operation.run(|| catalog.add(&folder, unix_now()));
+            operation.finish(added)
+        })
+    }
+
     /// By its id; `None` goes by the settings again.
     pub fn set_opener(
         &self,

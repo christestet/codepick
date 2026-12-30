@@ -1,7 +1,7 @@
 //! The project list: what the editors remember, then what a search found, without what the
 //! user has hidden. Found and hidden projects are in the tables of the GTK app. A project
-//! the user noted something about, or chose an editor for, stays even if no editor
-//! remembers it any more.
+//! the user added, noted something about, or chose an editor for, stays even if no editor
+//! remembers it, until it is hidden.
 
 use std::collections::HashSet;
 use std::env;
@@ -157,6 +157,18 @@ impl Catalog for ProjectCatalog {
         history::set_pinned(project, pinned)
     }
 
+    #[tracing::instrument(level = "debug", skip_all, fields(folder = %folder.display()))]
+    fn add(&self, folder: &Path, now: i64) -> Result<(), Error> {
+        let path = self.database.as_ref().ok_or_else(notes::no_home)?;
+        // Stored differently, it would lead nowhere.
+        let Some(name) = folder.to_str() else {
+            return Err(notes::not_saved("the name of this folder cannot be stored"));
+        };
+        let mut database = notes::open_to_write(path, notes::PROJECTS)?;
+        database.execute(HIDDEN, []).map_err(notes::not_saved)?;
+        add(&mut database, name, now).map_err(notes::not_saved)
+    }
+
     #[tracing::instrument(level = "debug", skip_all, fields(project = %project.path.display()))]
     fn set_opener(&self, project: &Project, id: Option<&str>) -> Result<(), Error> {
         let path = self.database.as_ref().ok_or_else(notes::no_home)?;
@@ -169,6 +181,18 @@ impl Catalog for ProjectCatalog {
             .map(drop)
             .map_err(notes::not_saved)
     }
+}
+
+fn add(database: &mut Connection, folder: &str, now: i64) -> rusqlite::Result<()> {
+    let change = database.transaction()?;
+    // The age of a note stays.
+    change.execute(
+        "INSERT INTO projects(path, updated) VALUES(?1, ?2) \
+         ON CONFLICT(path) DO UPDATE SET updated = excluded.updated WHERE updated = 0",
+        params![folder, now],
+    )?;
+    change.execute("DELETE FROM hidden WHERE path = ?1", [folder])?;
+    change.commit()
 }
 
 fn replace(database: &mut Connection, places: &[(PathBuf, i64)]) -> rusqlite::Result<bool> {
@@ -194,7 +218,7 @@ fn replace(database: &mut Connection, places: &[(PathBuf, i64)]) -> rusqlite::Re
 type Found = Vec<(PathBuf, i64)>;
 
 struct Stored {
-    /// Projects with a note or an own opener, and the latter. What was noted last comes first.
+    /// Projects the user told Codepick about, and their own opener. The last one comes first.
     told: Vec<(PathBuf, Option<String>)>,
     found: Found,
     hidden: HashSet<PathBuf>,
@@ -209,6 +233,8 @@ fn read(path: &Path) -> rusqlite::Result<Stored> {
     })
 }
 
+/// The GTK app has a row for every project it opened, but only sets `updated` if the user
+/// added or edited it.
 fn told(database: &Connection) -> rusqlite::Result<Vec<(PathBuf, Option<String>)>> {
     if !database.table_exists(None, "projects")? {
         return Ok(Vec::new());
@@ -216,7 +242,7 @@ fn told(database: &Connection) -> rusqlite::Result<Vec<(PathBuf, Option<String>)
     database
         .prepare(
             "SELECT path, ide FROM projects WHERE note != '' OR state != 0 OR ide != '' \
-             ORDER BY updated DESC, path",
+             OR updated != 0 ORDER BY updated DESC, path",
         )?
         .query_map([], |row| {
             let opener: String = row.get(1)?;
@@ -414,9 +440,61 @@ mod tests {
         // The newest note comes first.
         note(&atlas, "ask Ben", 2);
         assert_eq!(home.listed(&[])[0], (atlas.clone(), Section::Recent));
+        // Without the note it is still one the user cared about, until it is hidden.
         note(&atlas, "", 3);
-        set_hidden(database, &signal, true).unwrap();
-        assert_eq!(home.listed(&[]), [found]);
+        assert_eq!(home.listed(&[])[0], (atlas.clone(), Section::Recent));
+        for path in [&signal, &atlas] {
+            set_hidden(database, path, true).unwrap();
+        }
+        assert_eq!(home.listed(&[]), []);
+    }
+
+    #[test]
+    fn saying_nothing_about_a_found_project_leaves_it_as_it_is() {
+        let home = Home::new();
+        let atlas = home.project("work/atlas");
+        home.catalog.search();
+        let store = notes::NoteFiles::at(&home.path);
+        let empty = Memo::new("", Progress::Unsaid, 5);
+        store.set_memo(&atlas, &empty).unwrap();
+        assert_eq!(home.listed(&[]), [(atlas, Section::Found)]);
+    }
+
+    #[test]
+    fn a_folder_can_be_added_even_after_it_was_hidden() {
+        let home = Home::new();
+        let folder = home.path.join("no repository");
+        fs::create_dir(&folder).unwrap();
+        home.catalog.add(&folder, 5).unwrap();
+        let expected = [(folder.clone(), Section::Recent)];
+        assert_eq!(home.listed(&[]), expected);
+        let database = home.catalog.database.as_ref().unwrap();
+        set_hidden(database, &folder, true).unwrap();
+        assert_eq!(home.listed(&[]), []);
+        // A note keeps its age.
+        let store = notes::NoteFiles::at(&home.path);
+        let memo = Memo::new("ask Anna", Progress::Unsaid, 7);
+        store.set_memo(&folder, &memo).unwrap();
+        home.catalog.add(&folder, 9).unwrap();
+        assert_eq!(home.listed(&[]), expected);
+        assert_eq!(store.memo(&folder).unwrap(), memo);
+    }
+
+    #[test]
+    fn what_the_gtk_app_merely_opened_was_not_added() {
+        let home = Home::new();
+        let atlas = home.project("atlas");
+        let database = home.catalog.database.as_ref().unwrap();
+        notes::open_to_write(database, notes::PROJECTS)
+            .unwrap()
+            .execute(
+                "INSERT INTO projects(path, opened) VALUES(?1, 7)",
+                [atlas.to_string_lossy()],
+            )
+            .unwrap();
+        assert_eq!(home.listed(&[]), []);
+        home.catalog.add(&atlas, 5).unwrap();
+        assert_eq!(home.listed(&[]).len(), 1);
     }
 
     #[test]
@@ -437,10 +515,11 @@ mod tests {
         assert_eq!(load().unwrap().own_opener.as_deref(), Some("zed"));
         assert_eq!(store.memo(&atlas).unwrap(), memo);
         // Enough to stay in the list without a note.
-        store.set_memo(&atlas, &Memo::default()).unwrap();
+        let empty = Memo::new("", Progress::Unsaid, 2);
+        store.set_memo(&atlas, &empty).unwrap();
         assert_eq!(load().unwrap().own_opener.as_deref(), Some("zed"));
         home.catalog.set_opener(&project, None).unwrap();
-        assert_eq!(load(), None);
+        assert_eq!(load().unwrap().own_opener, None);
     }
 
     #[test]
