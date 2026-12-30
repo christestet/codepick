@@ -2,9 +2,10 @@
 //! is open, and tells the palette with events what the user wants.
 
 use gpui::{
-    AnyElement, App, FontWeight, IntoElement, MouseButton, Pixels, ScrollHandle, SharedString, div,
-    point, prelude::*, px,
+    AnyElement, App, Entity, FontWeight, IntoElement, MouseButton, Pixels, Role, ScrollHandle,
+    SharedString, Window, div, point, prelude::*, px,
 };
+use gpui_base::input::{Input, InputAccessibility, InputState};
 
 use crate::theme::ActiveTheme;
 use crate::ui::{TEXT_BODY, TEXT_DETAIL, TEXT_TITLE};
@@ -80,6 +81,39 @@ pub fn part(title: impl Into<SharedString>, lines: Vec<AnyElement>, cx: &App) ->
                 .child(title.into()),
         )
         .children(lines)
+        .into_any_element()
+}
+
+/// One line to be typed, see [`field`].
+pub fn input(
+    text: &str,
+    example: &'static str,
+    label: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<InputState> {
+    cx.new(|cx| {
+        let mut input = InputState::new(window, cx);
+        input.set_placeholder(example, window, cx);
+        input.set_accessibility(
+            InputAccessibility::new(Some(Role::TextInput)).with_label(Some(label.into())),
+        );
+        // Goes on where the text ends.
+        input.insert(text.to_owned(), window, cx);
+        input
+    })
+}
+
+pub fn field(input: &Entity<InputState>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .px(px(11.))
+        .py(px(8.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.selected_line)
+        .bg(theme.details)
+        .child(Input::new(input))
         .into_any_element()
 }
 

@@ -5,10 +5,10 @@ use gpui::{
     AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     IntoElement, Render, Role, SharedString, Window, div, prelude::*, px,
 };
-use gpui_base::input::{Input, InputAccessibility, InputState};
+use gpui_base::input::InputState;
 
 use super::page::{self, part};
-use crate::actions::{Dismiss, NOTE, SaveNote, SelectNext, SelectPrevious};
+use crate::actions::{self, Dismiss, NOTE, SelectNext, SelectPrevious};
 use crate::store::unix_now;
 use crate::theme::ActiveTheme;
 use crate::ui::TEXT_BODY;
@@ -35,17 +35,9 @@ impl Focusable for NoteView {
 
 impl NoteView {
     pub fn new(project: String, memo: &Memo, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let text = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
-            input.set_placeholder(wording::texts().note_placeholder, window, cx);
-            input.set_accessibility(
-                InputAccessibility::new(Some(Role::TextInput))
-                    .with_label(Some(wording::texts().your_note.into())),
-            );
-            // Goes on where the text ends.
-            input.insert(memo.text.clone(), window, cx);
-            input
-        });
+        let texts = wording::texts();
+        let (example, label) = (texts.note_placeholder, texts.your_note);
+        let text = page::input(&memo.text, example, label, window, cx);
         Self {
             project: project.into(),
             text,
@@ -110,15 +102,6 @@ impl NoteView {
 
 impl Render for NoteView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let field = div()
-            .px(px(11.))
-            .py(px(8.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(theme.selected_line)
-            .bg(theme.details)
-            .child(Input::new(&self.text));
         let choices = Progress::ALL.map(|progress| self.render_progress(progress, cx));
         let choices = div()
             .id("progress")
@@ -132,7 +115,7 @@ impl Render for NoteView {
             .key_context(NOTE)
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_by(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_by(-1, cx)))
-            .on_action(cx.listener(|this, _: &SaveNote, _, cx| this.save(cx)))
+            .on_action(cx.listener(|this, _: &actions::Save, _, cx| this.save(cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
             .flex()
             .flex_col()
@@ -153,7 +136,7 @@ impl Render for NoteView {
                     .text_size(TEXT_BODY)
                     .child(part(
                         wording::texts().your_note,
-                        vec![field.into_any_element()],
+                        vec![page::field(&self.text, cx)],
                         cx,
                     ))
                     .child(part(

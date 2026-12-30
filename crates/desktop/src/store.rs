@@ -596,6 +596,16 @@ impl ProjectStore {
         })
     }
 
+    /// The id of a program the user typed.
+    pub fn find_program(&self, typed: String, cx: &App) -> Task<Result<String, Failure>> {
+        let operation = Operation::start("find program");
+        let launcher = self.services.launcher.clone();
+        cx.background_spawn(async move {
+            let found = operation.run(|| launcher.find(&typed));
+            operation.finish(found)
+        })
+    }
+
     /// By its id; `None` goes by the settings again.
     pub fn set_opener(
         &self,

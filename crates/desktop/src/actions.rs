@@ -23,9 +23,12 @@ actions!(
         ContinueSession,
         /// What the user noted about the selected project.
         ShowNote,
-        SaveNote,
+        /// What was typed on a page.
+        Save,
         /// Puts a folder into the list.
         AddProject,
+        /// Asks for a program of one's own.
+        NameOpener,
         /// Asks what Enter shall open the selected project with.
         ChooseOpener,
         /// Begins a session with the preferred agent.
@@ -108,6 +111,7 @@ pub const SESSIONS: &str = "Sessions";
 pub const BRIEFING: &str = "Briefing";
 pub const SETTINGS: &str = "Settings";
 pub const NOTE: &str = "Note";
+pub const COMMAND: &str = "Command";
 /// Instead of [`PALETTE`] while a page is open, so that keys for the hidden list are off.
 pub const PAGE: &str = "Page";
 
@@ -152,7 +156,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("m"), ShowNote, palette),
         KeyBinding::new(secondary!("e"), ChooseOpener, palette),
         KeyBinding::new(secondary!("d"), AddProject, palette),
-        KeyBinding::new("enter", SaveNote, note),
+        KeyBinding::new("enter", Save, note),
+        KeyBinding::new("enter", Save, Some(COMMAND)),
         KeyBinding::new("down", SelectNext, note),
         KeyBinding::new("up", SelectPrevious, note),
         KeyBinding::new(secondary!("n"), StartAgent, palette),

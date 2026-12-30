@@ -159,6 +159,8 @@ pub trait Summarizer: Send + Sync {
 pub trait Launcher: Send + Sync {
     /// With its [`Project::opener`].
     fn open(&self, project: &Project, how: OpenIn) -> Result<(), Error>;
+    /// The [`crate::Opener::id`] of a program the user typed, if there is one.
+    fn find(&self, typed: &str) -> Result<String, Error>;
     /// Begins a session in a terminal.
     fn start(&self, project: &Project, agent: &'static Agent) -> Result<(), Error>;
     /// Goes on with a session in a terminal.

@@ -464,6 +464,13 @@ impl Launcher for Computer {
         Ok(())
     }
 
+    fn find(&self, typed: &str) -> Result<String, Error> {
+        let found = typed.starts_with("my-").then(|| format!("/opt/{typed}"));
+        found.ok_or_else(|| Error::ProgramUnknown {
+            command: typed.to_owned(),
+        })
+    }
+
     fn open(&self, project: &Project, how: OpenIn) -> Result<(), Error> {
         if self.no_editor {
             return Err(Error::EditorMissing {

@@ -1,6 +1,7 @@
 //! The window's one view: search, results, details and commands.
 
 mod briefing;
+mod command;
 mod menu;
 mod note;
 mod page;
@@ -34,8 +35,9 @@ use crate::ui::{
 use crate::watch::Place;
 use crate::wording;
 use briefing::{BriefingEvent, BriefingView};
+use command::{CommandView, Named};
 use menu::{ActionsMenu, Chosen, MenuItem};
-use note::{NoteView, Save};
+use note::NoteView;
 use results::{Entry, Results};
 use sessions::{Resume, SessionsView};
 use settings::SettingsView;
@@ -69,6 +71,7 @@ enum PageView {
     Briefing(Entity<BriefingView>),
     Settings(Entity<SettingsView>),
     Note(Entity<NoteView>),
+    Command(Entity<CommandView>),
 }
 
 struct OpenMenu {
@@ -370,13 +373,103 @@ impl Palette {
             let in_effect = Some(&*id) == own;
             MenuItem::new(wording::opener(opener), UseOpener(Some(id))).in_effect(in_effect)
         }));
+        items.push(MenuItem::new(wording::texts().name_opener, NameOpener));
         self.show_menu(items, window, cx);
     }
 
-    fn use_opener(&mut self, id: Option<String>, cx: &mut Context<Self>) {
-        let Some(project) = self.selected() else {
-            return;
+    /// Asks for a program that opens this project, or all of them.
+    fn name_opener(
+        &mut self,
+        project: Option<Arc<Project>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.notice = None;
+        let settings = self.settings.read(cx);
+        let now = match &project {
+            Some(project) => project.own_opener.as_deref(),
+            None => settings.settings().opener.as_deref(),
         };
+        // Only what was typed before is worth to be changed.
+        let named = now.and_then(|id| settings.openers(Some(id)).pop());
+        let command = match named {
+            Some(codepick_core::Opener::Program(command)) => command,
+            _ => String::new(),
+        };
+        let title = match &project {
+            Some(project) => project.name.clone(),
+            None => wording::texts().all_projects.to_owned(),
+        };
+        let view = cx.new(|cx| CommandView::new(title, &command, window, cx));
+        view.focus_handle(cx).focus(window, cx);
+        let about = project.clone();
+        self.page = Some(Page {
+            project: project.clone(),
+            _subscriptions: vec![
+                cx.subscribe_in(
+                    &view,
+                    window,
+                    move |this, view, named: &Named, window, cx| {
+                        let finding = this.store.read(cx).find_program(named.0.clone(), cx);
+                        let (project, shown) = (about.clone(), view.downgrade());
+                        cx.spawn_in(window, async move |this, cx| {
+                            let found = finding.await;
+                            // The user has gone back meanwhile.
+                            if shown.upgrade().is_none() {
+                                return;
+                            }
+                            this.update_in(cx, |this, window, cx| match (found, project) {
+                                (Ok(id), Some(project)) => {
+                                    this.close_page(window, cx);
+                                    this.set_opener(project, Some(id), cx);
+                                }
+                                (Ok(id), None) => {
+                                    this.back_to_settings(window, cx);
+                                    this.settings.update(cx, |settings, cx| {
+                                        settings.change(Change::Opener(Some(id)), cx);
+                                    });
+                                }
+                                (Err(failure), _) => this.tell(wording::failure(&failure), cx),
+                            })
+                            .ok();
+                        })
+                        .detach();
+                    },
+                ),
+                cx.subscribe_in(
+                    &view,
+                    window,
+                    move |this, _, _: &DismissEvent, window, cx| {
+                        if project.is_some() {
+                            this.close_page(window, cx);
+                        } else {
+                            this.back_to_settings(window, cx);
+                        }
+                    },
+                ),
+            ],
+            view: PageView::Command(view),
+        });
+        cx.notify();
+    }
+
+    /// To what opens projects, where the user came from.
+    fn back_to_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_settings(window, cx);
+        if let Some(PageView::Settings(view)) = self.page.as_ref().map(|page| &page.view) {
+            view.update(cx, |view, cx| {
+                view.select_title(wording::texts().opener, cx);
+            });
+        }
+    }
+
+    fn use_opener(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if let Some(project) = self.selected() {
+            self.set_opener(project, id, cx);
+        }
+    }
+
+    fn set_opener(&mut self, project: Arc<Project>, id: Option<String>, cx: &mut Context<Self>) {
         let saving = self.store.read(cx).set_opener(project, id, cx);
         cx.spawn(async move |this, cx| {
             let saved = saving.await;
@@ -484,6 +577,13 @@ impl Palette {
                 cx.subscribe(&view, |this, _, _: &NoFolderDialog, cx| {
                     this.tell(wording::texts().no_folder_dialog, cx);
                 }),
+                cx.subscribe_in(
+                    &view,
+                    window,
+                    |this, _, _: &settings::NameOpener, window, cx| {
+                        this.name_opener(None, window, cx);
+                    },
+                ),
                 cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
                     this.close_page(window, cx);
                 }),
@@ -521,9 +621,13 @@ impl Palette {
         self.page = Some(Page {
             project: Some(project.clone()),
             _subscriptions: vec![
-                cx.subscribe_in(&view, window, move |this, _, save: &Save, window, cx| {
-                    this.save_note(project.clone(), save.0.clone(), window, cx);
-                }),
+                cx.subscribe_in(
+                    &view,
+                    window,
+                    move |this, _, save: &note::Save, window, cx| {
+                        this.save_note(project.clone(), save.0.clone(), window, cx);
+                    },
+                ),
                 cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
                     this.close_page(window, cx);
                 }),
@@ -893,8 +997,8 @@ impl Palette {
                     })
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
                     .child(Command::new(wording::texts().back, Dismiss)),
-                Some(PageView::Note(_)) => footer
-                    .child(Command::new(wording::texts().save, SaveNote))
+                Some(PageView::Note(_) | PageView::Command(_)) => footer
+                    .child(Command::new(wording::texts().save, Save))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
                     .child(Command::new(wording::texts().cancel, Dismiss)),
                 None if self.results.is_empty() => {
@@ -1007,6 +1111,11 @@ impl Render for Palette {
                 cx.listener(|this, _: &ChooseOpener, window, cx| this.choose_opener(window, cx)),
             )
             .on_action(cx.listener(|this, _: &AddProject, window, cx| this.add_project(window, cx)))
+            .on_action(cx.listener(|this, _: &NameOpener, window, cx| {
+                if let Some(project) = this.selected() {
+                    this.name_opener(Some(project), window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, opener: &UseOpener, _, cx| {
                 this.use_opener(opener.0.clone(), cx);
             }))
@@ -1018,6 +1127,7 @@ impl Render for Palette {
                 Some(PageView::Briefing(view)) => root.child(view.clone()),
                 Some(PageView::Settings(view)) => root.child(view.clone()),
                 Some(PageView::Note(view)) => root.child(view.clone()),
+                Some(PageView::Command(view)) => root.child(view.clone()),
                 None => root
                     .child(self.render_header(cx))
                     .child(self.render_list(cx))

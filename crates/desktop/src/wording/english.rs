@@ -138,6 +138,12 @@ texts_and_english! {
         add_project: "Add project …";
         add: "Add";
         added: "Added";
+        name_opener: "Own program …";
+        own_command: "Own program for Enter";
+        program: "Program";
+        all_projects: "All projects";
+        command_placeholder: "Name or full path";
+        command_hint: "A program or app, without arguments. It gets the folder of the project.";
         choose_opener: "Enter opens it in …";
         opener: "Enter opens projects in";
         opener_hint: "Automatic: the editor last used. A project can have its own.";
@@ -252,6 +258,9 @@ texts_and_english! {
         }
         fn missing(name: &str) {
             format!("{name} is missing")
+        }
+        fn program_unknown(command: &str) {
+            format!("There is no program “{command}”")
         }
         fn not_started(name: &str, reason: &str) {
             format!("{name} could not be started: {reason}")

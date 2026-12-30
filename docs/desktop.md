@@ -209,7 +209,7 @@ The first of these that is there (`Opener::choose` in `core/src/editor.rs`):
 3. the editor the project was last seen in,
 4. the first installed editor. Vim and nano that came with macOS do not count here, only if chosen.
 
-An agent can be chosen as well; Enter then begins a session. A choice that is no longer installed is not replaced in silence: opening says what is missing. Both choices are those of the GTK app (`ide` in the tables `projects` and `settings`). Its own commands work here too, but only it can set them, and only it can leave out editors (`ides_off`).
+An agent can be chosen as well; Enter then begins a session. A choice that is no longer installed is not replaced in silence: opening says what is missing. Both choices are those of the GTK app (`ide` in the tables `projects` and `settings`). "Own program …" takes the name or the full path of any program, on macOS also of an app, without arguments; it is looked up before it is saved (`Launcher::find`). Only the GTK app can leave out editors (`ides_off`).
 
 **A new editor** is one entry in `EDITORS`. On macOS its command inside the app is used if there is one, for a new window, otherwise macOS opens the project with the app. Terminal editors run in the terminal from the settings.
 
@@ -258,4 +258,4 @@ The packages are a preview next to the GTK app, not its replacement: `codepick-d
 
 ## Still missing compared to the GTK app
 
-Naming an own command as editor, and released packages. Windows has never been built.
+Leaving out editors, and released packages. Windows has never been built.
