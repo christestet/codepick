@@ -1,0 +1,97 @@
+# The cross-platform app
+
+A prototype of Codepick in Rust with [GPUI](https://gpui.rs), for macOS and Linux. The GTK app remains the released one until this one can do the same.
+
+```
+crates/core      what a project, its state and an error are; search. No files, no processes, no window.
+crates/system    the adapters: Git, the VS Code history, starting editors
+crates/desktop   the window, the keys, the log
+```
+
+Each crate may only use the ones above it. `core/src/ports.rs` holds the interfaces between them, `desktop/src/app.rs` is the only place that plugs the real adapters in. The tests plug in others.
+
+Inside `desktop`:
+
+| File | Job |
+| --- | --- |
+| `store.rs` | the projects and everything that happens to them, all slow work in the background |
+| `palette.rs`, `palette/` | the window: search field, list, menu |
+| `actions.rs` | all keys. The key caps in the window are read from here |
+| `wording.rs` | every text on screen |
+| `theme.rs`, `ui/` | colours, sizes and small building blocks |
+| `trace.rs`, `logging.rs`, `doctor.rs` | finding errors, see below |
+
+## Setup
+
+Rust 1.101 or newer (`rustup update stable`).
+
+**macOS** needs the full Xcode, because GPUI compiles its Metal shaders during the build:
+
+```sh
+sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -license accept
+xcodebuild -downloadComponent MetalToolchain     # newer Xcode versions ship it separately
+xcrun --sdk macosx metal --version               # must print a version
+```
+
+If the download fails, run `xcodebuild -runFirstLaunch` first. Without the toolchain, `--features runtime-shaders` compiles the shaders at every start. ([GPUI's own instructions](https://gpui.rs/docs/platforms/macos/#system-dependencies))
+
+**Debian and Ubuntu**
+
+```sh
+sudo apt install clang cmake pkg-config libsqlite3-dev libfontconfig-dev libfreetype-dev \
+  libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+```
+
+Then, on both:
+
+```sh
+cargo run -p codepick-desktop
+cargo test --workspace
+cargo clippy --workspace --all-targets
+```
+
+## From an error to its cause
+
+1. **The window names it.** Every failure ends in a number: `VS Code is missing · #7`.
+2. **The log has the story.** All lines of that action carry `"op":7`, also those from background threads: what started it, which command ran, why it failed, how long it took.
+
+   ```sh
+   jq -c 'select(any(.spans[]?; .op == 7))' ~/Library/Logs/Codepick/*.jsonl
+   ```
+
+   On Linux the folder is `~/.local/state/codepick`. Numbers start again with every start of the app, which logs `starting`. Files are kept for seven days and never leave the computer. They contain paths, but no search texts and no commit messages.
+3. **More detail.** `CODEPICK_LOG=codepick_system=debug` also logs every Git call.
+4. **Without a window.** `codepick-desktop --doctor` runs the real services once and prints what each one found. It exits with 1 if there was a problem, and is the thing to ask for in a bug report.
+5. **Crashes** are logged with `"code":"panic"` and a backtrace.
+6. **Keep it fixed.** Repeat the case in a test, see it fail, then fix it.
+
+## Rules that keep this working
+
+- An error is a variant of `core::Error` with a stable `code()`. No strings as errors, no `unwrap` outside tests; Clippy checks that.
+- What fails is either returned or logged. "Not a repository" is `Ok(None)`, "could not look" is an `Err`.
+- Whatever leaves the window is an `Operation` (`trace.rs`). It is started in `store.rs`, not in views.
+- Views neither read files nor start processes nor block.
+- Times and other surroundings come in as arguments, so that tests can choose them.
+
+## Adding something
+
+1. Facts and rules go to `core`, with a test there.
+2. If it needs the system: a method on a port, the adapter in `system` with a test against real files.
+3. An `Operation` in `store.rs`.
+4. An action with its key in `actions.rs`, its text in `wording.rs`, then the view.
+5. A test in `palette/tests.rs` that presses the keys.
+
+## Tests
+
+| Where | What it proves |
+| --- | --- |
+| `core` | rules, without any surroundings |
+| `system` | adapters with real repositories and files in temporary folders |
+| `desktop/src/palette/tests.rs` | the window with real keys and fake services |
+| `desktop/tests/doctor.rs` | the real program from end to end, with its log |
+| `palette/tests/pictures.rs` | how it looks: `cargo test -p codepick-desktop pictures -- --ignored` draws to `target/pictures`. Look at them after every change of the layout |
+
+## Still missing compared to the GTK app
+
+Agent sessions and "waiting", the briefing, settings, tray, global shortcut, a single instance, finding projects on disk, translations, packages. Windows has never been built.

@@ -66,4 +66,5 @@ it. Agents widen it, because code appears faster than understanding.
 ## Platforms
 
 Runs and is tested on Linux. What is missing for macOS, Windows and other Linux toolkits is
-in [ROADMAP.md](ROADMAP.md).
+in [ROADMAP.md](ROADMAP.md). `crates/` holds a prototype for macOS and Linux in Rust and GPUI, described
+in [docs/desktop.md](docs/desktop.md).
