@@ -1,4 +1,4 @@
-.PHONY: check-desktop app all install po-update check check-po check-core check-backend check-gui check-agent check-tray check-settings
+.PHONY: check-desktop app dmg packages all install po-update check check-po check-core check-backend check-gui check-agent check-tray check-settings
 
 VERSION := $(shell sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
 
@@ -59,6 +59,11 @@ check-desktop:
 # Codepick.app for this Mac, in target/.
 app:
 	bash packaging/macos.sh
+# The same as a disk image, and the packages for Linux (needs Docker), in target/packages.
+dmg:
+	bash packaging/desktop/dmg.sh
+packages:
+	bash packaging/desktop/build.sh
 check-core:
 	blood test
 	blood check

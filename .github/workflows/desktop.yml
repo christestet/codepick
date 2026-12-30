@@ -2,9 +2,9 @@ name: Desktop prototype
 on:
   push:
     branches: [main]
-    paths: ['crates/**', 'backend/**', 'Cargo.*', 'clippy.toml', '.github/workflows/desktop.yml']
+    paths: ['crates/**', 'backend/**', 'Cargo.*', 'clippy.toml', 'packaging/macos.sh', 'packaging/desktop/**', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['crates/**', 'backend/**', 'Cargo.*', 'clippy.toml', '.github/workflows/desktop.yml']
+    paths: ['crates/**', 'backend/**', 'Cargo.*', 'clippy.toml', 'packaging/macos.sh', 'packaging/desktop/**', '.github/workflows/desktop.yml']
 permissions:
   contents: read
 concurrency:
@@ -35,3 +35,25 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
       - run: cargo test --locked --manifest-path backend/Cargo.toml --lib
+  # Only shows that they build, install and start. Nothing is kept or published.
+  linux-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: packaging/desktop/build.sh
+      - run: packaging/desktop/try.sh debian:12
+      - run: packaging/desktop/try.sh ubuntu:24.04
+      - run: packaging/desktop/try.sh fedora:latest
+      - run: packaging/desktop/try.sh archlinux:latest
+  mac-image:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Metal compiler
+        run: xcrun --sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+      - run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0
+      - run: packaging/desktop/dmg.sh

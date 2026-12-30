@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Builds and packs the preview into /out. Runs inside the container of build.sh.
+set -euo pipefail
+cd /src
+VERSION=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+ARCH=$(dpkg --print-architecture)
+STAGE=$(mktemp -d)
+export VERSION ARCH STAGE
+app=io.codepick.Desktop
+files=packaging/desktop
+desktop-file-validate $files/$app.desktop
+appstreamcli validate --no-net $files/$app.metainfo.xml
+
+cargo build --locked --release -p codepick-desktop
+share=$STAGE/usr/share
+install -Dm755 "$CARGO_TARGET_DIR/release/codepick-desktop" "$STAGE/usr/bin/codepick-desktop"
+install -Dm644 $files/$app.desktop "$share/applications/$app.desktop"
+install -Dm644 $files/$app.metainfo.xml "$share/metainfo/$app.metainfo.xml"
+install -Dm644 codepick.svg "$share/icons/hicolor/scalable/apps/$app.svg"
+install -Dm644 LICENSE "$share/licenses/codepick-desktop/LICENSE"
+install -Dm644 LICENSE "$share/doc/codepick-desktop/copyright"
+python3 $files/notices.py "$(rustc -vV | sed -n 's/^host: //p')" \
+  >"$share/licenses/codepick-desktop/THIRD-PARTY-NOTICES.txt"
+chmod 755 "$STAGE"
+
+# Only those of before, whatever else is in the folder.
+rm -f /out/codepick-desktop[-_]*.{deb,rpm,pkg.tar.zst}
+for kind in deb rpm archlinux; do nfpm package -f $files/nfpm.yaml -p $kind -t /out/; done
+chown "$OWNER" /out/codepick-desktop[-_]*
+ls -l /out

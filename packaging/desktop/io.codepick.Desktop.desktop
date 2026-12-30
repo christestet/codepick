@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Codepick Preview
+Comment=Open projects and see where they stand
+Comment[de]=Projekte öffnen und ihren Stand sehen
+Exec=codepick-desktop
+Icon=io.codepick.Desktop
+Terminal=false
+Categories=Development;
+Keywords=VSCode;Projects;Agents;Terminal;
+Keywords[de]=VSCode;Projekte;Agenten;Terminal;
+StartupNotify=true
+StartupWMClass=io.codepick.Desktop
+X-GNOME-UsesNotifications=true

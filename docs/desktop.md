@@ -54,6 +54,8 @@ Then, on both:
 cargo run -p codepick-desktop
 make check-desktop        # format, lints, all tests, and pictures of the window
 make app                  # macOS: target/Codepick.app, needed for notifications
+make dmg                  # macOS: the same as a disk image, in target/packages
+make packages             # deb, rpm and Arch, in target/packages; needs only Docker
 ```
 
 ## From an error to its cause
@@ -246,6 +248,14 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 | `desktop/tests/doctor.rs` | the real program from end to end, with its log |
 | `palette/tests/pictures.rs` | how it looks: `cargo test -p codepick-desktop pictures -- --ignored` draws to `target/pictures`. Look at them after every change of the layout |
 
+## Packages
+
+The packages are a preview next to the GTK app, not its replacement: `codepick-desktop` instead of `codepick`, with its own desktop entry "Codepick Preview". Both can be installed at once and share their data. Everything is in `packaging/desktop/`, apart from `packaging/macos.sh`, and is built for the processor of the computer that builds it. Nothing is published: `build.yml`, which makes the releases, does not know them.
+
+- **Linux**: `build.sh` builds in Debian 12, so that the program also runs on newer systems, and `package.sh` packs. `try.sh fedora:latest` installs the package in a fresh system, without what it only recommends, and opens the window there. Wayland and Vulkan are loaded while running, so `ldd` does not name them: `nfpm.yaml` has to.
+- **macOS**: `dmg.sh` puts `Codepick.app` into a disk image. The app is signed without a certificate, so other Macs refuse it until the user allows it in the system settings under Privacy & Security. Passing it on properly needs an Apple developer account: a "Developer ID Application" certificate, signing with `--options runtime --timestamp`, and `notarytool`.
+- **Licenses**: `notices.py` collects those of all libraries that are linked in. A library without one stops the build.
+
 ## Still missing compared to the GTK app
 
-Packages, and naming an own command as editor. Windows has never been built.
+Naming an own command as editor, and released packages. Windows has never been built.
