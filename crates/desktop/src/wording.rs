@@ -234,13 +234,19 @@ pub fn note_too_long(excess: usize) -> String {
 }
 
 fn waiting(session: &Session) -> String {
-    (texts().waiting)(session.agent.name)
+    let texts = texts();
+    let say = if session.permission {
+        texts.asks_permission
+    } else {
+        texts.waiting
+    };
+    say(session.agent.name)
 }
 
 /// What a search finds a session by.
 pub fn session(session: &Session) -> String {
     let title = &session.title;
-    if session.question {
+    if session.question || session.permission {
         format!("{title} {}", waiting(session))
     } else {
         format!("{title} {}", session.agent.name)

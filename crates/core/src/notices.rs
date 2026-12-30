@@ -10,6 +10,9 @@ use crate::{Error, Facts, Memo, Project, Session, Settings, Summary};
 const DAY: i64 = 86_400;
 /// So long nothing may have happened: whoever is at work there needs no notice.
 const QUIET: i64 = 600;
+/// The same for an agent that asks for permission: it does nothing until then, and there is
+/// no doubt that it asks.
+pub const ASKED: i64 = 60;
 /// More than this at once would only be noise. The others wait for the next look.
 const MOST: usize = 3;
 const MANY_COMMITS: usize = 5;
@@ -164,7 +167,8 @@ fn due(facts: &Facts, kind: Kind, now: i64) -> Option<(String, About)> {
     match kind {
         Kind::Waiting => {
             let session = facts.session.as_ref()?;
-            let lately = (QUIET..DAY).contains(&(now - session.at));
+            let quiet = if session.permission { ASKED } else { QUIET };
+            let lately = (quiet..DAY).contains(&(now - session.at));
             (session.waits(now) && lately).then(|| {
                 let mark = format!("{}:{}", session.id, session.at);
                 (mark, About::Waiting(Box::new(session.clone())))
@@ -322,6 +326,16 @@ mod tests {
         let mut answered = waiting("a", QUIET);
         answered.session.as_mut().unwrap().question = false;
         assert!(Told::now(&[answered]).is_empty());
+    }
+
+    #[test]
+    fn a_request_for_permission_counts_sooner() {
+        for (age, told) in [(ASKED - 1, false), (ASKED, true)] {
+            let mut asks = waiting("a", age);
+            let session = asks.session.as_mut().unwrap();
+            (session.question, session.permission) = (false, true);
+            assert_eq!(Told::now(&[asks]).len() == 1, told, "{age}");
+        }
     }
 
     #[test]

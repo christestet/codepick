@@ -7,7 +7,7 @@ use codepick_core::{Agent, Session};
 use serde_json::Value;
 
 use super::records::{self, blocks, entries, is_jsonl, is_message, message, seconds, text};
-use super::{Adapter, Depth, Failure, Reader, Tally, Wanted};
+use super::{Adapter, Depth, Failure, Reader, Tally, Wanted, common_signal};
 
 pub static ADAPTER: Adapter = Adapter {
     agent: Agent {
@@ -29,6 +29,7 @@ pub static ADAPTER: Adapter = Adapter {
         "--output-format",
         "text",
     ]),
+    signal: common_signal,
     store: "projects",
     open: |store| {
         Ok(Box::new(Claude {
@@ -50,6 +51,7 @@ const KINDS: &[&str] = &[
     "ai-title",
     "custom-title",
     "last-prompt",
+    "call-started",
 ];
 /// Tools that put a question to the user.
 const QUESTIONS: &[&str] = &["AskUserQuestion", "ExitPlanMode"];
@@ -132,6 +134,12 @@ fn session(
         match text(record, "/type") {
             "ai-title" => session.title = text(record, "/aiTitle").to_owned(),
             "custom-title" => session.title = text(record, "/customTitle").to_owned(),
+            // The user allowed it, if that was needed. Its result can take long.
+            "call-started" => {
+                if let Some(at) = seconds(text(record, "/timestamp")) {
+                    session.spoke_at(at);
+                }
+            }
             "last-prompt" => last_prompt = text(record, "/lastPrompt").to_owned(),
             _ => {
                 let folder = text(record, "/cwd");

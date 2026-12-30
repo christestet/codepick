@@ -21,10 +21,12 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::Choices;
+use serde_json::Value;
+
+use crate::{Choices, Signals, notes};
 use codepick_core::{Agent, Error, History, Latest, Session, Transcripts};
 
-use records::Tally;
+use records::{Tally, text};
 
 static ADAPTERS: &[&Adapter] = &[&claude::ADAPTER, &codex::ADAPTER, &opencode::ADAPTER];
 
@@ -37,6 +39,8 @@ struct Adapter {
     /// Arguments to answer one request from standard input: without tools, project files,
     /// settings of the user or a trace in its sessions. `None` if it cannot do all of that.
     summarize: Option<&'static [&'static str]>,
+    /// What it tells its hooks, if that is of interest.
+    signal: fn(&Value) -> Option<Signal>,
     /// Its sessions inside of that. If this does not exist, the agent was never used.
     store: &'static str,
     /// Opens the store for one run.
@@ -44,6 +48,15 @@ struct Adapter {
     /// Writes [`tests::CONVERSATION`] into a store the way the agent does.
     #[cfg(test)]
     sample: fn(&Path, &tests::Conversation),
+}
+
+/// What an agent said through a hook, and in which session.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Signal {
+    /// It needs permission to go on.
+    Asks(String),
+    /// Whatever it asked, it does not wait any more.
+    Settled(String),
 }
 
 struct Store {
@@ -100,17 +113,37 @@ pub(crate) fn summarize_arguments(agent: &Agent) -> Option<&'static [&'static st
     adapter.summarize
 }
 
+/// What this agent told a hook, `None` also for an agent nobody knows.
+pub(crate) fn signal(agent: &str, said: &Value) -> Option<Signal> {
+    let adapter = ADAPTERS.iter().find(|adapter| adapter.agent.id == agent)?;
+    (adapter.signal)(said)
+}
+
+/// The form of Claude Code, which others took over.
+fn common_signal(said: &Value) -> Option<Signal> {
+    let session = Some(text(said, "/session_id")).filter(|id| !id.is_empty())?;
+    match text(said, "/hook_event_name") {
+        // The transcript of the session says nothing about when an agent below it goes on.
+        "PermissionRequest" if text(said, "/agent_id").is_empty() => {
+            Some(Signal::Asks(session.to_owned()))
+        }
+        "UserPromptSubmit" | "Stop" | "SessionEnd" => Some(Signal::Settled(session.to_owned())),
+        _ => None,
+    }
+}
+
 /// Reads the sessions of all known agents.
 pub struct AgentTranscripts {
     home: Option<PathBuf>,
     stores: Vec<(&'static Adapter, PathBuf)>,
     choices: Choices,
+    signals: Signals,
 }
 
 impl AgentTranscripts {
     /// The places the agents themselves use.
     pub fn new(choices: Choices) -> Self {
-        Self::at(env::home_dir(), choices, |adapter| {
+        Self::at(env::home_dir(), notes::database(), choices, |adapter| {
             env::var_os(adapter.variable).map(PathBuf::from)
         })
     }
@@ -118,6 +151,7 @@ impl AgentTranscripts {
     /// `own` tells where an agent was moved to.
     fn at(
         home: Option<PathBuf>,
+        database: Option<PathBuf>,
         choices: Choices,
         own: impl Fn(&Adapter) -> Option<PathBuf>,
     ) -> Self {
@@ -131,13 +165,19 @@ impl AgentTranscripts {
             stores: stores.collect(),
             home,
             choices,
+            signals: Signals::at(database),
         }
     }
 
     /// Without anything the user has set up otherwise.
     #[cfg(test)]
     pub(crate) fn below(home: &Path, choices: Choices) -> Self {
-        Self::at(Some(home.to_owned()), choices, |_| None)
+        Self::at(
+            Some(home.to_owned()),
+            Some(home.join("projects.sqlite3")),
+            choices,
+            |_| None,
+        )
     }
 
     /// Where agents have worked, and when. A folder may come more than once.
@@ -213,6 +253,7 @@ impl Transcripts for AgentTranscripts {
                 }
             }
         });
+        self.signals.mark(latest.sessions.values_mut());
         latest
     }
 
@@ -227,6 +268,7 @@ impl Transcripts for AgentTranscripts {
         let problems = self.each(|reader, problems| sessions.extend(reader.read(wanted, problems)));
         sessions.sort_by_key(|session: &Session| Reverse(session.at));
         sessions.truncate(limit);
+        self.signals.mark(sessions.iter_mut());
         History { sessions, problems }
     }
 }

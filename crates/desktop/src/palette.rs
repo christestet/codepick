@@ -133,6 +133,8 @@ impl Palette {
                     }
                 }
                 StoreEvent::Failed(failure) => this.tell(wording::failure(failure), cx),
+                // The state follows, if it changed.
+                StoreEvent::Asked => {}
                 StoreEvent::Summarized(project, briefing) => {
                     this.summarized(project, briefing.as_deref(), cx);
                 }

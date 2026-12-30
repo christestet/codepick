@@ -18,6 +18,7 @@ else
 fi
 if ldd /usr/bin/codepick-desktop | grep 'not found'; then exit 1; fi
 codepick-desktop --version
+codepick --version
 codepick-desktop --doctor >/tmp/doctor || { cat /tmp/doctor; exit 1; }
 
 # shellcheck disable=SC2086

@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 app=${1:-target/Codepick.app}
 version=$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -1)
 cargo build --locked --release -p codepick-desktop
+# On its own, or it would link what only the window needs.
+cargo build --locked --release -p codepick-cli
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -23,6 +25,7 @@ new=$work/Codepick.app/Contents
 mkdir -p "$new/MacOS" "$new/Resources"
 iconutil -c icns "$work/icon.iconset" -o "$new/Resources/codepick.icns"
 cp "${CARGO_TARGET_DIR:-target}/release/codepick-desktop" "$new/MacOS/"
+cp "${CARGO_TARGET_DIR:-target}/release/codepick" "$new/MacOS/"
 cp LICENSE "$new/Resources/"
 python3 packaging/desktop/notices.py "$(rustc -vV | sed -n 's/^host: //p')" >"$new/Resources/THIRD-PARTY-NOTICES.txt"
 oldest=$(vtool -show-build "$new/MacOS/codepick-desktop" | awk '$1 == "minos" { print $2 }')
@@ -46,6 +49,7 @@ cat >"$new/Info.plist" <<XML
 </plist>
 XML
 plutil -lint -s "$new/Info.plist"
+codesign --force --sign - "$new/MacOS/codepick"
 codesign --force --sign - "$work/Codepick.app"
 codesign --verify --strict "$work/Codepick.app"
 

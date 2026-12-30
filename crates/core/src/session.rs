@@ -44,6 +44,9 @@ pub struct Session {
     pub commits: Vec<String>,
     /// The agent handed the turn back with a question.
     pub question: bool,
+    /// It asked for permission to use a tool and did not go on since, see
+    /// [`Session::asked_permission`].
+    pub permission: bool,
 }
 
 impl Session {
@@ -60,15 +63,17 @@ impl Session {
             files: Vec::new(),
             commits: Vec::new(),
             question: false,
+            permission: false,
         }
     }
 
-    /// Something was said at this time.
+    /// Something was said at this time. Agents do not always write in the order of time.
     pub fn spoke_at(&mut self, at: i64) {
-        self.at = at;
         if self.started == 0 {
             self.started = at;
+            self.at = at;
         }
+        self.at = self.at.max(at);
     }
 
     /// The user typed something. Context that programs put in is not a request.
@@ -102,6 +107,12 @@ impl Session {
         self.question = false;
     }
 
+    /// The agent said at this time that it needs permission to use a tool. Transcripts do not
+    /// show that, only that something follows: then the user has answered.
+    pub fn asked_permission(&mut self, at: i64) {
+        self.permission = at >= self.at;
+    }
+
     pub fn edited(&mut self, file: &str, project: &Path) {
         let file = Path::new(file.trim());
         let name = file.strip_prefix(project).unwrap_or(file);
@@ -128,7 +139,7 @@ impl Session {
 
     /// Whether the agent is waiting for the user.
     pub fn waits(&self, now: i64) -> bool {
-        self.question && now - self.at < FORGOTTEN
+        (self.question || self.permission) && now - self.at < FORGOTTEN
     }
 
     /// Takes the commits that were made while it ran. By time, so an approximation.
@@ -209,6 +220,25 @@ mod tests {
         assert!(!s.waits(100));
         s.replied("Why? Because.\nDone.");
         assert!(!s.waits(100));
+    }
+
+    #[test]
+    fn waits_for_permission_until_the_transcript_goes_on() {
+        let mut s = session();
+        s.spoke_at(100);
+        s.used_tool(false);
+        // The call is written first, often in the same second.
+        s.asked_permission(100);
+        assert!(s.waits(100));
+        assert!(!s.waits(100 + FORGOTTEN));
+        // The result of the call, or that the user said no.
+        s.spoke_at(101);
+        s.asked_permission(100);
+        assert!(!s.waits(101));
+        // Claude Code writes the call after its start, with the time before.
+        s.spoke_at(100);
+        s.asked_permission(100);
+        assert!(!s.waits(101));
     }
 
     #[test]

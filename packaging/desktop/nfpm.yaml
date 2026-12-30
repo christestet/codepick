@@ -8,6 +8,9 @@ description: Open projects from the keyboard and see where they stand
 homepage: https://github.com/christestet/codepick
 license: MIT
 section: devel
+# The GTK app up to 0.7, which had the command as well.
+replaces: [codepick]
+conflicts: [codepick]
 contents:
   - src: ${STAGE}
     dst: /

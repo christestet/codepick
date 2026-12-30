@@ -30,6 +30,8 @@ pub enum Call {
     Show { token: Option<String> },
     /// To take over, as it is another build, for example after an update.
     Leave,
+    /// Nothing, but there is something new to know: an agent asks for permission.
+    News,
 }
 
 /// The right to be the only one, until dropped or the program ends.
@@ -51,6 +53,12 @@ pub fn claim(build: &str) -> Result<Claim, Error> {
 pub fn is_running() -> bool {
     let lock = notes::folder().and_then(|folder| File::open(paths(&folder).0).ok());
     lock.is_some_and(|lock| matches!(lock.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
+/// Tells the one that runs that there is news. `false` if it did not hear that, usually
+/// because none runs. Never starts, calls or ends one.
+pub fn tell_running() -> bool {
+    notes::folder().is_some_and(|folder| tell(&paths(&folder).1).is_ok())
 }
 
 fn failed(reason: impl ToString) -> Error {
@@ -136,6 +144,16 @@ fn call(socket: &Path, build: &str, token: Option<&str>, patience: Duration) -> 
     }
 }
 
+/// Whoever tells is in a hurry: an agent waits for its hook.
+#[cfg(unix)]
+fn tell(socket: &Path) -> io::Result<()> {
+    use std::io::Write;
+
+    let mut stream = std::os::unix::net::UnixStream::connect(socket)?;
+    stream.set_write_timeout(Some(Duration::from_millis(200)))?;
+    stream.write_all(b"{\"news\":true}\n")
+}
+
 #[cfg(unix)]
 impl Instance {
     /// Passes on what later starts want, on a thread of its own.
@@ -154,9 +172,16 @@ impl Instance {
         use std::io::{BufRead, BufReader, Read, Write};
 
         #[derive(serde::Deserialize)]
-        struct Request {
-            build: String,
-            token: Option<String>,
+        #[serde(untagged)]
+        enum Request {
+            // Without a build, as it comes from another program and not from a newer Codepick.
+            News {
+                news: bool,
+            },
+            Start {
+                build: String,
+                token: Option<String>,
+            },
         }
 
         // Nobody may keep the others waiting, or fill the memory.
@@ -164,12 +189,15 @@ impl Instance {
         stream.set_write_timeout(Some(Duration::from_secs(1)))?;
         let mut line = String::new();
         BufReader::new((&stream).take(4096)).read_line(&mut line)?;
-        let request: Request = serde_json::from_str(&line)?;
-        let (answer, call) = if request.build == self.build {
-            let token = request.token.filter(|token| !token.is_empty());
-            ("shown\n", Call::Show { token })
-        } else {
-            ("leaving\n", Call::Leave)
+        let (answer, call) = match serde_json::from_str(&line)? {
+            // Nobody waits for an answer.
+            Request::News { news: true } => return Ok(Call::News),
+            Request::News { news: false } => return Err(io::ErrorKind::InvalidData.into()),
+            Request::Start { build, token } if build == self.build => {
+                let token = token.filter(|token| !token.is_empty());
+                ("shown\n", Call::Show { token })
+            }
+            Request::Start { .. } => ("leaving\n", Call::Leave),
         };
         stream.write_all(answer.as_bytes())?;
         Ok(call)
@@ -187,6 +215,11 @@ fn first(build: &str, lock: File, _: &Path) -> io::Result<Instance> {
 
 #[cfg(not(unix))]
 fn call(_: &Path, _: &str, _: Option<&str>, _: Duration) -> io::Result<Answer> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(not(unix))]
+fn tell(_: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
@@ -258,6 +291,17 @@ mod tests {
         let _hangs = first(folder.path(), "1");
         let error = claim_in(folder.path(), "1", None, SOON).err().unwrap();
         assert_eq!(error.code(), "instance_unclear");
+    }
+
+    #[test]
+    fn news_neither_shows_nor_ends_it() {
+        let folder = folder();
+        let socket = paths(folder.path()).1;
+        assert!(tell(&socket).is_err());
+        let (sender, calls) = mpsc::channel();
+        first(folder.path(), "1").listen(move |call| sender.send(call).unwrap());
+        tell(&socket).unwrap();
+        assert_eq!(calls.recv().unwrap(), Call::News);
     }
 
     #[test]

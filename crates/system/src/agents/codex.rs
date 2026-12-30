@@ -8,7 +8,7 @@ use codepick_core::{Agent, Session};
 use serde_json::Value;
 
 use super::records::{self, entries, head, is_jsonl, is_message, message, seconds, text};
-use super::{Adapter, Depth, Failure, Reader, Store, Tally, Wanted};
+use super::{Adapter, Depth, Failure, Reader, Store, Tally, Wanted, common_signal};
 
 pub static ADAPTER: Adapter = Adapter {
     agent: Agent {
@@ -30,6 +30,7 @@ pub static ADAPTER: Adapter = Adapter {
         "never",
         "-",
     ]),
+    signal: common_signal,
     store: "sessions",
     open: |store| Ok(Box::new(Codex::open(store)?)),
     #[cfg(test)]
@@ -199,7 +200,12 @@ fn exchange(session: &mut Session, record: &Value, project: &Path, tally: &mut T
                 }
             }
         }
-        "custom_tool_call_output" | "function_call_output" => session.tool_finished(),
+        "custom_tool_call_output" | "function_call_output" => {
+            if let Some(at) = seconds(text(record, "/timestamp")) {
+                session.spoke_at(at);
+            }
+            session.tool_finished();
+        }
         _ => {}
     }
 }

@@ -1,12 +1,19 @@
 //! All ports together, and what several of them know about a project between them.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+
+use tracing::Span;
 
 use crate::{
     Briefing, Catalog, EditorHistory, Error, Facts, Inspector, Launcher, Notebook, Preferences,
-    Project, Summarizer, Transcripts, briefing,
+    Project, ProjectState, Summarizer, Transcripts, briefing,
 };
+
+/// Projects looked at in parallel; each one starts a few Git processes.
+const INSPECTIONS: usize = 4;
 
 /// The way to everything outside the program. Tests put in fakes.
 #[derive(Clone)]
@@ -36,20 +43,57 @@ impl Services {
         problems.extend(latest.problems);
         let projects = listing.projects.into_iter().map(|project| {
             let note = notes.notes.remove(&project.path).unwrap_or_default();
-            let inspected = self.inspector.inspect(&project, note.understood.as_deref());
-            let state = inspected.unwrap_or_else(|error| {
-                problems.push(error);
-                None
+            (project, note)
+        });
+        let projects: Vec<_> = projects.collect();
+        let jobs = projects
+            .iter()
+            .map(|(p, note)| (p, note.understood.as_deref()));
+        let states = self.inspect_all(&jobs.collect::<Vec<_>>());
+        let facts = projects
+            .into_iter()
+            .zip(states)
+            .map(|((project, note), state)| {
+                let state = state.unwrap_or_else(|error| {
+                    problems.push(error);
+                    None
+                });
+                Facts {
+                    session: latest.sessions.get(project.folder()).cloned(),
+                    project,
+                    state,
+                    summary: note.summary,
+                    memo: note.memo,
+                }
             });
-            Facts {
-                session: latest.sessions.get(project.folder()).cloned(),
-                project,
-                state,
-                summary: note.summary,
-                memo: note.memo,
+        (facts.collect(), problems)
+    }
+
+    /// In the same order.
+    fn inspect_all(
+        &self,
+        jobs: &[(&Project, Option<&str>)],
+    ) -> Vec<Result<Option<ProjectState>, Error>> {
+        let (next, done) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+        let span = Span::current();
+        let work = || {
+            while let Some((index, (project, understood))) = {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                jobs.get(index).map(|job| (index, job))
+            } {
+                let state = span.in_scope(|| self.inspector.inspect(project, *understood));
+                let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+                done.push((index, state));
+            }
+        };
+        thread::scope(|scope| {
+            for _ in 0..INSPECTIONS.min(jobs.len()) {
+                scope.spawn(work);
             }
         });
-        (projects.collect(), problems)
+        let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
+        done.sort_by_key(|(index, _)| *index);
+        done.into_iter().map(|(_, state)| state).collect()
     }
 
     /// Everything known about one project, and what could not be read.

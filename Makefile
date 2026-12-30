@@ -1,9 +1,11 @@
 .PHONY: all check check-core check-desktop check-backend install packages app dmg
 
 # Everything is Rust: the facts in crates/core, the computer in crates/system,
-# the window in crates/desktop, and the editor history in backend.
+# the window in crates/desktop, the command for programs in crates/cli, and the editor history
+# in backend.
 all:
 	cargo build --locked --release -p codepick-desktop
+	cargo build --locked --release -p codepick-cli
 	cargo build --locked --release --manifest-path backend/Cargo.toml
 
 # For packages; without root, `cargo install` or a worktree build is the way. Honours DESTDIR and PREFIX.
@@ -12,7 +14,7 @@ SHARE = $(DESTDIR)$(PREFIX)/share
 APP := io.codepick.Desktop
 install:
 	install -d $(DESTDIR)$(PREFIX)/bin
-	install -m755 target/release/codepick-desktop $(DESTDIR)$(PREFIX)/bin/
+	install -m755 target/release/codepick-desktop target/release/codepick $(DESTDIR)$(PREFIX)/bin/
 	install -Dm644 packaging/desktop/$(APP).desktop $(SHARE)/applications/$(APP).desktop
 	install -Dm644 packaging/desktop/$(APP).metainfo.xml $(SHARE)/metainfo/$(APP).metainfo.xml
 	install -Dm644 codepick.svg $(SHARE)/icons/hicolor/scalable/apps/$(APP).svg

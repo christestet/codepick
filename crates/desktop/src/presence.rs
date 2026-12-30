@@ -75,6 +75,10 @@ impl Presence {
             Wish::Tray(Picked::Settings) => self.visit(Place::Settings, cx),
             Wish::Visit(Some(place)) => self.visit(place, cx),
             Wish::Visit(None) => self.show(None, cx),
+            Wish::Call(Call::News) => {
+                let shown = self.window.is_some();
+                self.store.update(cx, |store, cx| store.asked(shown, cx));
+            }
             Wish::Call(Call::Leave) | Wish::Tray(Picked::Quit) => cx.quit(),
         }
     }

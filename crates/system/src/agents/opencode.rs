@@ -9,7 +9,7 @@ use rusqlite::{Connection, OpenFlags, params};
 use serde_json::Value;
 
 use super::records::{blocks, is_message, message, text};
-use super::{Adapter, Depth, Failure, Reader, Store, Tally, Wanted};
+use super::{Adapter, Depth, Failure, Reader, Signal, Store, Tally, Wanted};
 
 pub static ADAPTER: Adapter = Adapter {
     agent: Agent {
@@ -20,6 +20,7 @@ pub static ADAPTER: Adapter = Adapter {
     variable: "XDG_DATA_HOME",
     below_home: ".local/share",
     summarize: None,
+    signal,
     store: "opencode/opencode.db",
     open: |store| Ok(Box::new(OpenCode::open(store)?)),
     #[cfg(test)]
@@ -30,6 +31,16 @@ const LIMIT: i64 = 400;
 
 /// Tools that put a question to the user.
 const QUESTIONS: &[&str] = &["question"];
+
+/// It has events instead of hooks; a plugin passes them on.
+fn signal(event: &Value) -> Option<Signal> {
+    let session = Some(text(event, "/data/sessionID")).filter(|id| !id.is_empty())?;
+    match text(event, "/type") {
+        "permission.asked" => Some(Signal::Asks(session.to_owned())),
+        "permission.replied" => Some(Signal::Settled(session.to_owned())),
+        _ => None,
+    }
+}
 
 struct OpenCode {
     path: PathBuf,

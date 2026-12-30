@@ -5,12 +5,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use codepick_core::{About, Notice, Project};
+use codepick_core::{About, Notice, Project, notices};
 use gpui::{
-    App, Context, Entity, SharedString, SystemNotification, SystemNotificationAction, Task,
+    App, Context, Entity, SharedString, Subscription, SystemNotification, SystemNotificationAction,
+    Task,
 };
 
-use crate::store::{ProjectStore, unix_now};
+use crate::store::{ProjectStore, StoreEvent, unix_now};
 use crate::wording;
 
 /// A place in the window.
@@ -27,6 +28,9 @@ pub struct Watch {
     /// Where each notice leads, by its tag.
     places: HashMap<SharedString, Place>,
     _looking: Task<()>,
+    /// A look before the next one is due, as an agent asks for permission.
+    extra: Task<()>,
+    _asked: Subscription,
 }
 
 /// When to look.
@@ -64,9 +68,16 @@ impl Watch {
             tracing::info!("notice answered");
             visit(place.ok().flatten(), cx);
         });
+        let asked = cx.subscribe(&store, |this, _, event, cx| {
+            if matches!(event, StoreEvent::Asked) {
+                this.look_soon(cx);
+            }
+        });
         Self {
             store,
             places: HashMap::new(),
+            extra: Task::ready(()),
+            _asked: asked,
             _looking: cx.spawn(async move |this, cx| {
                 let mut pause = pace.first;
                 loop {
@@ -80,6 +91,19 @@ impl Watch {
                 }
             }),
         }
+    }
+
+    /// Once a request for permission is old enough to be told. Another one meanwhile starts
+    /// the time anew: then somebody is there and answers.
+    fn look_soon(&mut self, cx: &mut Context<Self>) {
+        const PAUSE: Duration = Duration::from_secs(notices::ASKED as u64 + 1);
+        self.extra = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PAUSE).await;
+            // An error only means that the program ends.
+            if let Ok(looking) = this.update(cx, |this, cx| this.look(cx)) {
+                looking.await;
+            }
+        });
     }
 
     fn look(&self, cx: &mut Context<Self>) -> Task<()> {

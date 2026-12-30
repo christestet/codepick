@@ -42,7 +42,7 @@ pub static GERMAN: Texts = Texts {
     notify_hint: "Auch wenn kein Fenster offen ist",
     notify_needs_app: "macOS verlangt dafür Codepick.app",
     notify_waiting: "Ein Agent wartet auf dich",
-    notify_waiting_hint: "Seit mehr als zehn Minuten",
+    notify_waiting_hint: "Nach zehn Minuten, mit Hook nach einer",
     notify_review: "Es hat sich viel getan",
     notify_review_hint: "Höchstens täglich je Projekt",
     notify_summary: "Ein neues Briefing ist fertig",
@@ -183,6 +183,7 @@ pub static GERMAN: Texts = Texts {
         )
     },
     waiting: |agent| format!("{agent} wartet auf Antwort"),
+    asks_permission: |agent| format!("{agent} bittet um Freigabe"),
     much_changed: |project| format!("In {project} hat sich viel getan"),
     not_confirmed: |count, capped, outdated| {
         let least = if capped { "Mindestens " } else { "" };

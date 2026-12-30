@@ -46,7 +46,7 @@ texts_and_english! {
         notify_hint: "Also while no window is open";
         notify_needs_app: "macOS wants Codepick.app for this";
         notify_waiting: "An agent is waiting";
-        notify_waiting_hint: "For more than ten minutes";
+        notify_waiting_hint: "After ten minutes, or one if its hook tells";
         notify_review: "Agents changed much";
         notify_review_hint: "At most once a day for a project";
         notify_summary: "A summary is ready";
@@ -232,6 +232,9 @@ texts_and_english! {
         }
         fn waiting(agent: &str) {
             format!("{agent} is waiting for an answer")
+        }
+        fn asks_permission(agent: &str) {
+            format!("{agent} asks for permission")
         }
         fn much_changed(project: &str) {
             format!("Much has changed in {project}")

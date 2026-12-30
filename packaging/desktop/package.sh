@@ -12,8 +12,11 @@ desktop-file-validate $files/$app.desktop
 appstreamcli validate --no-net $files/$app.metainfo.xml
 
 cargo build --locked --release -p codepick-desktop
+# On its own, or it would link what only the window needs.
+cargo build --locked --release -p codepick-cli
 share=$STAGE/usr/share
 install -Dm755 "$CARGO_TARGET_DIR/release/codepick-desktop" "$STAGE/usr/bin/codepick-desktop"
+install -Dm755 "$CARGO_TARGET_DIR/release/codepick" "$STAGE/usr/bin/codepick"
 install -Dm644 $files/$app.desktop "$share/applications/$app.desktop"
 install -Dm644 $files/$app.metainfo.xml "$share/metainfo/$app.metainfo.xml"
 install -Dm644 codepick.svg "$share/icons/hicolor/scalable/apps/$app.svg"

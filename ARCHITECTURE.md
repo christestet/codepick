@@ -1,6 +1,6 @@
 # Architecture
 
-    Front end (crates/desktop, GPUI)
+    Front ends: the window (crates/desktop, GPUI) and `codepick` for programs (crates/cli)
         │ traits in crates/core/src/ports.rs
         ├── codepick-core    Rust   facts: projects, state, briefings, agents, search
         ├── codepick-system  Rust   adapters: Git, editor history, editors, agents, notes
@@ -28,6 +28,10 @@ They are only read, never written: Claude Code and Codex as JSONL, OpenCode from
 SQLite file. None of these formats is a promised interface, so anything unreadable is
 skipped. Commits are matched by time, from the start of a session until 15 minutes after
 its end. That is an approximation.
+
+What no transcript shows, agents say themselves: `codepick hook` stores that a session asks
+for permission, and `AgentTranscripts` adds it to that session until its transcript goes on.
+See [docs/cli.md](docs/cli.md).
 
 ## Finding projects
 

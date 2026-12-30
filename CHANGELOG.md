@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`codepick`, a command for programs** ([docs/cli.md](docs/cli.md)). Through the hooks of Claude
+  Code, Codex and OpenCode, the window shows when an agent asks for permission, and the
+  notification comes after one minute. `codepick status --json` tells panels and scripts where
+  the projects stand.
+
+### Changed
+
+- Notifications look at four projects at once.
+
 ## 0.8.0 (2026-12-30)
 
 ### Changed

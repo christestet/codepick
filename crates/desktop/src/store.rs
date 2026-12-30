@@ -114,6 +114,8 @@ pub enum StoreEvent {
     Failed(Failure),
     /// The agent is done with this project; without a briefing, it failed.
     Summarized(PathBuf, Option<Box<Briefing>>),
+    /// An agent asks for permission.
+    Asked,
 }
 
 /// A briefing and what comes with it.
@@ -313,6 +315,14 @@ impl ProjectStore {
             .filter(|(_, item)| !item.inspected)
             .map(|(index, item)| (index, item.project.clone(), item.note.understood.clone()))
             .collect()
+    }
+
+    /// An agent asks for permission. `shown` tells whether the list is on screen.
+    pub fn asked(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if shown {
+            self.read_sessions(cx);
+        }
+        cx.emit(StoreEvent::Asked);
     }
 
     /// Looks up the newest session of every project.

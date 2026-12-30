@@ -6,9 +6,10 @@ Codepick in Rust with [GPUI](https://gpui.rs), for macOS and Linux.
 crates/core      what a project, its state and an error are; search. No files, no processes, no window.
 crates/system    the adapters: Git, the VS Code history, starting editors, asking agents, notes
 crates/desktop   the window, the keys, the log
+crates/cli       `codepick` for agents and panels, see cli.md
 ```
 
-Each crate may only use the ones above it. `core/src/ports.rs` holds the interfaces between them, `services()` in `system/src/lib.rs` is the only place that plugs the real adapters in. The tests plug in others.
+Each crate may only use the ones above it, and `cli` and `desktop` not each other. `core/src/ports.rs` holds the interfaces between them, `services()` in `system/src/lib.rs` is the only place that plugs the real adapters in. The tests plug in others.
 
 The shortcut and the icon in `system` are behind its feature `desktop`, so that a program without a window does not link them.
 
@@ -134,7 +135,7 @@ Codepick looks at all projects one minute after its start and then every ten min
 
 | Notification | When | Again |
 | --- | --- | --- |
-| An agent is waiting | its question is older than ten minutes and younger than a day | for the next question |
+| An agent is waiting | its question is older than ten minutes and younger than a day; one minute if it asks for permission and [its hook](cli.md#agents-that-ask-for-permission) says so | for the next question |
 | A summary is ready | it is younger than a day and was not on screen yet | for the next summary |
 | Much has changed | five agent commits or 300 lines not confirmed, and ten minutes without activity | after a day, if there are new commits |
 | A note may be outdated | it is older than a week, and since then there were five commits, or a session more than a week later | after two weeks |
@@ -252,7 +253,7 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Packages
 
-The packages are a preview next to the GTK app, not its replacement: `codepick-desktop` instead of `codepick`, with its own desktop entry "Codepick Preview". Both can be installed at once and share their data. Everything is in `packaging/desktop/`, apart from `packaging/macos.sh`, and is built for the processor of the computer that builds it. Nothing is published: `build.yml`, which makes the releases, does not know them.
+The packages are named `codepick-desktop` and have the desktop entry "Codepick Preview". They also bring [`codepick`](cli.md), so they replace the packages of the GTK app, which had a program of that name. Everything is in `packaging/desktop/`, apart from `packaging/macos.sh`, and is built for the processor of the computer that builds it. Nothing is published: `build.yml`, which makes the releases, does not know them.
 
 - **Linux**: `build.sh` builds in Debian 12, so that the program also runs on newer systems, and `package.sh` packs. `try.sh fedora:latest` installs the package in a fresh system, without what it only recommends, and opens the window there. Wayland and Vulkan are loaded while running, so `ldd` does not name them: `nfpm.yaml` has to.
 - **macOS**: `dmg.sh` puts `Codepick.app` into a disk image. The app is signed without a certificate, so other Macs refuse it until the user allows it in the system settings under Privacy & Security. Passing it on properly needs an Apple developer account: a "Developer ID Application" certificate, signing with `--options runtime --timestamp`, and `notarytool`.

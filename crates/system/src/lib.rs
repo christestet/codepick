@@ -19,6 +19,7 @@ mod programs;
 mod resume;
 #[cfg(feature = "desktop")]
 mod shortcut;
+mod signals;
 mod summarizer;
 mod terminals;
 #[cfg(feature = "desktop")]
@@ -33,13 +34,14 @@ pub use autostart::IN_BACKGROUND;
 pub use catalog::ProjectCatalog;
 pub use editors::{ProgramLauncher, place_of as place_of_editor};
 pub use git::GitInspector;
-pub use instance::{Call, Claim, Instance, claim, is_running};
+pub use instance::{Call, Claim, Instance, claim, is_running, tell_running};
 pub use notes::NoteFiles;
 pub use preferences::{Choices, SettingsFile};
 pub use programs::{locate_agent, shortcut_is_possible, shows_notices};
 pub use resume::EditorContext;
 #[cfg(feature = "desktop")]
 pub use shortcut::{Shortcut, place_of_pressed_key, shown_keys};
+pub use signals::Signals;
 pub use summarizer::AgentSummarizer;
 pub use terminals::terminal;
 #[cfg(feature = "desktop")]

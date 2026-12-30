@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::*;
 
@@ -78,6 +78,7 @@ fn every_agent_tells_the_same_story() {
             files: vec![TALK.file.into()],
             commits: vec![],
             question: true,
+            permission: false,
         };
         assert_eq!(sessions, std::slice::from_ref(&expected));
 
@@ -114,6 +115,71 @@ fn every_agent_reports_what_it_cannot_read_and_hides_no_other() {
     }
 }
 
+/// As the agents sent them when this was written, without what is not read.
+#[test]
+fn every_agent_can_say_that_it_asks_for_permission() {
+    let hook =
+        |event: &str| json!({"session_id": TALK.id, "hook_event_name": event, "tool_name": "Bash"});
+    let event = |kind: &str| json!({"type": kind, "data": {"id": "per_1", "sessionID": TALK.id}});
+    // When the conversation ends, see `TALK`.
+    let end = 1_767_348_300;
+    for adapter in ADAPTERS {
+        let agent = adapter.agent.id;
+        let (asks, answered, other) = match agent {
+            "opencode" => (
+                event("permission.asked"),
+                event("permission.replied"),
+                event("x"),
+            ),
+            _ => (hook("PermissionRequest"), hook("Stop"), hook("PreToolUse")),
+        };
+        let home = Home::new();
+        (adapter.sample)(&home.store(adapter), &TALK);
+        let signals = Signals::at(Some(home.0.path().join("projects.sqlite3")));
+        let asking = || {
+            let latest = home.transcripts().latest(&[TALK.folder.into()]);
+            let history = home.history(TALK.folder).0;
+            assert_eq!(
+                latest.sessions[Path::new(TALK.folder)].permission,
+                history[0].permission
+            );
+            history[0].permission
+        };
+        assert!(!asking());
+        assert!(!signals.take(agent, &other, end).unwrap());
+        assert!(!asking());
+        assert!(signals.take(agent, &asks, end).unwrap(), "{agent}");
+        assert!(asking(), "{agent}");
+        assert!(!signals.take(agent, &other, end).unwrap());
+        assert!(asking(), "{agent}");
+        assert!(!signals.take(agent, &answered, end).unwrap());
+        assert!(!asking(), "{agent}");
+        // Asked before the last answer, so that is over.
+        signals.take(agent, &asks, end - 1).unwrap();
+        assert!(!asking(), "{agent}");
+    }
+}
+
+#[test]
+fn a_hook_of_somebody_else_leaves_no_trace() {
+    let home = tempfile::tempdir().unwrap();
+    let database = home.path().join("projects.sqlite3");
+    let signals = Signals::at(Some(database.clone()));
+    let below = json!({"session_id": "1", "hook_event_name": "PermissionRequest", "agent_id": "a"});
+    for (agent, said) in [
+        (
+            "nobody",
+            json!({"session_id": "1", "hook_event_name": "PermissionRequest"}),
+        ),
+        ("claude", json!({"hook_event_name": "PermissionRequest"})),
+        ("claude", json!(["nonsense"])),
+        ("claude", below),
+    ] {
+        assert!(!signals.take(agent, &said, 1).unwrap(), "{said}");
+    }
+    assert!(!database.exists());
+}
+
 fn spoil(path: &Path) {
     if path.is_dir() {
         for entry in fs::read_dir(path).unwrap() {
@@ -134,7 +200,7 @@ fn an_agent_can_be_left_out_or_moved() {
     let home = Home::new();
     let moved = home.0.path().join("moved");
     let choices = Choices::default();
-    let transcripts = AgentTranscripts::at(None, choices.clone(), |_| Some(moved.clone()));
+    let transcripts = AgentTranscripts::at(None, None, choices.clone(), |_| Some(moved.clone()));
     let count = || {
         let history = transcripts.history(Path::new(TALK.folder), 20);
         history.sessions.len()

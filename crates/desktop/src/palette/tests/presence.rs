@@ -179,6 +179,34 @@ fn a_waiting_agent_is_told_once_and_leads_to_its_session(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_request_for_permission_is_told_soon(cx: &mut TestAppContext) {
+    let mut asking = session("s", 61, "Build it", "I will run the tests.");
+    asking.permission = true;
+    let computer = Computer {
+        sessions: [("signal", vec![asking])].into(),
+        ..three()
+    };
+    let mut codepick = Background::start(computer, None, cx);
+    let pass = |codepick: &mut Background, seconds| {
+        let executor = codepick.cx.executor();
+        executor.advance_clock(Duration::from_secs(seconds));
+        codepick.cx.run_until_parked();
+        codepick.notices().len()
+    };
+    // The first look only takes stock, and the next one is ten minutes away.
+    let before = pass(&mut codepick, 60);
+    let mut claims = codepick.computer.claims.lock().unwrap();
+    claims.retain(|(_, kind), _| *kind == "since");
+    drop(claims);
+    codepick.wish(Wish::Call(Call::News));
+    assert_eq!(codepick.windows(), 1);
+    assert_eq!(pass(&mut codepick, 59), before);
+    assert_eq!(pass(&mut codepick, 3), before + 1);
+    let notices = codepick.notices();
+    assert_eq!(notices[before].title, "Agent asks for permission");
+}
+
+#[gpui::test]
 fn an_old_note_is_doubted_and_can_be_changed_at_once(cx: &mut TestAppContext) {
     let computer = with_question();
     let old = unix_now() - 30 * 86_400;
