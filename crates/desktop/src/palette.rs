@@ -1,0 +1,459 @@
+//! The window's one view: search, results, details and commands.
+
+mod menu;
+mod results;
+mod row;
+#[cfg(test)]
+mod tests;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use codepick_core::{OpenIn, Project};
+use gpui::{
+    App, ClipboardItem, Context, DismissEvent, Entity, FocusHandle, Focusable, FontWeight,
+    IntoElement, ListAlignment, ListState, MouseButton, Render, Role, SharedString, Subscription,
+    Window, div, img, list, prelude::*, px,
+};
+use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
+
+use crate::actions::*;
+use crate::assets::{Icon, LOGO};
+use crate::store::{Inspection, ProjectStore, StoreEvent, unix_now};
+use crate::theme::ActiveTheme;
+use crate::ui::{Command, TEXT_BODY, TEXT_DETAIL, TEXT_SEARCH, TEXT_TITLE, icon};
+use crate::wording;
+use menu::{ActionsMenu, Chosen, MenuItem};
+use results::{Entry, Results};
+
+pub struct Palette {
+    store: Entity<ProjectStore>,
+    search: Entity<InputState>,
+    results: Results,
+    list: ListState,
+    menu: Option<OpenMenu>,
+    /// Short feedback at the bottom, until the next key press changes something.
+    notice: Option<SharedString>,
+    home: Option<PathBuf>,
+    _subscriptions: [Subscription; 2],
+}
+
+struct OpenMenu {
+    view: Entity<ActionsMenu>,
+    _subscriptions: [Subscription; 2],
+}
+
+impl Focusable for Palette {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.search.focus_handle(cx)
+    }
+}
+
+impl Palette {
+    pub fn new(store: Entity<ProjectStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder(wording::SEARCH_PLACEHOLDER);
+            input.set_accessibility(
+                InputAccessibility::new(Some(Role::SearchInput))
+                    .with_label(Some(wording::SEARCH_LABEL.into())),
+            );
+            input
+        });
+        let subscriptions = [
+            cx.subscribe(&search, |this, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.notice = None;
+                    this.find(None, cx);
+                }
+            }),
+            cx.subscribe(&store, |this, _, event, cx| match event {
+                StoreEvent::ListChanged | StoreEvent::StateChanged => {
+                    let keep = this.results.selected_project().map(|p| p.path.clone());
+                    this.find(keep, cx);
+                }
+                StoreEvent::Failed(failure) => this.tell(wording::failure(failure), cx),
+            }),
+        ];
+        let mut palette = Self {
+            store,
+            search,
+            results: Results::default(),
+            list: ListState::new(0, ListAlignment::Top, px(200.)),
+            menu: None,
+            notice: None,
+            home: std::env::home_dir(),
+            _subscriptions: subscriptions,
+        };
+        palette.find(None, cx);
+        palette
+    }
+
+    fn find(&mut self, keep: Option<PathBuf>, cx: &mut Context<Self>) {
+        let query = self.search.read(cx).value();
+        let kept = keep.is_some();
+        let results = Results::find(self.store.read(cx), &query, keep);
+        // A state that arrives must not move the list under the pointer.
+        if results.entries() != self.results.entries() || !kept {
+            self.list.reset(results.entries().len());
+            self.list.scroll_to_reveal_item(results.selected_entry());
+        }
+        self.results = results;
+        cx.notify();
+    }
+
+    fn select(&mut self, hit: usize, cx: &mut Context<Self>) {
+        self.results.select(hit);
+        self.reveal_selection(cx);
+    }
+
+    fn move_by(&mut self, step: isize, cx: &mut Context<Self>) {
+        self.results.move_by(step);
+        self.reveal_selection(cx);
+    }
+
+    fn reveal_selection(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.list
+            .scroll_to_reveal_item(self.results.selected_entry());
+        cx.notify();
+    }
+
+    fn tell(&mut self, notice: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.notice = Some(notice.into());
+        cx.notify();
+    }
+
+    fn selected(&self) -> Option<Arc<Project>> {
+        self.results.selected_project().cloned()
+    }
+
+    /// Closes Codepick once the editor has started; a failure stays on screen.
+    fn open(&mut self, hit: usize, how: OpenIn, cx: &mut Context<Self>) {
+        let Some(project) = self.results.project(hit).cloned() else {
+            return;
+        };
+        self.select(hit, cx);
+        let opening = self.store.read(cx).open(project, how, cx);
+        cx.spawn(async move |this, cx| {
+            let opened = opening.await;
+            this.update(cx, |this, cx| match opened {
+                Ok(()) => cx.quit(),
+                Err(failure) => this.tell(wording::failure(&failure), cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn show_actions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.selected() else {
+            return;
+        };
+        let pin = if project.pinned() {
+            wording::UNPIN
+        } else {
+            wording::PIN
+        };
+        let items = vec![
+            MenuItem::new(wording::OPEN, Open),
+            MenuItem::new(wording::OPEN_IN_NEW_WINDOW, OpenInNewWindow),
+            MenuItem::new(pin, TogglePin),
+            MenuItem::new(wording::REVEAL, Reveal),
+            MenuItem::new(wording::COPY_PATH, CopyPath),
+        ];
+        let view = cx.new(|cx| ActionsMenu::new(items, cx));
+        view.focus_handle(cx).focus(window, cx);
+        self.menu = Some(OpenMenu {
+            _subscriptions: [
+                cx.subscribe_in(&view, window, |this, _, chosen: &Chosen, window, cx| {
+                    this.close_menu(window, cx);
+                    window.dispatch_action(chosen.0.boxed_clone(), cx);
+                }),
+                cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
+                    this.close_menu(window, cx);
+                }),
+            ],
+            view,
+        });
+        cx.notify();
+    }
+
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.search.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn render_header(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        div()
+            .id("header")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .h(px(64.))
+            .px(px(18.))
+            .border_b_1()
+            .border_color(theme.line)
+            // There is no title bar, so the empty parts of the header move the window.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+            .child(icon(Icon::Search, px(22.), theme.ink))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(TEXT_SEARCH)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(Input::new(&self.search)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(TEXT_DETAIL)
+                    .text_color(theme.dim)
+                    .child(wording::project_count(self.results.len())),
+            )
+            .child(Command::new(wording::CLOSE, Dismiss).keys_only())
+    }
+
+    fn render_list(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let content = if self.results.is_empty() {
+            self.render_empty(cx).into_any_element()
+        } else {
+            let now = unix_now();
+            let entry = cx.processor(move |this, index, _: &mut Window, cx| {
+                this.render_entry(index, now, cx)
+            });
+            list(self.list.clone(), entry)
+                .size_full()
+                .into_any_element()
+        };
+        div()
+            .id("projects")
+            .debug_selector(|| "projects".into())
+            .role(Role::ListBox)
+            .aria_label(wording::PROJECTS)
+            .flex_1()
+            .min_h_0()
+            .p(px(9.))
+            .child(content)
+    }
+
+    fn render_entry(&self, index: usize, now: i64, cx: &Context<Self>) -> gpui::AnyElement {
+        let store = self.store.read(cx);
+        let hit = match self.results.entries().get(index) {
+            Some(Entry::Section(section)) => {
+                return row::heading(wording::section(*section), cx).into_any_element();
+            }
+            Some(Entry::Matches) => return row::heading(wording::RESULTS, cx).into_any_element(),
+            Some(Entry::Hit(hit)) => *hit,
+            None => return div().into_any_element(),
+        };
+        let Some(item) = self.results.item(hit).and_then(|i| store.items().get(i)) else {
+            return div().into_any_element();
+        };
+        let selected = hit == self.results.selected();
+        row::project_row(item, hit, selected, now, self.home.as_deref(), cx)
+            .on_click(cx.listener(move |this, _, _, cx| this.open(hit, OpenIn::SameWindow, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, window, cx| {
+                    this.select(hit, cx);
+                    this.show_actions(window, cx);
+                }),
+            )
+            .into_any_element()
+    }
+
+    fn render_empty(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let store = self.store.read(cx);
+        let (title, hint) = if store.is_loaded() {
+            wording::empty(!store.items().is_empty())
+        } else {
+            (wording::LOADING, "")
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_size(TEXT_TITLE)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(TEXT_DETAIL)
+                    .text_color(cx.theme().dim)
+                    .child(hint),
+            )
+    }
+
+    /// Always the same height, so that nothing jumps while selecting.
+    fn render_details(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let store = self.store.read(cx);
+        let item = self
+            .results
+            .item(self.results.selected())
+            .and_then(|index| store.items().get(index));
+        let text = item.map(|item| {
+            let name = item.project.name.clone();
+            match &item.inspection {
+                Inspection::Known(state) => {
+                    let last = state.last_commit.as_ref();
+                    let title = last.map(|commit| wording::last_commit(&commit.subject));
+                    (title.unwrap_or(name), wording::details(state))
+                }
+                Inspection::Failed(failure) => (name, wording::failure(failure)),
+                Inspection::Pending | Inspection::NoRepository => {
+                    (name, wording::kind(item.project.kind).to_owned())
+                }
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .justify_center()
+            .gap(px(4.))
+            .h(px(76.))
+            .px(px(20.))
+            .border_t_1()
+            .border_color(theme.line)
+            .bg(theme.details)
+            .children(
+                text.map(|(title, facts)| {
+                    [
+                        div()
+                            .truncate()
+                            .text_size(TEXT_TITLE)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                        div()
+                            .truncate()
+                            .text_size(TEXT_DETAIL)
+                            .text_color(theme.dim)
+                            .child(facts),
+                    ]
+                })
+                .into_iter()
+                .flatten(),
+            )
+    }
+
+    fn render_footer(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .h(px(50.))
+            .px(px(16.))
+            .border_t_1()
+            .border_color(theme.line)
+            .bg(theme.footer)
+            .child(img(LOGO).size(px(24.)).flex_none())
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(TEXT_BODY)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.dim)
+                    .child(concat!("Codepick ", env!("CODEPICK_VERSION"))),
+            )
+            .child(
+                div()
+                    .id("notice")
+                    .role(Role::Status)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(TEXT_DETAIL)
+                    .text_color(theme.accent)
+                    .children(self.notice.clone()),
+            )
+            .when(!self.results.is_empty(), |footer| {
+                footer
+                    .child(Command::new(wording::OPEN, Open))
+                    .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
+                    .child(Command::new(wording::ACTIONS, ShowActions))
+            })
+    }
+}
+
+impl Render for Palette {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let menu = self.menu.as_ref().map(|menu| {
+            div()
+                .absolute()
+                .right(px(12.))
+                .bottom(px(56.))
+                .child(menu.view.clone())
+        });
+        div()
+            .key_context(PALETTE)
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_hidden()
+            .bg(theme.base)
+            .text_color(theme.ink)
+            // macOS and Windows round and frame the window themselves.
+            .when(
+                cfg!(any(target_os = "linux", target_os = "freebsd")),
+                |root| root.rounded(px(13.)).border_1().border_color(theme.line),
+            )
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_by(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_by(-1, cx)))
+            .on_action(cx.listener(|this, _: &Open, _, cx| {
+                this.open(this.results.selected(), OpenIn::SameWindow, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenInNewWindow, _, cx| {
+                this.open(this.results.selected(), OpenIn::NewWindow, cx)
+            }))
+            .on_action(cx.listener(|this, result: &OpenResult, _, cx| {
+                this.open(result.0, OpenIn::SameWindow, cx)
+            }))
+            .on_action(cx.listener(|this, _: &TogglePin, _, cx| {
+                if let Some(project) = this.selected() {
+                    this.store
+                        .update(cx, |store, cx| store.toggle_pin(project, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CopyPath, _, cx| {
+                if let Some(project) = this.selected() {
+                    let path = project.path.display().to_string();
+                    cx.write_to_clipboard(ClipboardItem::new_string(path));
+                    this.tell(wording::PATH_COPIED, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Reveal, _, cx| {
+                if let Some(project) = this.selected() {
+                    tracing::info!(path = %project.path.display(), "revealing");
+                    cx.reveal_path(&project.path);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                this.search
+                    .update(cx, |search, cx| search.focus(window, cx));
+            }))
+            .on_action(
+                cx.listener(|this, _: &ShowActions, window, cx| this.show_actions(window, cx)),
+            )
+            .on_action(|_: &Dismiss, _, cx| cx.quit())
+            .child(self.render_header(cx))
+            .child(self.render_list(cx))
+            .child(self.render_details(cx))
+            .child(self.render_footer(cx))
+            .children(menu)
+    }
+}

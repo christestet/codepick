@@ -1,0 +1,77 @@
+use crate::git::{COMMIT_LIMIT, Commit, Status};
+
+/// How much a project needs attention, least first.
+///
+/// Prototype: "an agent is waiting" is still missing, as it needs the agent sessions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    #[default]
+    Clean,
+    Unpushed,
+    Dirty,
+    /// Agent commits nobody has looked at.
+    Review,
+}
+
+/// Where a project stands, derived from facts nobody has to maintain.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProjectState {
+    pub level: Level,
+    pub branch: String,
+    pub dirty: u32,
+    pub ahead: u32,
+    /// Agent commits of the last two weeks; `capped` means there are more.
+    pub unseen: u32,
+    pub capped: bool,
+    pub last_commit: Option<Commit>,
+}
+
+impl ProjectState {
+    /// `recent` are the commits that may still need a look, `last` is the newest of all.
+    pub fn assess(status: Status, last: Option<Commit>, recent: &[Commit]) -> Self {
+        let unseen = recent.iter().filter(|commit| commit.by_agent).count() as u32;
+        let level = if unseen > 0 {
+            Level::Review
+        } else if status.dirty > 0 {
+            Level::Dirty
+        } else if status.ahead > 0 {
+            Level::Unpushed
+        } else {
+            Level::Clean
+        };
+        Self {
+            level,
+            branch: status.branch,
+            dirty: status.dirty,
+            ahead: status.ahead,
+            unseen,
+            capped: recent.len() >= COMMIT_LIMIT,
+            last_commit: last,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_most_urgent_fact_decides() {
+        let level = |dirty, ahead, by_agent| {
+            let status = Status {
+                dirty,
+                ahead,
+                ..Status::default()
+            };
+            let commit = Commit {
+                by_agent,
+                ..Commit::default()
+            };
+            ProjectState::assess(status, None, &[commit]).level
+        };
+        assert_eq!(level(0, 0, false), Level::Clean);
+        assert_eq!(level(0, 1, false), Level::Unpushed);
+        assert_eq!(level(1, 1, false), Level::Dirty);
+        assert_eq!(level(1, 1, true), Level::Review);
+    }
+}
