@@ -23,6 +23,9 @@ new=$work/Codepick.app/Contents
 mkdir -p "$new/MacOS" "$new/Resources"
 iconutil -c icns "$work/icon.iconset" -o "$new/Resources/codepick.icns"
 cp "${CARGO_TARGET_DIR:-target}/release/codepick-desktop" "$new/MacOS/"
+cp LICENSE "$new/Resources/"
+python3 packaging/desktop/notices.py "$(rustc -vV | sed -n 's/^host: //p')" >"$new/Resources/THIRD-PARTY-NOTICES.txt"
+oldest=$(vtool -show-build "$new/MacOS/codepick-desktop" | awk '$1 == "minos" { print $2 }')
 cat >"$new/Info.plist" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -37,12 +40,14 @@ cat >"$new/Info.plist" <<XML
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$version</string>
 	<key>CFBundleVersion</key><string>$version</string>
+	<key>LSMinimumSystemVersion</key><string>$oldest</string>
 	<key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 XML
 plutil -lint -s "$new/Info.plist"
 codesign --force --sign - "$work/Codepick.app"
+codesign --verify --strict "$work/Codepick.app"
 
 # Only replaces what this script made.
 if [ -e "$app" ]; then

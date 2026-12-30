@@ -1,0 +1,61 @@
+# The preview, next to the GTK app `codepick` and not instead of it. Called by package.sh.
+name: codepick-desktop
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+maintainer: christestet <25032451+christestet@users.noreply.github.com>
+description: Open projects from the keyboard and see where they stand (preview of the new app)
+homepage: https://github.com/christestet/codepick
+license: MIT
+section: devel
+contents:
+  - src: ${STAGE}
+    dst: /
+    type: tree
+    expand: true
+# Wayland and Vulkan are loaded while running, so no tool finds them in the program.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.36)
+      - libgcc-s1
+      - libfreetype6
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libxcb1
+      - libsqlite3-0
+      - libwayland-client0
+      - libvulkan1
+      - git
+    recommends:
+      - mesa-vulkan-drivers
+      - xdg-desktop-portal
+      - xdg-utils
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_2.35)(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libfreetype.so.6()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libxcb.so.1()(64bit)
+      - libsqlite3.so.0()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libvulkan.so.1()(64bit)
+      - git
+    recommends:
+      - mesa-vulkan-drivers
+      - xdg-desktop-portal
+      - xdg-utils
+  archlinux:
+    depends:
+      - glibc
+      - gcc-libs
+      - freetype2
+      - libxkbcommon
+      - libxkbcommon-x11
+      - libxcb
+      - sqlite
+      - wayland
+      - vulkan-icd-loader
+      - git

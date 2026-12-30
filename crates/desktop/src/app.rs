@@ -27,10 +27,11 @@ use crate::trace::Failure;
 use crate::watch::{Pace, Watch};
 use crate::wording;
 
-/// Matches the desktop entry, so that the shell shows name and icon.
-const APP_ID: &str = "io.codepick.Launcher";
-/// Notices show the name.
-const IDENTITY: (&str, &str) = ("io.codepick.Desktop", "Codepick");
+/// Matches the desktop entry in `packaging/desktop`, so that the shell shows name and icon,
+/// and differs from the GTK app, which may be installed as well.
+const APP_ID: &str = "io.codepick.Desktop";
+/// Notices show it.
+const NAME: &str = "Codepick";
 /// Width and height of the icon in the menu bar or panel. The system makes it smaller.
 const TRAY_SIZE: Size<DevicePixels> = size(DevicePixels(64), DevicePixels(64));
 const WINDOW: Size<gpui::Pixels> = size(px(720.), px(640.));
@@ -219,7 +220,7 @@ pub async fn connect(token: Option<String>, cx: &mut AsyncApp) {
 
 /// What every window and every test needs.
 pub fn init(cx: &mut App) {
-    cx.set_app_identity(IDENTITY.0, IDENTITY.1);
+    cx.set_app_identity(APP_ID, NAME);
     gpui_base::init(cx);
     Theme::install(cx.window_appearance(), cx);
     // After gpui-base, so that Codepick's keys win.

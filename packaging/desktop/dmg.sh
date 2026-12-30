@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Packs Codepick.app into a disk image, for the processor of this Mac.
+# Usage: packaging/desktop/dmg.sh      the result is in target/packages
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+image=target/packages/Codepick-$version-$(uname -m).dmg
+work=$(mktemp -d)
+mounted=
+finish() {
+  [ -z "$mounted" ] || hdiutil detach -quiet "$work/mounted" || return
+  rm -rf "$work"
+}
+trap finish EXIT
+
+mkdir -p target/packages "$work/image" "$work/mounted"
+packaging/macos.sh "$work/image/Codepick.app"
+ln -s /Applications "$work/image/Applications"
+hdiutil create -quiet -ov -format UDZO -fs HFS+ -volname Codepick -srcfolder "$work/image" "$image"
+
+# What others get has to be whole and start.
+hdiutil attach -quiet -readonly -nobrowse -mountpoint "$work/mounted" "$image"
+mounted=yes
+codesign --verify --strict "$work/mounted/Codepick.app"
+[ "$("$work/mounted/Codepick.app/Contents/MacOS/codepick-desktop" --version)" = "Codepick $version" ]
+echo "$image"

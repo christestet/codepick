@@ -105,7 +105,7 @@ fn desktop_entry(program: &str) -> String {
     }
     format!(
         "[Desktop Entry]\nType=Application\nName=Codepick\n\
-         Exec=\"{quoted}\" {IN_BACKGROUND}\nIcon=io.codepick.Launcher\nTerminal=false\n"
+         Exec=\"{quoted}\" {IN_BACKGROUND}\nIcon=io.codepick.Desktop\nTerminal=false\n"
     )
 }
 
