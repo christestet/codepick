@@ -80,7 +80,8 @@ impl SettingsStore {
     }
 
     fn set_icon(&mut self, on: bool) -> Result<(), Error> {
-        let menu = on.then(|| wording::tray(self.listening.as_deref()));
+        let of_desktop = self.options.shortcut_of_desktop.as_deref();
+        let menu = on.then(|| wording::tray(self.listening.as_deref().or(of_desktop)));
         self.icon.as_mut().map_or(Ok(()), |icon| icon.show(menu))
     }
 
@@ -134,7 +135,10 @@ impl SettingsStore {
             let options = reading.await;
             // An error only means that the program ends.
             this.update(cx, |this, cx| {
-                this.options = options;
+                let before = std::mem::replace(&mut this.options, options);
+                if before.shortcut_of_desktop != this.options.shortcut_of_desktop {
+                    this.renew_menu();
+                }
                 cx.notify();
             })
             .ok();

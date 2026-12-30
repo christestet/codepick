@@ -7,6 +7,7 @@
 mod agents;
 mod autostart;
 mod catalog;
+mod desktop_keys;
 mod discovery;
 mod editors;
 mod git;

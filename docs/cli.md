@@ -1,7 +1,8 @@
 # The command line
 
-`codepick` is for programs. Agents tell Codepick through it what no transcript shows, and
-panels read where the projects stand. The window is `codepick-desktop`.
+`codepick` is for places without the window, which is `codepick-desktop`. Agents tell Codepick
+through it what no transcript shows. Panels, scripts and you in a terminal, also over SSH, read
+where the projects stand.
 
 A command is here only if the window cannot do its job. So there is none to open, search or
 summarize projects. There is also none for “Understood”: that is what *you* say, and an agent
@@ -82,6 +83,19 @@ does after a yes and after a no. From this follow the limits:
 
 ## Where the projects stand
 
+`codepick status` prints one line for each project, in the order of the window and in its
+language:
+
+```
+3 projects · 1 waits for you · 1 to review
+
+● atlas   just now     Claude Code asks for permission · main · 2 uncommitted changes
+● signal  2 hours ago  main · 1 new agent commit
+  notes   5 days ago   main · everything committed
+```
+
+Colors are left out in a pipe and with `NO_COLOR`. This form may change; programs take the JSON.
+
 `codepick status --json` prints one line of JSON, for Waybar, Quickshell or a script:
 
 ```json
@@ -125,7 +139,7 @@ codepick status --json | jq '.waiting'
 
 ## Adding something
 
-A command belongs here if its caller is a program and the window cannot do it. Facts and rules
+A command belongs here if it is needed where there is no window. Facts and rules
 go to `core`, what an agent tells its hooks into its file in `crates/system/src/agents/`
 (`signal`). A failure ends with 1, never with 2: agents take 2 from a hook as a “no” to what
 they want to do.

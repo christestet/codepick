@@ -294,6 +294,9 @@ texts_and_english! {
         fn folder_unreadable(path: &str) {
             format!("{path} could not be searched")
         }
+        fn shortcut_set_by_desktop(keys: &str) {
+            format!("{keys}, as set in the desktop")
+        }
         fn shortcut_invalid(keys: &str) {
             format!("“{keys}” cannot be a shortcut")
         }

@@ -133,6 +133,9 @@ pub struct Options {
     pub terminals: Vec<Terminal>,
     /// Whether Codepick may listen for keys itself, or the desktop has to.
     pub shortcut: bool,
+    /// The keys the desktop calls Codepick with, if it has to and that can be found out. In
+    /// the form of [`Settings::shortcut`].
+    pub shortcut_of_desktop: Option<String>,
     pub starts_at_login: bool,
     /// Whether the system shows notices of this program.
     pub notices: bool,

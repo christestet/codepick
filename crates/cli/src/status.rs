@@ -1,4 +1,4 @@
-//! Where the projects stand, as JSON for other programs. The form is a promise: within one
+//! Where the projects stand. As JSON for other programs its form is a promise: within one
 //! [`VERSION`] fields are only added. Described in `docs/cli.md`.
 //!
 //! No notes of the user, nothing that was said in a session and no commit texts: whoever
@@ -10,65 +10,67 @@ use serde::Serialize;
 const VERSION: u32 = 1;
 
 #[derive(Serialize)]
-struct Status {
-    version: u32,
+pub struct Status {
+    pub version: u32,
     /// When this was found out, in seconds since 1970 like all times.
-    at: i64,
+    pub at: i64,
     /// Projects in which an agent waits.
-    waiting: usize,
+    pub waiting: usize,
     /// Projects with agent commits nobody has confirmed.
-    review: usize,
+    pub review: usize,
     /// In the order of the list in the window.
-    projects: Vec<Project>,
+    pub projects: Vec<Project>,
     /// What could not be read. The rest is right all the same.
-    problems: Vec<Problem>,
+    pub problems: Vec<Problem>,
 }
 
 #[derive(Serialize)]
-struct Project {
-    name: String,
-    path: String,
-    pinned: bool,
+pub struct Project {
+    pub name: String,
+    pub path: String,
+    pub pinned: bool,
     /// When something was committed or said, 0 if never.
-    active: i64,
+    pub active: i64,
     /// `null` if no agent waits.
-    waits: Option<Waits>,
+    pub waits: Option<Waits>,
     /// `null` without a repository, or if it could not be read.
-    git: Option<Git>,
+    pub git: Option<Git>,
 }
 
 #[derive(Serialize)]
-struct Waits {
+pub struct Waits {
     /// Its command, such as `claude`.
-    agent: &'static str,
+    pub agent: &'static str,
+    #[serde(skip)]
+    pub name: &'static str,
     /// `permission` or `answer`.
     #[serde(rename = "for")]
-    what: &'static str,
-    since: i64,
+    pub what: &'static str,
+    pub since: i64,
 }
 
 #[derive(Serialize)]
-struct Git {
+pub struct Git {
     /// What needs attention most: `review`, `dirty`, `unpushed` or `clean`.
-    level: &'static str,
-    branch: String,
-    dirty: u32,
-    ahead: u32,
+    pub level: &'static str,
+    pub branch: String,
+    pub dirty: u32,
+    pub ahead: u32,
     /// Agent commits that were not confirmed; `more` means that there are even more.
-    unseen: u32,
-    more: bool,
+    pub unseen: u32,
+    pub more: bool,
 }
 
 #[derive(Serialize)]
-struct Problem {
+pub struct Problem {
     /// Stable, unlike the text.
-    code: &'static str,
-    text: String,
+    pub code: &'static str,
+    pub text: String,
 }
 
-pub fn report(services: &Services, now: i64) -> serde_json::Result<String> {
+pub fn look(services: &Services, now: i64) -> Status {
     let (facts, problems) = services.facts();
-    serde_json::to_string(&status(facts, &problems, now))
+    status(facts, &problems, now)
 }
 
 fn status(facts: Vec<Facts>, problems: &[Error], now: i64) -> Status {
@@ -96,6 +98,7 @@ fn project(facts: Facts, now: i64) -> Project {
         active: facts.active(),
         waits: session.map(|session| Waits {
             agent: session.agent.id,
+            name: session.agent.name,
             what: if session.permission {
                 "permission"
             } else {

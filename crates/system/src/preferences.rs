@@ -9,6 +9,7 @@ use codepick_core::settings::{AGENT, AGENTS_OFF, LANGUAGE, SHORTCUT, TERMINAL};
 use codepick_core::{Change, Error, Options, Preferences, Settings};
 use rusqlite::{OpenFlags, params};
 
+use crate::desktop_keys::shortcut_of_desktop;
 use crate::programs::locate_agent;
 use crate::{autostart, catalog, discovery, editors, notes, programs, summarizer, terminals};
 
@@ -118,6 +119,7 @@ impl Preferences for SettingsFile {
     }
 
     fn options(&self) -> Options {
+        let shortcut = programs::shortcut_is_possible();
         Options {
             agents: crate::agents().collect(),
             installed: crate::agents()
@@ -126,7 +128,8 @@ impl Preferences for SettingsFile {
             summarizers: summarizer::able().collect(),
             editors: editors::installed().collect(),
             terminals: terminals::installed().collect(),
-            shortcut: programs::shortcut_is_possible(),
+            shortcut,
+            shortcut_of_desktop: (!shortcut).then(shortcut_of_desktop).flatten(),
             starts_at_login: autostart::is_on(),
             notices: programs::shows_notices(),
             folders: self.folders(env::home_dir().as_deref()),

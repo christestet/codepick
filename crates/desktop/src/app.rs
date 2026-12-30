@@ -158,6 +158,10 @@ fn prepare(
     let failure = failure.or(settings.listen().err());
     settings.show_icon();
     let settings = cx.new(|_| settings);
+    if !possible {
+        // The menu of the icon names the keys of the desktop, also before there is a window.
+        settings.update(cx, SettingsStore::look_around);
+    }
     cx.new(|_| Presence::new(store, settings, failure, closed))
 }
 

@@ -244,6 +244,26 @@ fn what_cannot_be_saved_is_told_and_undone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn keys_the_user_bound_in_the_desktop_are_named(cx: &mut TestAppContext) {
+    let computer = Computer {
+        keys_of_desktop: true,
+        bound: Mutex::new(Some("Ctrl+Alt+P".to_owned())),
+        settings: Mutex::new(Settings {
+            shortcut: None,
+            ..Settings::default()
+        }),
+        ..three()
+    };
+    let mut window = Window::open(computer, cx);
+    let search = |window: &Window| window.computer.menu.lock().unwrap()[0].clone();
+    assert_eq!(search(&window), "Search projects …: Ctrl+Alt+P");
+    // Bound to others meanwhile.
+    *window.computer.bound.lock().unwrap() = Some("Super+C".to_owned());
+    window.press("secondary-,");
+    assert_eq!(search(&window), "Search projects …: Super+C");
+}
+
+#[gpui::test]
 fn where_the_desktop_has_the_keys_there_is_nothing_to_press(cx: &mut TestAppContext) {
     let computer = Computer {
         keys_of_desktop: true,

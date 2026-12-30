@@ -69,6 +69,8 @@ struct Computer {
     /// The keys that are listened for.
     keys: Mutex<Option<String>>,
     keys_of_desktop: bool,
+    /// What the user bound there.
+    bound: Mutex<Option<String>>,
     /// Whether there is one in the panel.
     icon: Mutex<bool>,
     /// The entries of its menu with their keys.
@@ -109,6 +111,7 @@ impl Preferences for Computer {
                 .map(|(id, name)| Terminal { id, name })
                 .into(),
             shortcut: !self.keys_of_desktop,
+            shortcut_of_desktop: self.bound.lock().unwrap().clone(),
             notices: true,
             starts_at_login: *self.starts_at_login.lock().unwrap(),
             folders: vec!["/disk".into()],

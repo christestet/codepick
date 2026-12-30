@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use codepick_core::{Change, Settings, notices::Kind, settings::DEFAULT_SHORTCUT};
+use codepick_core::{Change, Options, Settings, notices::Kind, settings::DEFAULT_SHORTCUT};
 use gpui::{
     AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     IntoElement, Keystroke, Render, Role, ScrollHandle, SharedString, Subscription, Window, div,
@@ -112,7 +112,7 @@ impl SettingsView {
     fn rows(&self, cx: &App) -> Vec<Row> {
         let store = self.settings.read(cx);
         let (settings, options) = (store.settings(), store.options());
-        let mut rows = vec![shortcut_row(settings, options.shortcut)];
+        let mut rows = vec![shortcut_row(settings, options)];
         rows.push(Row {
             heading: None,
             title: wording::texts().start_at_login.into(),
@@ -510,7 +510,8 @@ impl SettingsView {
     }
 }
 
-fn shortcut_row(settings: &Settings, possible: bool) -> Row {
+fn shortcut_row(settings: &Settings, options: &Options) -> Row {
+    let possible = options.shortcut;
     let on = settings.shortcut.as_deref();
     let choice = |keys: Option<&str>| Choice {
         label: match keys {
@@ -533,6 +534,8 @@ fn shortcut_row(settings: &Settings, possible: bool) -> Row {
         title: wording::texts().shortcut.into(),
         hint: if possible {
             wording::texts().shortcut_hint.into()
+        } else if let Some(keys) = &options.shortcut_of_desktop {
+            (wording::texts().shortcut_set_by_desktop)(&KeyCaps::text_of(keys)).into()
         } else {
             wording::texts().shortcut_of_desktop.into()
         },

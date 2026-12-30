@@ -115,6 +115,12 @@ fn what_a_hook_tells_is_in_the_status() {
     );
     // Neither from the session nor from the hook.
     assert!(!text.contains("secret"));
+    let output = home.run(&["status"], "");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success() && output.stderr.is_empty());
+    assert!(text.starts_with("1 project · 1 waits for you\n\n● atlas  just now  Claude Code asks"));
+    // It is no terminal.
+    assert!(!text.contains('\x1b') && !text.contains("secret"));
 
     home.run(&["hook", "claude"], &said("SessionEnd"));
     assert_eq!(home.status().0["waiting"], 0);
@@ -147,7 +153,7 @@ fn a_hook_never_stands_in_the_way_of_an_agent() {
 
 #[test]
 fn a_mistake_in_the_setup_forbids_nothing() {
-    for arguments in [&["hok", "claude"][..], &["hook"], &["status"], &[]] {
+    for arguments in [&["hok", "claude"][..], &["hook"], &["status", "--jsn"], &[]] {
         let output = Home::new().run(arguments, "{}");
         assert_eq!(output.status.code(), Some(1), "{arguments:?}");
         assert!(output.stdout.is_empty());

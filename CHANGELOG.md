@@ -6,12 +6,19 @@
 
 - **`codepick`, a command for programs** ([docs/cli.md](docs/cli.md)). Through the hooks of Claude
   Code, Codex and OpenCode, the window shows when an agent asks for permission, and the
-  notification comes after one minute. `codepick status --json` tells panels and scripts where
-  the projects stand.
+  notification comes after one minute. `codepick status` shows where the projects stand,
+  with `--json` for panels and scripts.
+
+- On GNOME with Wayland, the menu of the icon and the settings name the keys that you bound to
+  Codepick there.
 
 ### Changed
 
 - Notifications look at four projects at once.
+
+### Fixed
+
+- GNOME showed no icon after `make install` until the next login.
 
 ## 0.8.0 (2026-12-30)
 

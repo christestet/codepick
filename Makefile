@@ -18,6 +18,7 @@ install:
 	install -Dm644 packaging/desktop/$(APP).desktop $(SHARE)/applications/$(APP).desktop
 	install -Dm644 packaging/desktop/$(APP).metainfo.xml $(SHARE)/metainfo/$(APP).metainfo.xml
 	install -Dm644 codepick.svg $(SHARE)/icons/hicolor/scalable/apps/$(APP).svg
+	touch $(SHARE)/icons/hicolor # or a running GNOME does not look for new icons
 	install -Dm644 LICENSE $(SHARE)/licenses/codepick-desktop/LICENSE
 
 check: check-desktop check-backend

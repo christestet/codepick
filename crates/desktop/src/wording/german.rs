@@ -220,6 +220,7 @@ pub static GERMAN: Texts = Texts {
     },
     not_continued: |agent| format!("Diese Sitzung von {agent} lässt sich nicht fortsetzen"),
     folder_unreadable: |path| format!("{path} konnte nicht durchsucht werden"),
+    shortcut_set_by_desktop: |keys| format!("{keys}, im Desktop festgelegt"),
     shortcut_invalid: |keys| format!("„{keys}“ geht nicht als Tastenkürzel"),
     shortcut_unavailable: |keys| {
         format!("{keys} ist nicht frei, vielleicht nutzt es ein anderes Programm")

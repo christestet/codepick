@@ -1,17 +1,19 @@
-//! `codepick`: for programs, not for people. Agents say through it what no transcript shows,
-//! and panels read where the projects stand. Whatever the window can do is not here, and
-//! neither is "Understood": an agent could then confirm its own work.
+//! `codepick`: for places without the window. Agents say through it what no transcript shows,
+//! panels and people in a terminal read where the projects stand. Nothing here opens, changes
+//! or confirms anything: with "Understood", an agent could confirm its own work.
 
 mod status;
+mod table;
 
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use codepick_system::Signals;
 
 const USAGE: &str = "\
-Usage: codepick status --json    where all projects stand
+Usage: codepick status           where all projects stand
+       codepick status --json    the same for programs
        codepick hook AGENT       takes on standard input what a hook of this agent gets
        codepick --version
 
@@ -25,13 +27,26 @@ fn main() -> ExitCode {
             hook(agent);
             ExitCode::SUCCESS
         }
-        ["status", "--json"] => match status::report(&codepick_system::services(), now()) {
-            Ok(report) => print(&report),
-            Err(error) => {
-                eprintln!("codepick: {error}");
-                ExitCode::FAILURE
+        ["status"] => {
+            let services = codepick_system::services();
+            let status = status::look(&services, now());
+            let language = table::language(&*services.preferences);
+            let printed = print(&table::draw(&status, &language, colors()));
+            for problem in &status.problems {
+                eprintln!("codepick: {}", problem.text);
             }
-        },
+            printed
+        }
+        ["status", "--json"] => {
+            let status = status::look(&codepick_system::services(), now());
+            match serde_json::to_string(&status) {
+                Ok(status) => print(&status),
+                Err(error) => {
+                    eprintln!("codepick: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         ["--version"] => print(concat!("Codepick ", env!("CARGO_PKG_VERSION"))),
         ["--help" | "-h"] => print(USAGE),
         _ => {
@@ -62,6 +77,14 @@ fn hook(agent: &str) {
         Ok(false) => {}
         Err(error) => eprintln!("codepick: {error}"),
     }
+}
+
+/// Only for eyes, and not for those who do not want them (<https://no-color.org>).
+fn colors() -> bool {
+    let is_set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    io::stdout().is_terminal()
+        && !is_set("NO_COLOR")
+        && std::env::var_os("TERM").is_some_and(|terminal| terminal != "dumb")
 }
 
 /// Fails if nobody reads it to the end.
