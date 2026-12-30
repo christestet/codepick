@@ -9,7 +9,6 @@ use gpui::{HeadlessAppContext, PlatformTextSystem, WindowAppearance, size};
 
 use super::*;
 use crate::assets::Assets;
-use crate::store::unix_now;
 use crate::theme::Theme;
 
 #[test]
@@ -25,7 +24,8 @@ fn pictures() {
     let services = Services {
         catalog: computer.clone(),
         inspector: computer.clone(),
-        launcher: computer,
+        launcher: computer.clone(),
+        transcripts: computer,
     };
     let store = cx.update(|cx| cx.new(|cx| ProjectStore::new(services, cx)));
     let window = cx
@@ -42,18 +42,19 @@ fn pictures() {
         ("dark", WindowAppearance::Dark),
     ] {
         cx.update(|cx| Theme::install(appearance, cx));
-        for menu in [false, true] {
+        for view in ["palette", "menu", "sessions"] {
             window
                 .update(&mut cx, |palette, window, cx| {
-                    if menu {
-                        palette.show_actions(window, cx);
-                    } else {
-                        palette.close_menu(window, cx);
+                    palette.close_menu(window, cx);
+                    palette.close_sessions(window, cx);
+                    match view {
+                        "menu" => palette.show_actions(window, cx),
+                        "sessions" => palette.show_sessions(window, cx),
+                        _ => {}
                     }
                 })
                 .unwrap();
             cx.run_until_parked();
-            let view = if menu { "menu" } else { "palette" };
             let image = cx.capture_screenshot(window.into()).unwrap();
             image.save(format!("{folder}/{view}-{name}.png")).unwrap();
         }
@@ -117,6 +118,47 @@ fn demo() -> Computer {
         pins: Mutex::new(["signal", "atlas-studio"].map(str::to_owned).into()),
         states: states.into(),
         damaged: vec!["weather-station"],
+        sessions: [
+            ("signal", talks()),
+            (
+                "field-notes",
+                vec![session(
+                    "f",
+                    90_000,
+                    "Describe how the sync works",
+                    "Described.",
+                )],
+            ),
+        ]
+        .into(),
         ..Computer::default()
     }
+}
+
+fn talks() -> Vec<Session> {
+    let mut first = session(
+        "1",
+        300,
+        "The connection is lost when the laptop sleeps. Find out why and fix it.",
+        "The socket was never closed, so the client kept writing into a dead connection.\n\n\
+        I now close it when the system goes to sleep and connect again afterwards, with a \
+        pause that grows from one second to a minute.\n\nShall I add a test that puts the \
+        system to sleep?",
+    );
+    first.asked("Keep the pause short on the first try");
+    first.question = true;
+    first.title = "Reconnect after sleep".to_owned();
+    first.files = ["src/socket.rs", "src/retry.rs", "tests/sleep.rs"]
+        .map(str::to_owned)
+        .into();
+    vec![
+        first,
+        session("2", 80_000, "Show the signal strength as bars", "Shown."),
+        session(
+            "3",
+            400_000,
+            "Set up the project with a small command line",
+            "Set up.",
+        ),
+    ]
 }

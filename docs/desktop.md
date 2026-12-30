@@ -10,6 +10,8 @@ crates/desktop   the window, the keys, the log
 
 Each crate may only use the ones above it. `core/src/ports.rs` holds the interfaces between them, `desktop/src/app.rs` is the only place that plugs the real adapters in. The tests plug in others.
 
+Inside `system`, everything about one coding agent is one file in `agents/`, see [below](#coding-agents).
+
 Inside `desktop`:
 
 | File | Job |
@@ -47,8 +49,7 @@ Then, on both:
 
 ```sh
 cargo run -p codepick-desktop
-cargo test --workspace
-cargo clippy --workspace --all-targets
+make check-desktop        # format, lints, all tests, and pictures of the window
 ```
 
 ## From an error to its cause
@@ -60,8 +61,9 @@ cargo clippy --workspace --all-targets
    jq -c 'select(any(.spans[]?; .op == 7))' ~/Library/Logs/Codepick/*.jsonl
    ```
 
-   On Linux the folder is `~/.local/state/codepick`. Numbers start again with every start of the app, which logs `starting`. Files are kept for seven days and never leave the computer. They contain paths, but no search texts and no commit messages.
-3. **More detail.** `CODEPICK_LOG=codepick_system=debug` also logs every Git call.
+   On Linux the folder is `~/.local/state/codepick`. Numbers start again with every start of the app, which logs `starting`. Files are kept for seven days and never leave the computer. They contain paths, but no search texts, commit messages or conversations.
+   The lines with `"message":"key"` before it are the steps that led there, as names of actions.
+3. **More detail.** `CODEPICK_LOG=codepick_system=debug` also logs every Git call, every transcript that was read and what was understood of it.
 4. **Without a window.** `codepick-desktop --doctor` runs the real services once and prints what each one found. It exits with 1 if there was a problem, and is the thing to ask for in a bug report.
 5. **Crashes** are logged with `"code":"panic"` and a backtrace.
 6. **Keep it fixed.** Repeat the case in a test, see it fail, then fix it.
@@ -73,6 +75,26 @@ cargo clippy --workspace --all-targets
 - Whatever leaves the window is an `Operation` (`trace.rs`). It is started in `store.rs`, not in views.
 - Views neither read files nor start processes nor block.
 - Times and other surroundings come in as arguments, so that tests can choose them.
+
+## Coding agents
+
+They change often, and new ones appear. So nothing outside of `crates/system/src/agents/` names one, and each is one file with an `Adapter`: name, command, how to continue a session, where its data is, and a reader that turns it into a `Session`.
+
+**A new agent**
+
+1. Copy the adapter that is closest: `claude.rs` (a file for each session in a folder for each project), `codex.rs` (files by date) or `opencode.rs` (a database).
+2. Add it to `ADAPTERS` in `agents.rs`.
+3. Write its `sample`: the given conversation in the agent's own format, taken from a real file with the contents replaced. The contract tests in `agents/tests.rs` then run for it by themselves.
+
+**A changed format** shows itself. A reader counts for each part of a conversation what it understood. If a part is there and none of it was understood, the window says so, and log and `--doctor` name the part and the version of the agent: `unknown format of: answers (agent version 2.1.0)`. To fix it:
+
+1. Look at the field names in the file the message names.
+2. Add a test with the new form, see it fail.
+3. Read the new form next to the old one. Old files stay around.
+
+An agent waits for an answer if its last text ends with a question, or if it asked with a tool (`QUESTIONS` in each adapter) and there is no result yet.
+
+Sessions are continued in the first terminal found, see `terminals.rs`. `CODEPICK_TERMINAL=kitty` chooses another. iTerm must be chosen like this, as it asks for a confirmation each time. `CODEPICK_WITHOUT=codex,opencode` leaves agents out.
 
 ## Adding something
 
@@ -94,4 +116,4 @@ cargo clippy --workspace --all-targets
 
 ## Still missing compared to the GTK app
 
-Agent sessions and "waiting", the briefing, settings, tray, global shortcut, a single instance, finding projects on disk, translations, packages. Windows has never been built.
+The briefing, settings, tray, global shortcut, a single instance, finding projects on disk, translations, packages. Windows has never been built.

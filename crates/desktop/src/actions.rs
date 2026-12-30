@@ -18,6 +18,11 @@ actions!(
         Reveal,
         FocusSearch,
         ShowActions,
+        /// Past sessions of coding agents in the selected project.
+        ShowSessions,
+        ContinueSession,
+        ScrollUp,
+        ScrollDown,
         /// Closes what is on top: the menu, else the window.
         Dismiss,
         /// Runs the marked menu entry.
@@ -61,10 +66,12 @@ const NUMBER_KEYS: [&str; 9] = [
 /// inside the palette, passes on what it has no use for.
 pub const PALETTE: &str = "Palette";
 pub const MENU: &str = "ActionsMenu";
+pub const SESSIONS: &str = "Sessions";
 
 pub fn bind_keys(cx: &mut App) {
     let palette = Some(PALETTE);
     let menu = Some(MENU);
+    let sessions = Some(SESSIONS);
     cx.bind_keys([
         KeyBinding::new("enter", Open, palette),
         KeyBinding::new("shift-enter", OpenInNewWindow, palette),
@@ -81,6 +88,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", Confirm, menu),
         KeyBinding::new("escape", Dismiss, menu),
         KeyBinding::new(secondary!("k"), Dismiss, menu),
+        KeyBinding::new(secondary!("s"), ShowSessions, palette),
+        KeyBinding::new("down", SelectNext, sessions),
+        KeyBinding::new("up", SelectPrevious, sessions),
+        KeyBinding::new("pagedown", ScrollDown, sessions),
+        KeyBinding::new("pageup", ScrollUp, sessions),
+        KeyBinding::new("enter", ContinueSession, sessions),
+        KeyBinding::new("escape", Dismiss, sessions),
+        KeyBinding::new(secondary!("s"), Dismiss, sessions),
         KeyBinding::new(secondary!("q"), Quit, None),
     ]);
     cx.bind_keys(

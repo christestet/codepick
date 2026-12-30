@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use codepick_core::git::{COMMIT_LIMIT, LOG_FORMAT, parse_log, parse_status};
+use codepick_core::git::{COMMIT_LIMIT, Commit, LOG_FORMAT, parse_log, parse_status};
 use codepick_core::{Error, Inspector, Project, ProjectState};
 
 use crate::process::{Failure, capture, quiet};
@@ -17,6 +17,20 @@ impl Inspector for GitInspector {
     #[tracing::instrument(level = "debug", skip_all, fields(path = %project.path.display()))]
     fn inspect(&self, project: &Project) -> Result<Option<ProjectState>, Error> {
         inspect(project.folder())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all, fields(path = %project.path.display()))]
+    fn commits_since(&self, project: &Project, at: i64) -> Result<Vec<Commit>, Error> {
+        let since = format!("--since=@{at}");
+        let arguments = ["-n", "1000", "--no-merges", LOG_FORMAT, &since, "--", "."];
+        match git(project.folder(), "log", &arguments) {
+            Err(Error::GitFailed { reason, .. })
+                if reason.contains(NO_REPOSITORY) || reason.contains(NO_COMMITS) =>
+            {
+                Ok(Vec::new())
+            }
+            log => Ok(parse_log(&log?)),
+        }
     }
 }
 
@@ -55,6 +69,7 @@ fn inspect(folder: &Path) -> Result<Option<ProjectState>, Error> {
 }
 
 const NO_REPOSITORY: &str = "not a git repository";
+const NO_COMMITS: &str = "does not have any commits yet";
 
 const STATUS: &[&str] = &[
     "--porcelain=v1",
@@ -159,6 +174,17 @@ mod tests {
         run(folder, &["commit", "-qa", "-m", "fix: two", "-m", trailer]);
         let review = state(folder);
         assert_eq!((review.level, review.unseen), (Level::Review, 1));
-        assert_eq!(review.last_commit.unwrap().subject, "fix: two");
+        let last = review.last_commit.unwrap();
+        assert_eq!(last.subject, "fix: two");
+
+        let project = Project {
+            path: folder.into(),
+            name: "x".into(),
+            editor: "code".into(),
+            kind: codepick_core::Kind::Folder,
+            section: codepick_core::Section::Recent,
+        };
+        let since = |at| GitInspector.commits_since(&project, at).unwrap().len();
+        assert_eq!((since(last.at - 60), since(last.at + 60)), (2, 0));
     }
 }

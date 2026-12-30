@@ -4,11 +4,11 @@
 use std::fmt::Write;
 use std::time::Instant;
 
-use codepick_core::Project;
 use codepick_core::editor::EDITORS;
+use codepick_core::{Latest, Project};
 
 use crate::logging;
-use crate::store::Services;
+use crate::store::{Services, unix_now};
 use crate::trace::{Failure, Operation};
 
 pub struct Report {
@@ -39,6 +39,17 @@ pub fn examine(services: &Services) -> Report {
             ));
         }
     }
+    for agent in codepick_system::agents() {
+        let place = codepick_system::locate_agent(agent);
+        let place = place.map_or_else(|| "not installed".into(), |path| path.display().to_string());
+        report.line(format_args!("agent     {}: {place}", agent.name));
+    }
+    let terminal = codepick_system::terminal();
+    let terminal = terminal.map_or_else(
+        || "none".into(),
+        |(name, path)| format!("{name}: {}", path.display()),
+    );
+    report.line(format_args!("terminal  {terminal}"));
 
     let start = Instant::now();
     let listing = operation.run(|| services.catalog.load());
@@ -53,6 +64,7 @@ pub fn examine(services: &Services) -> Report {
     for project in &listing.projects {
         report.project(project, services, &operation);
     }
+    report.sessions(&listing.projects, services, &operation);
     let healthy = report.healthy;
     report.line(format_args!(
         "{}",
@@ -77,6 +89,30 @@ impl Report {
             failure.error,
             failure.operation
         ));
+    }
+
+    /// Whose session is the newest where, without what it is about.
+    fn sessions(&mut self, projects: &[Project], services: &Services, operation: &Operation) {
+        let mut folders: Vec<_> = projects.iter().map(|p| p.folder().to_owned()).collect();
+        folders.dedup();
+        let start = Instant::now();
+        let Latest { sessions, problems } = operation.run(|| services.transcripts.latest(&folders));
+        self.line(format_args!(
+            "sessions  in {} projects, read in {} ms",
+            sessions.len(),
+            start.elapsed().as_millis()
+        ));
+        let now = unix_now();
+        for folder in &folders {
+            if let Some(session) = sessions.get(folder) {
+                let (path, agent) = (folder.display(), session.agent.name);
+                let waits = if session.waits(now) { ", waits" } else { "" };
+                self.line(format_args!("session   {path}: {agent}{waits}"));
+            }
+        }
+        for problem in problems {
+            self.problem(operation.failed(problem));
+        }
     }
 
     fn project(&mut self, project: &Project, services: &Services, operation: &Operation) {

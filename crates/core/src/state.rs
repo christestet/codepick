@@ -1,8 +1,7 @@
 use crate::git::{COMMIT_LIMIT, Commit, Status};
 
-/// How much a project needs attention, least first.
-///
-/// Prototype: "an agent is waiting" is still missing, as it needs the agent sessions.
+/// How much the repository of a project needs attention, least first. An agent that waits
+/// for an answer comes before all of these, see [`crate::Session::waits`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     #[default]

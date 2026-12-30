@@ -3,6 +3,7 @@
 mod menu;
 mod results;
 mod row;
+mod sessions;
 #[cfg(test)]
 mod tests;
 
@@ -13,7 +14,7 @@ use codepick_core::{OpenIn, Project};
 use gpui::{
     App, ClipboardItem, Context, DismissEvent, Entity, FocusHandle, Focusable, FontWeight,
     IntoElement, ListAlignment, ListState, MouseButton, Render, Role, SharedString, Subscription,
-    Window, div, img, list, prelude::*, px,
+    Task, Window, div, img, list, prelude::*, px,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
@@ -21,10 +22,12 @@ use crate::actions::*;
 use crate::assets::{Icon, LOGO};
 use crate::store::{Inspection, ProjectStore, StoreEvent, unix_now};
 use crate::theme::ActiveTheme;
+use crate::trace::Failure;
 use crate::ui::{Command, TEXT_BODY, TEXT_DETAIL, TEXT_SEARCH, TEXT_TITLE, icon};
 use crate::wording;
 use menu::{ActionsMenu, Chosen, MenuItem};
 use results::{Entry, Results};
+use sessions::{Resume, SessionsView};
 
 pub struct Palette {
     store: Entity<ProjectStore>,
@@ -32,9 +35,16 @@ pub struct Palette {
     results: Results,
     list: ListState,
     menu: Option<OpenMenu>,
+    sessions: Option<OpenSessions>,
     /// Short feedback at the bottom, until the next key press changes something.
     notice: Option<SharedString>,
     home: Option<PathBuf>,
+    _subscriptions: [Subscription; 2],
+}
+
+/// Takes the place of the list.
+struct OpenSessions {
+    view: Entity<SessionsView>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -80,6 +90,7 @@ impl Palette {
             results: Results::default(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             menu: None,
+            sessions: None,
             notice: None,
             home: std::env::home_dir(),
             _subscriptions: subscriptions,
@@ -127,16 +138,20 @@ impl Palette {
         self.results.selected_project().cloned()
     }
 
-    /// Closes Codepick once the editor has started; a failure stays on screen.
+    /// Closes Codepick once the program has started; a failure stays on screen.
     fn open(&mut self, hit: usize, how: OpenIn, cx: &mut Context<Self>) {
         let Some(project) = self.results.project(hit).cloned() else {
             return;
         };
         self.select(hit, cx);
         let opening = self.store.read(cx).open(project, how, cx);
+        self.close_after(opening, cx);
+    }
+
+    fn close_after(&self, starting: Task<Result<(), Failure>>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let opened = opening.await;
-            this.update(cx, |this, cx| match opened {
+            let started = starting.await;
+            this.update(cx, |this, cx| match started {
                 Ok(()) => cx.quit(),
                 Err(failure) => this.tell(wording::failure(&failure), cx),
             })
@@ -157,6 +172,7 @@ impl Palette {
         let items = vec![
             MenuItem::new(wording::OPEN, Open),
             MenuItem::new(wording::OPEN_IN_NEW_WINDOW, OpenInNewWindow),
+            MenuItem::new(wording::SESSIONS, ShowSessions),
             MenuItem::new(pin, TogglePin),
             MenuItem::new(wording::REVEAL, Reveal),
             MenuItem::new(wording::COPY_PATH, CopyPath),
@@ -175,6 +191,48 @@ impl Palette {
             ],
             view,
         });
+        cx.notify();
+    }
+
+    fn show_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.selected() else {
+            return;
+        };
+        self.notice = None;
+        let history = self.store.read(cx).history(project.clone(), cx);
+        let view = cx.new(|cx| SessionsView::new(project.name.clone(), cx));
+        view.focus_handle(cx).focus(window, cx);
+        let shown = view.downgrade();
+        cx.spawn(async move |this, cx| {
+            let (sessions, failures) = history.await;
+            // An error means that the user has gone back or closed the window.
+            shown.update(cx, |view, cx| view.show(sessions, cx)).ok();
+            if let Some(failure) = failures.first() {
+                let text = wording::failure(failure);
+                this.update(cx, |this, cx| this.tell(text, cx)).ok();
+            }
+        })
+        .detach();
+        self.sessions = Some(OpenSessions {
+            _subscriptions: [
+                cx.subscribe(&view, move |this, _, resume: &Resume, cx| {
+                    let project = project.clone();
+                    let resuming = this.store.read(cx).resume(project, resume.0.clone(), cx);
+                    this.close_after(resuming, cx);
+                }),
+                cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
+                    this.close_sessions(window, cx);
+                }),
+            ],
+            view,
+        });
+        cx.notify();
+    }
+
+    fn close_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sessions = None;
+        self.notice = None;
+        self.search.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
@@ -303,8 +361,11 @@ impl Palette {
             .item(self.results.selected())
             .and_then(|index| store.items().get(index));
         let text = item.map(|item| {
-            let name = item.project.name.clone();
+            let session = item.session.as_ref();
+            let name = session.map_or(&item.project.name, |session| &session.title);
+            let name = name.clone();
             match &item.inspection {
+                Inspection::Known(state) if session.is_some() => (name, wording::details(state)),
                 Inspection::Known(state) => {
                     let last = state.last_commit.as_ref();
                     let title = last.map(|commit| wording::last_commit(&commit.subject));
@@ -312,7 +373,9 @@ impl Palette {
                 }
                 Inspection::Failed(failure) => (name, wording::failure(failure)),
                 Inspection::Pending | Inspection::NoRepository => {
-                    (name, wording::kind(item.project.kind).to_owned())
+                    let origin = session.map(|s| wording::session_origin(s, unix_now()));
+                    let kind = || wording::kind(item.project.kind).to_owned();
+                    (name, origin.unwrap_or_else(kind))
                 }
             }
         });
@@ -379,12 +442,21 @@ impl Palette {
                     .text_color(theme.accent)
                     .children(self.notice.clone()),
             )
-            .when(!self.results.is_empty(), |footer| {
+            .when(self.sessions.is_some(), |footer| {
                 footer
-                    .child(Command::new(wording::OPEN, Open))
+                    .child(Command::new(wording::CONTINUE_SESSION, ContinueSession))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
-                    .child(Command::new(wording::ACTIONS, ShowActions))
+                    .child(Command::new(wording::BACK, Dismiss))
             })
+            .when(
+                self.sessions.is_none() && !self.results.is_empty(),
+                |footer| {
+                    footer
+                        .child(Command::new(wording::OPEN, Open))
+                        .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
+                        .child(Command::new(wording::ACTIONS, ShowActions))
+                },
+            )
     }
 }
 
@@ -449,10 +521,17 @@ impl Render for Palette {
             .on_action(
                 cx.listener(|this, _: &ShowActions, window, cx| this.show_actions(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &ShowSessions, window, cx| this.show_sessions(window, cx)),
+            )
             .on_action(|_: &Dismiss, _, cx| cx.quit())
-            .child(self.render_header(cx))
-            .child(self.render_list(cx))
-            .child(self.render_details(cx))
+            .map(|root| match &self.sessions {
+                Some(sessions) => root.child(sessions.view.clone()),
+                None => root
+                    .child(self.render_header(cx))
+                    .child(self.render_list(cx))
+                    .child(self.render_details(cx)),
+            })
             .child(self.render_footer(cx))
             .children(menu)
     }

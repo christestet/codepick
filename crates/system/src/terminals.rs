@@ -1,0 +1,262 @@
+//! Running an agent in a terminal window.
+
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use codepick_core::{Error, Session};
+
+use crate::programs::{locate_agent, locate_command, start};
+
+/// A terminal and how it is told what to do. The first one found is used, unless
+/// `CODEPICK_TERMINAL` names another.
+struct Terminal {
+    id: &'static str,
+    name: &'static str,
+    /// Arguments that choose the folder, `{}` stands for it.
+    folder: &'static [&'static str],
+    /// Arguments before the command.
+    run: &'static [&'static str],
+    /// The application on macOS that opens a script by itself.
+    app: Option<&'static str>,
+}
+
+const fn command(
+    id: &'static str,
+    name: &'static str,
+    folder: &'static [&'static str],
+    run: &'static [&'static str],
+) -> Terminal {
+    Terminal {
+        id,
+        name,
+        folder,
+        run,
+        app: None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+const fn app(id: &'static str, name: &'static str, app: &'static str) -> Terminal {
+    Terminal {
+        id,
+        name,
+        folder: &[],
+        run: &[],
+        app: Some(app),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+const TERMINALS: &[Terminal] = &[
+    command("ghostty", "Ghostty", &["--working-directory={}"], &["-e"]),
+    command("kitty", "kitty", &["--directory", "{}"], &[]),
+    command(
+        "alacritty",
+        "Alacritty",
+        &["--working-directory", "{}"],
+        &["-e"],
+    ),
+    command("wezterm", "WezTerm", &["start", "--cwd", "{}"], &["--"]),
+    command("foot", "foot", &["--working-directory={}"], &[]),
+    command(
+        "ptyxis",
+        "Ptyxis",
+        &["--new-window", "--working-directory={}"],
+        &["--"],
+    ),
+    command(
+        "gnome-terminal",
+        "GNOME Terminal",
+        &["--working-directory={}"],
+        &["--"],
+    ),
+    command("konsole", "Konsole", &["--workdir", "{}"], &["-e"]),
+    command("xdg-terminal-exec", "xdg-terminal-exec", &[], &[]),
+    command("xterm", "XTerm", &[], &["-e"]),
+];
+
+#[cfg(target_os = "macos")]
+const TERMINALS: &[Terminal] = &[
+    command("kitty", "kitty", &["--directory", "{}"], &[]),
+    command(
+        "alacritty",
+        "Alacritty",
+        &["--working-directory", "{}"],
+        &["-e"],
+    ),
+    command("wezterm", "WezTerm", &["start", "--cwd", "{}"], &["--"]),
+    app("terminal", "Terminal", "Terminal"),
+    // Only if asked for: it wants a confirmation for every script.
+    app("iterm", "iTerm", "iTerm"),
+];
+
+/// Name and place of the terminal that is used.
+pub fn terminal() -> Option<(&'static str, PathBuf)> {
+    find().map(|(terminal, program)| (terminal.name, program))
+}
+
+fn find() -> Option<(&'static Terminal, PathBuf)> {
+    let wanted = env::var("CODEPICK_TERMINAL").unwrap_or_default();
+    let found = |terminal: &'static Terminal| Some((terminal, locate(terminal)?));
+    TERMINALS
+        .iter()
+        .filter(|terminal| terminal.id == wanted)
+        .find_map(found)
+        .or_else(|| TERMINALS.iter().find_map(found))
+}
+
+fn locate(terminal: &Terminal) -> Option<PathBuf> {
+    let Some(app) = terminal.app else {
+        return locate_command(terminal.id);
+    };
+    ["/Applications", "/System/Applications/Utilities"]
+        .into_iter()
+        .map(|folder| Path::new(folder).join(app).with_extension("app"))
+        .find(|bundle| bundle.is_dir())
+}
+
+pub fn resume(folder: &Path, session: &Session) -> Result<(), Error> {
+    let agent = session.agent;
+    if !is_plain(&session.id) {
+        return Err(Error::SessionIdInvalid { agent: agent.name });
+    }
+    let program = locate_agent(agent).ok_or(Error::AgentMissing { name: agent.name })?;
+    let (terminal, place) = find().ok_or(Error::TerminalMissing)?;
+    let mut run: Vec<&OsStr> = vec![program.as_os_str()];
+    run.extend(agent.resume.iter().map(OsStr::new));
+    run.push(OsStr::new(&session.id));
+
+    let failed = |error: std::io::Error| Error::LaunchFailed {
+        name: terminal.name,
+        reason: error.to_string(),
+    };
+    let mut command = if terminal.app.is_some() {
+        let script = write_script(folder, &run).map_err(failed)?;
+        let mut open = Command::new("open");
+        open.arg("-a").arg(place).arg(script);
+        open
+    } else {
+        let mut command = Command::new(place);
+        command.args(arguments(terminal, folder, &run));
+        command
+    };
+    start(command.current_dir(folder), terminal.name)
+}
+
+/// The id comes from a file and becomes an argument, so it must not look like an option.
+fn is_plain(id: &str) -> bool {
+    id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
+
+/// Puts the agent's folder on PATH, as it may need its neighbours, and keeps the window
+/// usable after the agent ends.
+const WRAP: &str = r#"PATH="$1:$PATH"; export PATH; shift; "$@"; exec "${SHELL:-sh}""#;
+
+fn arguments(terminal: &Terminal, folder: &Path, run: &[&OsStr]) -> Vec<OsString> {
+    let folder_text = folder.to_string_lossy();
+    let mut arguments: Vec<OsString> = terminal
+        .folder
+        .iter()
+        .map(|argument| argument.replace("{}", &folder_text).into())
+        .collect();
+    arguments.extend(terminal.run.iter().map(OsString::from));
+    arguments.extend(["sh", "-c", WRAP, "codepick"].map(OsString::from));
+    arguments.push(neighbours(run).into());
+    arguments.extend(run.iter().map(OsString::from));
+    arguments
+}
+
+fn neighbours<'a>(run: &[&'a OsStr]) -> &'a Path {
+    run.first()
+        .and_then(|program| Path::new(*program).parent())
+        .unwrap_or(Path::new("/usr/bin"))
+}
+
+/// Terminal and iTerm take no command, but they run a script they are asked to open.
+fn write_script(folder: &Path, run: &[&OsStr]) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o700);
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos());
+    let name = format!("codepick-{}-{time}.command", std::process::id());
+    let file = env::temp_dir().join(name);
+    options
+        .open(&file)?
+        .write_all(script(folder, run).as_bytes())?;
+    Ok(file)
+}
+
+fn script(folder: &Path, run: &[&OsStr]) -> String {
+    let words: Vec<_> = run
+        .iter()
+        .map(|word| quote(&word.to_string_lossy()))
+        .collect();
+    format!(
+        "#!/bin/sh\nrm -f -- \"$0\"\ncd {} || exit 1\nset -- {} {}\n{WRAP}\n",
+        quote(&folder.to_string_lossy()),
+        quote(&neighbours(run).to_string_lossy()),
+        words.join(" ")
+    )
+}
+
+/// One word for the shell, whatever is in it.
+fn quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn every_argument_stays_separate() {
+        let run = ["/opt/bin/claude", "--resume", "id"].map(OsStr::new);
+        for terminal in TERMINALS.iter().filter(|terminal| terminal.app.is_none()) {
+            let arguments = arguments(terminal, Path::new("/tmp/a b; $x"), &run);
+            let end = &arguments[arguments.len() - 4..];
+            assert_eq!(end, ["/opt/bin", "/opt/bin/claude", "--resume", "id"]);
+        }
+    }
+
+    #[test]
+    fn the_script_runs_the_agent_in_its_folder_and_removes_itself() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("it's $HOME; \"x\"");
+        fs::create_dir(&folder).unwrap();
+        let agent = folder.join("agent");
+        fs::write(
+            &agent,
+            "#!/bin/sh\npwd > out; printf '%s\\n' \"$@\" >> out\n",
+        )
+        .unwrap();
+        fs::set_permissions(&agent, fs::Permissions::from_mode(0o755)).unwrap();
+        let run = [agent.as_os_str(), OsStr::new("--resume"), OsStr::new("a b")];
+        let script = write_script(&folder, &run).unwrap();
+        let status = Command::new(&script).env("SHELL", "true").status().unwrap();
+        assert!(status.success());
+        assert!(!script.exists());
+        let out = fs::read_to_string(folder.join("out")).unwrap();
+        let lines: Vec<_> = out.lines().collect();
+        assert!(lines[0].ends_with("it's $HOME; \"x\""), "{out}");
+        assert_eq!(lines[1..], ["--resume", "a b"]);
+    }
+
+    #[test]
+    fn ids_never_become_options() {
+        assert!(is_plain("ses_1") && is_plain("1111-22.a"));
+        for id in ["", "--yolo", "a b", "a;b", "$x"] {
+            assert!(!is_plain(id), "{id}");
+        }
+    }
+}
