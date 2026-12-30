@@ -2,7 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use codepick_core::{Editor, Error, Launcher, OpenIn, Project, Session};
+use codepick_core::{Agent, Editor, Error, Launcher, OpenIn, Project, Session};
 
 use crate::Choices;
 use crate::programs::{is_program, locate_command, start};
@@ -31,6 +31,12 @@ impl Launcher for ProgramLauncher {
                 .current_dir(project.folder()),
             editor.name,
         )
+    }
+
+    #[tracing::instrument(level = "debug", skip_all, fields(agent = agent.id))]
+    fn start(&self, project: &Project, agent: &'static Agent) -> Result<(), Error> {
+        let wanted = self.choices.get().terminal;
+        terminals::run(project.folder(), agent, &[], wanted.as_deref())
     }
 
     #[tracing::instrument(level = "debug", skip_all, fields(agent = session.agent.id))]

@@ -30,12 +30,7 @@ pub(crate) fn able() -> impl Iterator<Item = &'static Agent> {
 
 impl Summarizer for AgentSummarizer {
     fn agent(&self) -> Option<&'static Agent> {
-        let settings = self.choices.get();
-        let used: Vec<_> = able().filter(|agent| settings.uses(agent)).collect();
-        used.iter()
-            .find(|agent| settings.agent.as_deref() == Some(agent.id))
-            .or(used.first())
-            .copied()
+        self.choices.get().preferred(able())
     }
 
     #[tracing::instrument(level = "debug", skip_all, fields(agent = agent.id, bytes = request.len()))]

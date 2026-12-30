@@ -98,7 +98,9 @@ They change often, and new ones appear. So nothing outside of `crates/system/src
 
 An agent waits for an answer if its last text ends with a question, or if it asked with a tool (`QUESTIONS` in each adapter) and there is no result yet.
 
-Sessions are continued in the first terminal found, see `terminals.rs`. The settings choose another. iTerm is only used if chosen there, as it asks for a confirmation each time.
+Cmd+N or Ctrl+N begins a session in the selected project with the preferred agent from the settings, with Shift another one for once. That is its plain command without arguments. If the preferred agent cannot summarize, the first one that can does it; the settings say who.
+
+Agents run in the first terminal found, see `terminals.rs`. The settings choose another. iTerm is only used if chosen there, as it asks for a confirmation each time.
 
 ## In the background
 
@@ -129,7 +131,7 @@ For trying something out, variables win over what is stored until something else
 | Variable | Setting |
 | --- | --- |
 | `CODEPICK_SHORTCUT` | keys such as `Cmd+Shift+P`, or `none` |
-| `CODEPICK_SUMMARIZER` | id of the agent that summarizes |
+| `CODEPICK_SUMMARIZER` | id of the preferred agent |
 | `CODEPICK_TERMINAL` | id of the terminal |
 | `CODEPICK_WITHOUT` | ids of agents to leave out, separated by commas |
 
@@ -182,4 +184,4 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Still missing compared to the GTK app
 
-Automatic summaries, starting a new agent session, tray, translations, packages. Windows has never been built.
+Automatic summaries, tray, translations, packages. Windows has never been built.

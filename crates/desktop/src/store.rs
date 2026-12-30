@@ -453,6 +453,21 @@ impl ProjectStore {
         })
     }
 
+    /// Begins a session in a terminal.
+    pub fn start_agent(
+        &self,
+        project: Arc<Project>,
+        agent: &'static Agent,
+        cx: &App,
+    ) -> Task<Result<(), Failure>> {
+        let operation = Operation::start("start agent").on(project.path.display());
+        let launcher = self.services.launcher.clone();
+        cx.background_spawn(async move {
+            let started = operation.run(|| launcher.start(&project, agent));
+            operation.finish(started)
+        })
+    }
+
     /// Goes on with a session in a terminal.
     pub fn resume(
         &self,

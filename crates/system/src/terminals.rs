@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use codepick_core::{Error, Session};
+use codepick_core::{Agent, Error, Session};
 
 use crate::programs::{locate_agent, locate_command, start};
 
@@ -131,11 +131,22 @@ pub fn resume(folder: &Path, session: &Session, wanted: Option<&str>) -> Result<
     if !is_plain(&session.id) {
         return Err(Error::SessionIdInvalid { agent: agent.name });
     }
+    let mut arguments = agent.resume.to_vec();
+    arguments.push(&session.id);
+    run(folder, agent, &arguments, wanted)
+}
+
+/// Without arguments, the agent begins a new session.
+pub fn run(
+    folder: &Path,
+    agent: &'static Agent,
+    arguments: &[&str],
+    wanted: Option<&str>,
+) -> Result<(), Error> {
     let program = locate_agent(agent).ok_or(Error::AgentMissing { name: agent.name })?;
     let (terminal, place) = find(wanted).ok_or(Error::TerminalMissing)?;
     let mut run: Vec<&OsStr> = vec![program.as_os_str()];
-    run.extend(agent.resume.iter().map(OsStr::new));
-    run.push(OsStr::new(&session.id));
+    run.extend(arguments.iter().map(OsStr::new));
 
     let failed = |error: std::io::Error| Error::LaunchFailed {
         name: terminal.name,
@@ -148,7 +159,7 @@ pub fn resume(folder: &Path, session: &Session, wanted: Option<&str>) -> Result<
         open
     } else {
         let mut command = Command::new(place);
-        command.args(arguments(terminal, folder, &run));
+        command.args(command_line(terminal, folder, &run));
         command
     };
     start(command.current_dir(folder), terminal.name)
@@ -166,7 +177,7 @@ fn is_plain(id: &str) -> bool {
 /// usable after the agent ends.
 const WRAP: &str = r#"PATH="$1:$PATH"; export PATH; shift; "$@"; exec "${SHELL:-sh}""#;
 
-fn arguments(terminal: &Terminal, folder: &Path, run: &[&OsStr]) -> Vec<OsString> {
+fn command_line(terminal: &Terminal, folder: &Path, run: &[&OsStr]) -> Vec<OsString> {
     let folder_text = folder.to_string_lossy();
     let mut arguments: Vec<OsString> = terminal
         .folder
@@ -232,7 +243,7 @@ mod tests {
     fn every_argument_stays_separate() {
         let run = ["/opt/bin/claude", "--resume", "id"].map(OsStr::new);
         for terminal in TERMINALS.iter().filter(|terminal| terminal.app.is_none()) {
-            let arguments = arguments(terminal, Path::new("/tmp/a b; $x"), &run);
+            let arguments = command_line(terminal, Path::new("/tmp/a b; $x"), &run);
             let end = &arguments[arguments.len() - 4..];
             assert_eq!(end, ["/opt/bin", "/opt/bin/claude", "--resume", "id"]);
         }

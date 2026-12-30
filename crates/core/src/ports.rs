@@ -104,6 +104,8 @@ pub trait Preferences: Send + Sync {
 pub struct Options {
     /// All that Codepick knows.
     pub agents: Vec<&'static Agent>,
+    /// Those that are installed.
+    pub installed: Vec<&'static Agent>,
     /// Those that are installed and can summarize.
     pub summarizers: Vec<&'static Agent>,
     /// Those that are installed.
@@ -134,6 +136,8 @@ pub trait Summarizer: Send + Sync {
 /// Starts other programs.
 pub trait Launcher: Send + Sync {
     fn open(&self, project: &Project, how: OpenIn) -> Result<(), Error>;
+    /// Begins a session in a terminal.
+    fn start(&self, project: &Project, agent: &'static Agent) -> Result<(), Error>;
     /// Goes on with a session in a terminal.
     fn resume(&self, project: &Project, session: &Session) -> Result<(), Error>;
 }

@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "helpers of tests")]
 
+mod agents;
 mod pictures;
 mod presence;
 mod settings;
@@ -34,6 +35,10 @@ struct Computer {
     /// By project, newest first.
     sessions: HashMap<&'static str, Vec<Session>>,
     resumed: Mutex<Vec<(String, String)>>,
+    /// Project and agent of each new session.
+    started: Mutex<Vec<(String, &'static str)>>,
+    no_agent: bool,
+    two_agents: bool,
     /// The agents' files have a format nobody knows.
     strange_sessions: bool,
     /// Projects whose repository cannot be read.
@@ -64,6 +69,11 @@ impl Preferences for Computer {
     fn options(&self) -> Options {
         Options {
             agents: vec![&AGENT],
+            installed: match (self.no_agent, self.two_agents) {
+                (true, _) => vec![],
+                (_, true) => vec![&AGENT, &OTHER],
+                _ => vec![&AGENT],
+            },
             summarizers: vec![&AGENT],
             terminals: [("one", "One"), ("two", "Two")]
                 .map(|(id, name)| Terminal { id, name })
@@ -294,6 +304,13 @@ static AGENT: Agent = Agent {
     resume: &["--resume"],
 };
 
+/// Cannot summarize.
+static OTHER: Agent = Agent {
+    id: "other",
+    name: "Other",
+    resume: &[],
+};
+
 /// `age` in seconds. A reply with a question mark at the end waits for an answer.
 fn session(id: &str, age: i64, ask: &str, reply: &str) -> Session {
     let mut session = Session::new(&AGENT, id, 0);
@@ -305,6 +322,15 @@ fn session(id: &str, age: i64, ask: &str, reply: &str) -> Session {
 }
 
 impl Launcher for Computer {
+    fn start(&self, project: &Project, agent: &'static Agent) -> Result<(), Error> {
+        if self.no_editor {
+            return Err(Error::TerminalMissing);
+        }
+        let started = (project.name.clone(), agent.id);
+        self.started.lock().unwrap().push(started);
+        Ok(())
+    }
+
     fn resume(&self, project: &Project, session: &Session) -> Result<(), Error> {
         if self.no_editor {
             return Err(Error::TerminalMissing);
@@ -436,6 +462,10 @@ impl<'a> Window<'a> {
 
     fn requests(&self) -> Vec<String> {
         self.computer.requests.lock().unwrap().clone()
+    }
+
+    fn started(&self) -> Vec<(String, &'static str)> {
+        self.computer.started.lock().unwrap().clone()
     }
 
     fn resumed(&self) -> Vec<(String, String)> {

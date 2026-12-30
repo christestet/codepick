@@ -9,6 +9,7 @@ use codepick_core::settings::{AGENT, AGENTS_OFF, SHORTCUT, TERMINAL};
 use codepick_core::{Change, Error, Options, Preferences, Settings};
 use rusqlite::{OpenFlags, params};
 
+use crate::programs::locate_agent;
 use crate::{autostart, catalog, discovery, notes, shortcut, summarizer, terminals};
 
 const TABLE: &str =
@@ -114,6 +115,9 @@ impl Preferences for SettingsFile {
     fn options(&self) -> Options {
         Options {
             agents: crate::agents().collect(),
+            installed: crate::agents()
+                .filter(|agent| locate_agent(agent).is_some())
+                .collect(),
             summarizers: summarizer::able().collect(),
             terminals: terminals::installed().collect(),
             shortcut: shortcut::is_possible(),

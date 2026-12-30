@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::Agent;
+
 /// As in the GTK app.
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+O";
 
@@ -10,7 +12,7 @@ pub struct Settings {
     /// The keys that call Codepick from anywhere, such as `Ctrl+Alt+O`. After an `@` may
     /// follow the place of the last key, for keyboards on which it differs from its letter.
     pub shortcut: Option<String>,
-    /// Id of the agent that summarizes; `None` takes the first one found.
+    /// Id of the agent for new sessions and summaries; `None` takes the first one found.
     pub agent: Option<String>,
     /// Id of the terminal; `None` takes the first one found.
     pub terminal: Option<String>,
@@ -122,7 +124,22 @@ impl Settings {
         }
     }
 
-    pub fn uses(&self, agent: &crate::Agent) -> bool {
+    /// The agent the user chose, or the first one of those that take part.
+    pub fn preferred(
+        &self,
+        agents: impl IntoIterator<Item = &'static Agent>,
+    ) -> Option<&'static Agent> {
+        let used: Vec<_> = agents
+            .into_iter()
+            .filter(|agent| self.uses(agent))
+            .collect();
+        used.iter()
+            .find(|agent| self.agent.as_deref() == Some(agent.id))
+            .or(used.first())
+            .copied()
+    }
+
+    pub fn uses(&self, agent: &Agent) -> bool {
         !self.agents_off.iter().any(|id| id == agent.id)
     }
 }
@@ -174,6 +191,28 @@ mod tests {
         assert_eq!(settings.agent, None);
         assert_eq!(settings.roots, [PathBuf::from("/my projects, all")]);
         assert!(!settings.from_sessions);
+    }
+
+    #[test]
+    fn the_preferred_agent_must_be_there_and_take_part() {
+        const fn agent(id: &'static str) -> Agent {
+            Agent {
+                id,
+                name: id,
+                resume: &[],
+            }
+        }
+        static AGENTS: [Agent; 2] = [agent("a"), agent("b")];
+        let preferred = |settings: &Settings| settings.preferred(&AGENTS).map(|agent| agent.id);
+        let mut settings = Settings::default();
+        assert_eq!(preferred(&settings), Some("a"));
+        settings.agent = Some("b".to_owned());
+        assert_eq!(preferred(&settings), Some("b"));
+        settings.agent = Some("gone".to_owned());
+        assert_eq!(preferred(&settings), Some("a"));
+        settings.agents_off = vec!["a".to_owned()];
+        assert_eq!(preferred(&settings), Some("b"));
+        assert_eq!(settings.preferred([]), None);
     }
 
     #[test]
