@@ -207,7 +207,7 @@ The first of these that is there (`Opener::choose` in `core/src/editor.rs`):
 1. what was chosen for the project, with Cmd+E or Ctrl+E,
 2. what was chosen for all projects, in the settings,
 3. the editor the project was last seen in,
-4. the first installed editor. Vim and nano that came with macOS do not count here, only if chosen.
+4. the first installed editor. Without any, Enter asks once and keeps the answer for all projects. Vim and nano that came with macOS do not count here, only if chosen.
 
 An agent can be chosen as well; Enter then begins a session. A choice that is no longer installed is not replaced in silence: opening says what is missing. Both choices are those of the GTK app (`ide` in the tables `projects` and `settings`). "Own program …" takes the name or the full path of any program, on macOS also of an app, without arguments; it is looked up before it is saved (`Launcher::find`). Only the GTK app can leave out editors (`ides_off`).
 
@@ -255,6 +255,12 @@ The packages are a preview next to the GTK app, not its replacement: `codepick-d
 - **Linux**: `build.sh` builds in Debian 12, so that the program also runs on newer systems, and `package.sh` packs. `try.sh fedora:latest` installs the package in a fresh system, without what it only recommends, and opens the window there. Wayland and Vulkan are loaded while running, so `ldd` does not name them: `nfpm.yaml` has to.
 - **macOS**: `dmg.sh` puts `Codepick.app` into a disk image. The app is signed without a certificate, so other Macs refuse it until the user allows it in the system settings under Privacy & Security. Passing it on properly needs an Apple developer account: a "Developer ID Application" certificate, signing with `--options runtime --timestamp`, and `notarytool`.
 - **Licenses**: `notices.py` collects those of all libraries that are linked in. A library without one stops the build.
+
+## What costs time and memory
+
+- **Git** is the expensive part, with a few processes for each project. `ProjectStore::reload` looks at everything again and is meant for the moment the window is called. After a change of Codepick itself, such as a pin or a note, `relist` is enough: it only looks at projects it does not know yet.
+- **Transcripts** can be longer than all else in memory, so `records::read` holds one line at a time.
+- `--measure-start` prints how long the window and the list take.
 
 ## Still missing compared to the GTK app
 

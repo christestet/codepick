@@ -44,7 +44,7 @@ pub fn examine(services: &Services) -> Report {
     let opener = services.preferences.settings().opener;
     let opener = opener
         .as_deref()
-        .unwrap_or("the editor a project was last seen in");
+        .unwrap_or("the editor a project was last seen in, else the first one, else it asks");
     report.line(format_args!("enter     {opener}"));
     for agent in codepick_system::agents() {
         let place = codepick_system::locate_agent(agent);

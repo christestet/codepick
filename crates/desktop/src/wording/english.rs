@@ -138,6 +138,7 @@ texts_and_english! {
         add_project: "Add project …";
         add: "Add";
         added: "Added";
+        ask_opener: "What shall open projects? The settings can change it.";
         name_opener: "Own program …";
         own_command: "Own program for Enter";
         program: "Program";

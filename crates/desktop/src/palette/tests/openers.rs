@@ -141,3 +141,74 @@ fn all_projects_can_have_a_program_of_the_users(cx: &mut TestAppContext) {
     let opener = window.computer.settings().opener;
     assert_eq!(opener.as_deref(), Some("agent:agent"));
 }
+
+#[gpui::test]
+fn without_any_editor_enter_asks_once_what_to_use(cx: &mut TestAppContext) {
+    let computer = Computer {
+        no_editors: true,
+        ..three()
+    };
+    let mut window = Window::open(computer, cx);
+    window.press("down enter");
+    let notice = window.notice().unwrap();
+    assert!(notice.starts_with("What shall open"), "{notice}");
+    assert!(window.openers().is_empty());
+    // Changing one's mind changes nothing.
+    window.press("escape");
+    assert_eq!(window.computer.settings().opener, None);
+    // Agent, own program
+    window.press("enter");
+    window.press("enter");
+    assert_eq!(window.openers(), ["agent:agent"]);
+    assert_eq!(window.opened()[0].0, "signal");
+    window.press("up enter");
+    assert_eq!(window.openers(), ["agent:agent", "agent:agent"]);
+}
+
+#[gpui::test]
+fn without_any_editor_a_program_can_be_named(cx: &mut TestAppContext) {
+    let computer = Computer {
+        no_editors: true,
+        ..three()
+    };
+    let mut window = Window::open(computer, cx);
+    window.press("enter");
+    window.press("up enter");
+    window.write("my-editor");
+    window.press("enter");
+    assert_eq!(window.openers(), ["/opt/my-editor"]);
+    let opener = window.computer.settings().opener;
+    assert_eq!(opener.as_deref(), Some("/opt/my-editor"));
+}
+
+#[gpui::test]
+fn only_what_can_have_changed_is_looked_at_again(cx: &mut TestAppContext) {
+    let mut window = Window::open(three(), cx);
+    let looks = |window: &Window| {
+        let inspected = window.computer.inspected.lock().unwrap();
+        ["atlas", "signal", "notes", "garden"].map(|name| inspected.get(name).copied())
+    };
+    let all = |times| [Some(times), Some(times), Some(times), None];
+    let first = looks(&window)[0].unwrap();
+    assert_eq!(looks(&window), all(first));
+    window.press("secondary-p");
+    window.press("secondary-e");
+    window.press("down enter");
+    assert_eq!(looks(&window), all(first));
+    window.press("secondary-d");
+    window.answer_dialog(Some("/else/garden"));
+    assert_eq!(
+        looks(&window),
+        [Some(first), Some(first), Some(first), Some(1)]
+    );
+    let store = window
+        .palette
+        .read_with(window.cx, |palette, _| palette.store.clone());
+    // The window is called again. Even if the list changes meanwhile, nothing is left out.
+    store.update(window.cx, |store, cx| {
+        store.reload(cx);
+        store.relist(cx);
+    });
+    window.cx.run_until_parked();
+    assert_eq!(looks(&window)[..3], all(first + 1)[..3]);
+}

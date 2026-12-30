@@ -210,7 +210,7 @@ mod tests {
             name: "x".into(),
             editor: "code".into(),
             own_opener: None,
-            opener: codepick_core::Opener::default(),
+            opener: None,
             kind: codepick_core::Kind::Folder,
             section: codepick_core::Section::Recent,
         };

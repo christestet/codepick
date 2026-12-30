@@ -95,6 +95,15 @@ impl SettingsStore {
         preferred.into_iter().chain(others).collect()
     }
 
+    /// What the user chose to open all projects with.
+    pub fn opener(&self) -> Option<Opener> {
+        Opener::named(
+            self.settings.opener.as_deref()?,
+            &self.settings,
+            &self.options.agents,
+        )
+    }
+
     /// What projects can be opened with. The `chosen` one is always there, even if it is not
     /// installed any more.
     pub fn openers(&self, chosen: Option<&str>) -> Vec<Opener> {

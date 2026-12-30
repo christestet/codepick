@@ -65,7 +65,7 @@ fn pictures() {
                         "sessions" => {
                             palette.show_sessions(palette.selected().unwrap(), window, cx)
                         }
-                        "command" => palette.name_opener(palette.selected(), window, cx),
+                        "command" => palette.name_opener_of_selected(window, cx),
                         "openers" => palette.choose_opener(window, cx),
                         "note" => palette.show_note(palette.selected().unwrap(), window, cx),
                         "settings" | "sending" => palette.show_settings(window, cx),

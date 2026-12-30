@@ -29,6 +29,8 @@ actions!(
         AddProject,
         /// Asks for a program of one's own.
         NameOpener,
+        /// The same for all projects, to open the selected one with it.
+        NameOpenerForAll,
         /// Asks what Enter shall open the selected project with.
         ChooseOpener,
         /// Begins a session with the preferred agent.
@@ -87,6 +89,11 @@ pub struct StartCertainAgent(pub &'static str);
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = codepick, no_json)]
 pub struct UseOpener(pub Option<String>);
+
+/// Opens the selected project with this, and from now on all that have nothing of their own.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = codepick, no_json)]
+pub struct OpenAllWith(pub String);
 
 /// Results that have a number key.
 pub const NUMBERED: usize = NUMBER_KEYS.len();

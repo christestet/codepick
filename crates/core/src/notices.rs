@@ -212,7 +212,7 @@ mod tests {
     use super::*;
     use crate::git::{Commit, Status};
     use crate::memo::Progress;
-    use crate::{Agent, Change, Opener, ProjectState, Section, project};
+    use crate::{Agent, Change, ProjectState, Section, project};
 
     static AGENT: Agent = Agent {
         id: "agent",
@@ -270,7 +270,7 @@ mod tests {
                 name: name.to_owned(),
                 editor: "code".to_owned(),
                 own_opener: None,
-                opener: Opener::default(),
+                opener: None,
                 kind: project::Kind::Folder,
                 section: Section::Recent,
             },

@@ -276,6 +276,7 @@ fn error(error: &Error) -> String {
     match error {
         Error::EditorMissing { name } => (texts.missing)(name),
         Error::AgentMissing { name } => (texts.missing)(name),
+        Error::OpenerMissing => texts.ask_opener.to_owned(),
         Error::ProgramUnknown { command } => (texts.program_unknown)(command),
         Error::LaunchFailed { name, reason } => (texts.not_started)(name, reason),
         Error::HistoryUnreadable { editor, .. } => (texts.history_unreadable)(editor),
