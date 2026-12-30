@@ -6,6 +6,7 @@ mod assets;
 mod doctor;
 mod logging;
 mod palette;
+mod presence;
 mod store;
 mod theme;
 mod trace;
@@ -13,7 +14,11 @@ mod ui;
 mod wording;
 
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Instant, UNIX_EPOCH};
+
+use codepick_system::Claim;
+
+use crate::trace::Operation;
 
 fn main() -> ExitCode {
     let start = Instant::now();
@@ -53,6 +58,27 @@ fn main() -> ExitCode {
         os = std::env::consts::OS,
         "starting"
     );
-    app::run(app::Options { measure });
+    if let Some(start) = measure {
+        app::measure(start);
+        return ExitCode::SUCCESS;
+    }
+    let operation = Operation::start("claim");
+    let claim = operation.run(|| codepick_system::claim(&build()));
+    match operation.finish(claim) {
+        Ok(Claim::Called) => tracing::info!("the one that runs shows its window"),
+        Ok(Claim::First(instance)) => app::run(instance),
+        // Better one too many than none.
+        Err(failure) => app::run_alone(failure),
+    }
     ExitCode::SUCCESS
+}
+
+/// Differs after an update, so that the new program replaces the old one in the background.
+fn build() -> String {
+    let changed = std::env::current_exe()
+        .and_then(|path| path.metadata()?.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+    let changed = changed.map_or(0, |time| time.as_millis());
+    format!("{} {changed}", env!("CODEPICK_VERSION"))
 }

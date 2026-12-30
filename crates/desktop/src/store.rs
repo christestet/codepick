@@ -1,5 +1,7 @@
 //! The projects and their state, shared by all views.
 
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -101,6 +103,8 @@ pub enum StoreEvent {
     /// Only the state of projects changed, the list is the same.
     StateChanged,
     Failed(Failure),
+    /// The agent is done with this project; without a briefing, it failed.
+    Summarized(PathBuf, Option<Box<Briefing>>),
 }
 
 /// A briefing and what comes with it.
@@ -114,6 +118,8 @@ pub struct ProjectStore {
     services: Services,
     items: Vec<Item>,
     loaded: bool,
+    /// Projects an agent is summarizing.
+    summarizing: HashSet<PathBuf>,
     /// Replacing them cancels the run before.
     refresh: Task<()>,
     talks: Task<()>,
@@ -127,6 +133,7 @@ impl ProjectStore {
             services,
             items: Vec::new(),
             loaded: false,
+            summarizing: HashSet::new(),
             refresh: Task::ready(()),
             talks: Task::ready(()),
         };
@@ -334,20 +341,30 @@ impl ProjectStore {
         })
     }
 
-    /// Has the agent summarize exactly these facts, and keeps the result.
+    pub fn is_summarizing(&self, project: &Path) -> bool {
+        self.summarizing.contains(project)
+    }
+
+    /// Has the agent summarize exactly these facts, and keeps the result. Goes on without a
+    /// window; [`StoreEvent::Summarized`] tells whoever is there how it ended.
     pub fn summarize(
-        &self,
+        &mut self,
         mut briefing: Briefing,
         agent: &'static Agent,
-        cx: &App,
-    ) -> Task<Result<Briefing, Failure>> {
-        let operation = Operation::start("summarize").on(briefing.path.display());
+        cx: &mut Context<Self>,
+    ) {
+        let path = briefing.path.clone();
+        // One at a time: it costs the user's quota.
+        if !self.summarizing.insert(path.clone()) {
+            return;
+        }
+        let operation = Operation::start("summarize").on(path.display());
         let Services {
             summarizer,
             notebook,
             ..
         } = self.services.clone();
-        cx.background_spawn(async move {
+        let summarizing = cx.background_spawn(async move {
             let result = operation.run(|| -> Result<Briefing, Error> {
                 let request = briefing.request(wording::LANGUAGE);
                 // What is sent leaves a trace here, but not its contents.
@@ -360,7 +377,27 @@ impl ProjectStore {
                 Ok(briefing)
             });
             operation.finish(result)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = summarizing.await;
+            // An error only means that the program ends.
+            this.update(cx, |this, cx| {
+                this.summarizing.remove(&path);
+                let briefing = match result {
+                    Ok(briefing) => {
+                        this.reload(cx);
+                        Some(Box::new(briefing))
+                    }
+                    Err(failure) => {
+                        cx.emit(StoreEvent::Failed(failure));
+                        None
+                    }
+                };
+                cx.emit(StoreEvent::Summarized(path, briefing));
+            })
+            .ok();
         })
+        .detach();
     }
 
     /// From now on only commits after this one need a look.

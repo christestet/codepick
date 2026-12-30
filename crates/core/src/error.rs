@@ -41,6 +41,12 @@ pub enum Error {
     SummaryFailed { agent: &'static str, reason: String },
     #[error("the answer of {agent} is no summary")]
     SummaryInvalid { agent: &'static str },
+    #[error("cannot tell whether Codepick runs already: {reason}")]
+    InstanceUnclear { reason: String },
+    #[error("{keys} is no shortcut: {reason}")]
+    ShortcutInvalid { keys: String, reason: String },
+    #[error("cannot listen for {keys}: {reason}")]
+    ShortcutUnavailable { keys: String, reason: String },
     #[error("cannot run git: {reason}")]
     GitUnavailable { reason: String },
     /// `command` is the Git subcommand.
@@ -69,6 +75,9 @@ impl Error {
             Self::SummarizerMissing => "summarizer_missing",
             Self::SummaryFailed { .. } => "summary_failed",
             Self::SummaryInvalid { .. } => "summary_invalid",
+            Self::InstanceUnclear { .. } => "instance_unclear",
+            Self::ShortcutInvalid { .. } => "shortcut_invalid",
+            Self::ShortcutUnavailable { .. } => "shortcut_unavailable",
             Self::GitUnavailable { .. } => "git_unavailable",
             Self::GitFailed { .. } => "git_failed",
         }

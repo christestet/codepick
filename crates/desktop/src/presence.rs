@@ -1,0 +1,138 @@
+//! When the window is there. Codepick stays in the background after its window has closed,
+//! so that it is back at once and a summary under way is not lost.
+
+use codepick_system::Call;
+use gpui::{App, Context, DismissEvent, Entity, Subscription, Task, WindowHandle};
+
+use crate::app;
+use crate::palette::Palette;
+use crate::store::ProjectStore;
+use crate::trace::Failure;
+use crate::wording;
+
+/// What Codepick is asked for from outside its window.
+#[derive(Debug)]
+pub enum Wish {
+    /// The keys that work everywhere: brings the window, or closes it if it is in front.
+    Shortcut,
+    /// Another start of the program.
+    Call(Call),
+    /// Its icon was clicked.
+    Reopen,
+}
+
+pub struct Presence {
+    store: Entity<ProjectStore>,
+    window: Option<WindowHandle<Palette>>,
+    /// While a window is on its way.
+    opening: Option<Task<()>>,
+    /// What to do once the window has closed: hide or quit.
+    closed: fn(&mut App),
+    /// Something that went wrong before there was a window to say so.
+    failure: Option<Failure>,
+    /// The first window shows what the store is reading already.
+    seen: bool,
+    dismissal: Option<Subscription>,
+}
+
+impl Presence {
+    pub fn new(
+        store: Entity<ProjectStore>,
+        failure: Option<Failure>,
+        closed: fn(&mut App),
+    ) -> Self {
+        Self {
+            store,
+            window: None,
+            opening: None,
+            closed,
+            failure,
+            seen: false,
+            dismissal: None,
+        }
+    }
+
+    pub fn fulfil(&mut self, wish: Wish, cx: &mut Context<Self>) {
+        tracing::info!(?wish, "called");
+        match wish {
+            Wish::Shortcut if self.is_in_front(cx) => self.close(cx),
+            Wish::Shortcut | Wish::Reopen => self.show(None, cx),
+            Wish::Call(Call::Show { token }) => self.show(token, cx),
+            Wish::Call(Call::Leave) => cx.quit(),
+        }
+    }
+
+    fn is_in_front(&self, cx: &mut Context<Self>) -> bool {
+        self.window.is_some_and(|window| {
+            window
+                .update(cx, |_, window, _| window.is_window_active())
+                .unwrap_or(false)
+        })
+    }
+
+    /// `token` lets the window take the focus on Wayland.
+    pub fn show(&mut self, token: Option<String>, cx: &mut Context<Self>) {
+        if self.opening.is_some() {
+            return;
+        }
+        // An error means that the desktop has closed it.
+        let raised = self.window.is_some_and(|window| {
+            let raised = window.update(cx, |_, window, _| window.activate_window());
+            raised.is_ok()
+        });
+        if raised {
+            cx.activate(true);
+            return;
+        }
+        // What is known is shown at once, and looked at again meanwhile.
+        if self.seen {
+            self.store.update(cx, |store, cx| store.reload(cx));
+        }
+        self.seen = true;
+        let store = self.store.clone();
+        self.opening = Some(cx.spawn(async move |this, cx| {
+            app::connect(token, cx).await;
+            let opening = cx.update(|cx| app::open_window(store, cx));
+            let opened = opening.await;
+            this.update(cx, |this, cx| {
+                this.opening = None;
+                match opened {
+                    Ok(window) => this.opened(window, cx),
+                    Err(error) => {
+                        tracing::error!(code = "no_window", "{error:#}");
+                        eprintln!("codepick: cannot open a window: {error:#}");
+                        // Nobody could see or end it.
+                        cx.quit();
+                    }
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn opened(&mut self, window: WindowHandle<Palette>, cx: &mut Context<Self>) {
+        self.window = Some(window);
+        let failure = self.failure.take();
+        let palette = window.update(cx, |palette, _, cx| {
+            if let Some(failure) = &failure {
+                palette.tell(wording::failure(failure), cx);
+            }
+            cx.entity()
+        });
+        self.dismissal = palette
+            .ok()
+            .map(|palette| cx.subscribe(&palette, |this, _, _: &DismissEvent, cx| this.close(cx)));
+        cx.activate(true);
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if let Some(window) = self.window.take() {
+            // An error means that it is closed already.
+            window
+                .update(cx, |_, window, _| window.remove_window())
+                .ok();
+        }
+        self.dismissal = None;
+        (self.closed)(cx);
+    }
+}

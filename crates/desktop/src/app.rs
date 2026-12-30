@@ -4,48 +4,149 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use codepick_system::{
-    AgentSummarizer, AgentTranscripts, GitInspector, NoteFiles, ProgramLauncher, VsCodeCatalog,
+    AgentSummarizer, AgentTranscripts, GitInspector, Instance, NoteFiles, ProgramLauncher,
+    Shortcut, VsCodeCatalog,
 };
+use futures::StreamExt;
+use futures::channel::mpsc::{self, UnboundedSender};
 use gpui::{
-    App, Bounds, Entity, Focusable, QuitMode, Size, Task, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowDecorations, WindowHandle, WindowOptions, prelude::*, px, size,
+    App, Application, AsyncApp, Bounds, Entity, Focusable, QuitMode, Size, Task, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
+    prelude::*, px, size,
 };
 
 use crate::actions::{Quit, bind_keys};
 use crate::assets::Assets;
 use crate::palette::Palette;
+use crate::presence::{Presence, Wish};
 use crate::store::{ProjectStore, Services, StoreEvent};
 use crate::theme::Theme;
+use crate::trace::{Failure, Operation};
 
 /// Matches the desktop entry, so that the shell shows name and icon.
 const APP_ID: &str = "io.codepick.Launcher";
 const WINDOW: Size<gpui::Pixels> = size(px(720.), px(640.));
 
-pub struct Options {
-    /// When the program started, to measure until the window is there and quit.
-    pub measure: Option<Instant>,
+/// The one Codepick of this user: stays in the background and comes when called.
+pub fn run(instance: Instance) {
+    let application = application(QuitMode::Explicit);
+    let (wishes, mut wished) = mpsc::unbounded();
+    let reopened = wishes.clone();
+    application.on_reopen(move |_| {
+        reopened.unbounded_send(Wish::Reopen).ok();
+    });
+    application.run(move |cx| {
+        init(cx);
+        let called = wishes.clone();
+        // Sending fails only while the program ends; the same goes for the others.
+        instance.listen(move |call| {
+            called.unbounded_send(Wish::Call(call)).ok();
+        });
+        let (shortcut, failure) = listen_for_shortcut(wishes);
+        let presence = present(failure, leave, cx);
+        cx.spawn(async move |cx| {
+            // Works as long as it is kept.
+            let _shortcut = shortcut;
+            while let Some(wish) = wished.next().await {
+                presence.update(cx, |presence, cx| presence.fulfil(wish, cx));
+            }
+        })
+        .detach();
+    });
 }
 
-pub fn run(options: Options) {
+/// Without knowing whether there is another one: a window that ends the program.
+pub fn run_alone(failure: Failure) {
+    application(QuitMode::LastWindowClosed).run(move |cx| {
+        init(cx);
+        let presence = present(Some(failure), |cx| cx.quit(), cx);
+        // Keeps it alive.
+        cx.on_app_quit(move |_| {
+            let _presence = &presence;
+            async {}
+        })
+        .detach();
+    });
+}
+
+/// Opens a window, prints how long it and the first projects took, and quits.
+pub fn measure(start: Instant) {
+    application(QuitMode::LastWindowClosed).run(move |cx| {
+        init(cx);
+        let store = cx.new(|cx| ProjectStore::new(services(), cx));
+        let opening = open_window(store.clone(), cx);
+        cx.spawn(async move |cx| {
+            let window = opening.await?;
+            window.update(cx, |_, window, cx| report_start(start, &store, window, cx))
+        })
+        .detach_and_log_err(cx);
+        cx.activate(true);
+    });
+}
+
+fn application(quit_mode: QuitMode) -> Application {
     gpui_platform::application()
         .with_assets(Assets)
-        .with_quit_mode(QuitMode::LastWindowClosed)
-        .run(move |cx| {
-            init(cx);
-            // Starts reading before the window exists.
-            let store = cx.new(|cx| ProjectStore::new(services(), cx));
-            let opening = open_window(store, options.measure, cx);
-            cx.spawn(async move |cx| {
-                let Err(error) = opening.await else {
-                    return;
-                };
-                tracing::error!(code = "no_window", "{error:#}");
-                eprintln!("codepick: cannot open a window: {error:#}");
-                cx.update(|cx| cx.quit());
-            })
-            .detach();
-            cx.activate(true);
-        });
+        .with_quit_mode(quit_mode)
+}
+
+fn present(failure: Option<Failure>, closed: fn(&mut App), cx: &mut App) -> Entity<Presence> {
+    // Starts reading before the window exists.
+    let store = cx.new(|cx| ProjectStore::new(services(), cx));
+    let presence = cx.new(|_| Presence::new(store, failure, closed));
+    presence.update(cx, |presence, cx| presence.show(None, cx));
+    presence
+}
+
+fn listen_for_shortcut(wishes: UnboundedSender<Wish>) -> (Option<Shortcut>, Option<Failure>) {
+    let Some(keys) = codepick_system::shortcut_keys() else {
+        return (None, None);
+    };
+    if !codepick_system::shortcut_is_possible() {
+        tracing::info!("shortcuts are left to the desktop");
+        return (None, None);
+    }
+    let operation = Operation::start("shortcut");
+    let shortcut = operation.run(|| {
+        codepick_system::listen_for(&keys, move || {
+            wishes.unbounded_send(Wish::Shortcut).ok();
+        })
+    });
+    match operation.finish(shortcut) {
+        Ok(shortcut) => (Some(shortcut), None),
+        Err(failure) => (None, Some(failure)),
+    }
+}
+
+/// Goes to the background.
+fn leave(cx: &mut App) {
+    // The program used before gets the focus back.
+    #[cfg(target_os = "macos")]
+    cx.hide();
+    // Only a new connection can bring the token with which a window gets the focus.
+    #[cfg(target_os = "linux")]
+    cx.request_windowing(gpui::WindowingRequest::Headless)
+        .detach_and_log_err(cx);
+}
+
+/// Undoes [`leave`]. An error means that there is a connection, as at the start.
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(unused_variables, clippy::unused_async, reason = "only Linux connects")
+)]
+pub async fn connect(token: Option<String>, cx: &mut AsyncApp) {
+    #[cfg(target_os = "linux")]
+    {
+        let environment = gpui::GraphicalEnvironment {
+            activation_token: token,
+            ..gpui::GraphicalEnvironment::detect()
+        };
+        let request = gpui::WindowingRequest::Windowed(environment);
+        let connecting = cx.update(|cx| cx.request_windowing(request));
+        if let Err(error) = connecting.await {
+            tracing::debug!("not connected anew: {error:#}");
+        }
+    }
 }
 
 /// What every window and every test needs.
@@ -75,9 +176,8 @@ pub fn services() -> Services {
     }
 }
 
-fn open_window(
+pub fn open_window(
     store: Entity<ProjectStore>,
-    measure: Option<Instant>,
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<Palette>>> {
     let options = WindowOptions {
@@ -100,16 +200,12 @@ fn open_window(
         window
             .observe_window_appearance(|window, cx| Theme::install(window.appearance(), cx))
             .detach();
-        if let Some(start) = measure {
-            report_start(start, &store, window, cx);
-        }
         let palette = cx.new(|cx| Palette::new(store, window, cx));
         palette.focus_handle(cx).focus(window, cx);
         palette
     })
 }
 
-/// Prints how long the window and the first projects took, then quits.
 fn report_start(start: Instant, store: &Entity<ProjectStore>, window: &mut Window, cx: &mut App) {
     window.on_next_frame(move |_, _| {
         println!("window {} ms", start.elapsed().as_millis());
