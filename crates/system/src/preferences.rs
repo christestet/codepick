@@ -10,9 +10,7 @@ use codepick_core::{Change, Error, Options, Preferences, Settings};
 use rusqlite::{OpenFlags, params};
 
 use crate::programs::locate_agent;
-use crate::{
-    autostart, catalog, discovery, editors, notes, programs, shortcut, summarizer, terminals,
-};
+use crate::{autostart, catalog, discovery, editors, notes, programs, summarizer, terminals};
 
 const TABLE: &str =
     "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)";
@@ -128,7 +126,7 @@ impl Preferences for SettingsFile {
             summarizers: summarizer::able().collect(),
             editors: editors::installed().collect(),
             terminals: terminals::installed().collect(),
-            shortcut: shortcut::is_possible(),
+            shortcut: programs::shortcut_is_possible(),
             starts_at_login: autostart::is_on(),
             notices: programs::shows_notices(),
             folders: self.folders(env::home_dir().as_deref()),

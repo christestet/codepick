@@ -1,18 +1,8 @@
 //! The keys that call Codepick from anywhere.
 
-use std::env;
-
 use codepick_core::Error;
 use global_hotkey::hotkey::{HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-
-/// Wayland leaves such keys to the desktop: there the user binds them to this program. Its
-/// X11 emulation would accept them, but only deliver them while an X11 window has the focus.
-pub fn is_possible() -> bool {
-    !cfg!(any(target_os = "linux", target_os = "freebsd"))
-        || (env::var_os("WAYLAND_DISPLAY").is_none_or(|name| name.is_empty())
-            && env::var_os("DISPLAY").is_some())
-}
 
 /// Listens until dropped. All of it belongs on the main thread, and there can be only one.
 pub struct Shortcut {

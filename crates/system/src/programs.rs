@@ -102,6 +102,16 @@ pub fn shows_notices() -> bool {
             .is_ok_and(|path| path.to_string_lossy().contains(".app/Contents/"))
 }
 
+/// Whether Codepick may listen for keys from anywhere.
+///
+/// Wayland leaves such keys to the desktop: there the user binds them to this program. Its
+/// X11 emulation would accept them, but only deliver them while an X11 window has the focus.
+pub fn shortcut_is_possible() -> bool {
+    !cfg!(any(target_os = "linux", target_os = "freebsd"))
+        || (env::var_os("WAYLAND_DISPLAY").is_none_or(|name| name.is_empty())
+            && env::var_os("DISPLAY").is_some())
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

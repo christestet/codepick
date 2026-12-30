@@ -20,8 +20,8 @@ use codepick_core::git::{Commit, Status};
 use codepick_core::{
     Agent, Briefing, Catalog, Change, Claim, Continuation, EditorHistory, Error, History,
     Inspector, Kind, Latest, Launcher, Listing, Memo, Note, Notebook, Notes, OpenIn, Opener,
-    Options, Preferences, Project, ProjectState, Searched, Section, Session, Settings, Summarizer,
-    Summary, Terminal, Transcripts,
+    Options, Preferences, Project, ProjectState, Searched, Section, Services, Session, Settings,
+    Summarizer, Summary, Terminal, Transcripts,
 };
 use codepick_system::TrayTexts;
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
@@ -29,7 +29,7 @@ use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
 use super::{PageView, Palette};
 use crate::app;
 use crate::settings::{Keys, SettingsStore, TrayIcon};
-use crate::store::{Inspection, ProjectStore, Services, unix_now};
+use crate::store::{Inspection, ProjectStore, unix_now};
 
 /// Everything outside the window, and what the window did to it.
 #[derive(Default)]

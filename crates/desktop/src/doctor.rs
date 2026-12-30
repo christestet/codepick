@@ -6,10 +6,12 @@ use std::time::Instant;
 
 use codepick_core::editor::EDITORS;
 use codepick_core::git::Commit;
-use codepick_core::{Briefing, Continuation, Error, Latest, Project, ProjectState, Section};
+use codepick_core::{
+    Briefing, Continuation, Error, Latest, Project, ProjectState, Section, Services,
+};
 
 use crate::logging;
-use crate::store::{Services, unix_now};
+use crate::store::unix_now;
 use crate::trace::{Failure, Operation};
 use crate::wording;
 

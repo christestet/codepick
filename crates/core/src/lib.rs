@@ -15,6 +15,7 @@ pub mod ports;
 pub mod project;
 pub mod resume;
 pub mod search;
+pub mod services;
 pub mod session;
 pub mod settings;
 pub mod state;
@@ -30,6 +31,7 @@ pub use ports::{
 };
 pub use project::{Kind, Project, Section};
 pub use resume::Continuation;
+pub use services::Services;
 pub use session::{Agent, Session};
 pub use settings::{Change, Settings};
 pub use state::{Level, ProjectState};

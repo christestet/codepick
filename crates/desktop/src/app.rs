@@ -1,13 +1,9 @@
 //! Puts the program together: services, theme, keys and the window.
 
-use std::sync::Arc;
 use std::time::Instant;
 
-use codepick_core::Preferences;
-use codepick_system::{
-    AgentSummarizer, AgentTranscripts, Choices, EditorContext, GitInspector, Instance, NoteFiles,
-    ProgramLauncher, ProjectCatalog, SettingsFile, Shortcut, Tray, TrayLook,
-};
+use codepick_core::Services;
+use codepick_system::{Instance, Shortcut, Tray, TrayLook};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{
@@ -21,7 +17,7 @@ use crate::assets::{Assets, TRAY};
 use crate::palette::Palette;
 use crate::presence::{Presence, Wish};
 use crate::settings::{Keys, SettingsStore, TrayIcon};
-use crate::store::{ProjectStore, Services, StoreEvent};
+use crate::store::{ProjectStore, StoreEvent};
 use crate::theme::Theme;
 use crate::trace::Failure;
 use crate::watch::{Pace, Watch};
@@ -235,21 +231,12 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
+/// The real ones, and the language the user reads.
 pub fn services() -> Services {
-    let choices = Choices::default();
-    let preferences = Arc::new(SettingsFile::new(choices.clone()));
-    wording::speak(choices.get().language.as_deref(), &preferences.languages());
-    let transcripts = Arc::new(AgentTranscripts::new(choices.clone()));
-    Services {
-        catalog: Arc::new(ProjectCatalog::new(transcripts.clone(), choices.clone())),
-        inspector: Arc::new(GitInspector),
-        launcher: Arc::new(ProgramLauncher::new(choices.clone())),
-        transcripts,
-        notebook: Arc::new(NoteFiles::new()),
-        summarizer: Arc::new(AgentSummarizer::new(choices)),
-        preferences,
-        history: Arc::new(EditorContext),
-    }
+    let services = codepick_system::services();
+    let language = services.preferences.settings().language;
+    wording::speak(language.as_deref(), &services.preferences.languages());
+    services
 }
 
 pub fn open_window(

@@ -23,6 +23,7 @@ check: check-desktop check-backend
 check-desktop:
 	cargo fmt --all --check
 	cargo clippy --locked --workspace --all-targets -- -D warnings
+	cargo clippy --locked -p codepick-system -- -D warnings # without its feature "desktop"
 	cargo test --locked --workspace --no-fail-fast -- --include-ignored
 
 check-backend:

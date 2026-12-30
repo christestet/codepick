@@ -8,8 +8,9 @@
 
 Everything is Rust. The core decides, the front end shows. `codepick-core` knows neither
 the window nor the computer: no files, no processes, no clock. Whatever has to touch the
-computer is a trait in `ports`, implemented by `codepick-system`; `desktop/src/app.rs` is
-the only place that plugs the real adapters in. A new agent or editor is one file in
+computer is a trait in `ports`, implemented by `codepick-system`. `Services` in the core holds
+them all and puts their answers together; `services()` in `codepick-system` is the only place
+that plugs the real adapters in. A new agent or editor is one file in
 `crates/system/src/agents/` or an entry in `crates/core/src/editor.rs`.
 
 Details of the window, its adapters and its error trails are in

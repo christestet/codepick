@@ -8,7 +8,9 @@ crates/system    the adapters: Git, the VS Code history, starting editors, askin
 crates/desktop   the window, the keys, the log
 ```
 
-Each crate may only use the ones above it. `core/src/ports.rs` holds the interfaces between them, `desktop/src/app.rs` is the only place that plugs the real adapters in. The tests plug in others.
+Each crate may only use the ones above it. `core/src/ports.rs` holds the interfaces between them, `services()` in `system/src/lib.rs` is the only place that plugs the real adapters in. The tests plug in others.
+
+The shortcut and the icon in `system` are behind its feature `desktop`, so that a program without a window does not link them.
 
 Inside `system`, everything about one coding agent is one file in `agents/`, see [below](#coding-agents).
 

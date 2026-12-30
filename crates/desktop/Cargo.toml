@@ -11,7 +11,7 @@ build = "build.rs"
 [dependencies]
 anyhow = "1"
 codepick-core.workspace = true
-codepick-system.workspace = true
+codepick-system = { workspace = true, features = ["desktop"] }
 futures = "0.3"
 # These belong together: gpui-base pins the GPUI version it was built for.
 gpui = "0.3"
