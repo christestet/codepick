@@ -23,6 +23,25 @@ pub const COPY_PATH: &str = "Copy path";
 pub const ACTIONS: &str = "Actions";
 pub const CLOSE: &str = "Close";
 pub const BACK: &str = "Back";
+pub const SETTINGS: &str = "Settings";
+pub const GENERAL: &str = "General";
+pub const SHORTCUT: &str = "Shortcut everywhere";
+pub const SHORTCUT_HINT: &str = "Calls Codepick from any program";
+pub const SHORTCUT_OF_DESKTOP: &str =
+    "Wayland leaves this to the desktop: bind a key to codepick-desktop there";
+pub const CHANGE_KEYS: &str = "Other shortcut";
+pub const PRESS_KEYS: &str = "Press the new keys, or Esc …";
+pub const START_AT_LOGIN: &str = "Start at login";
+pub const START_AT_LOGIN_HINT: &str = "In the background, without a window";
+pub const AGENTS: &str = "Coding agents";
+pub const SUMMARIES_BY: &str = "Summaries by";
+pub const SUMMARIES_BY_HINT: &str = "Only when you ask for one";
+pub const TERMINAL: &str = "Terminal";
+pub const TERMINAL_HINT: &str = "In which sessions are continued";
+pub const AGENTS_USED: &str = "Show sessions of";
+pub const AUTOMATIC: &str = "Automatic";
+pub const ON: &str = "On";
+pub const OFF: &str = "Off";
 pub const QUIT: &str = "Quit Codepick";
 pub const SESSIONS: &str = "Agent sessions";
 pub const BRIEFING: &str = "Briefing";
@@ -190,6 +209,7 @@ fn error(error: &Error) -> String {
         Error::SessionIdInvalid { agent } => {
             format!("This session of {agent} cannot be continued")
         }
+        Error::AutostartFailed { .. } => "Starting at login could not be changed".to_owned(),
         Error::InstanceUnclear { .. } => "Codepick cannot stay in the background".to_owned(),
         Error::ShortcutInvalid { keys, .. } => format!("“{keys}” cannot be a shortcut"),
         Error::ShortcutUnavailable { keys, .. } => {

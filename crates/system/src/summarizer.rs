@@ -1,34 +1,41 @@
-use std::env;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
 use codepick_core::{Agent, Error, Summarizer};
 
-use crate::agents::{agents, is_wanted, summarize_arguments};
+use crate::Choices;
+use crate::agents::{agents, summarize_arguments};
 use crate::process::{Failure, converse, quiet};
 use crate::programs::locate_agent;
 
 const LIMIT: Duration = Duration::from_secs(180);
 
-/// Asks the first installed agent that can answer without touching anything, or the one in
-/// `CODEPICK_SUMMARIZER`.
-#[derive(Default)]
-pub struct AgentSummarizer;
+/// Asks the first installed agent that can answer without touching anything, or the one
+/// the user chose.
+pub struct AgentSummarizer {
+    choices: Choices,
+}
+
+impl AgentSummarizer {
+    pub fn new(choices: Choices) -> Self {
+        Self { choices }
+    }
+}
+
+/// Those that are installed and can do it.
+pub(crate) fn able() -> impl Iterator<Item = &'static Agent> {
+    agents().filter(|agent| summarize_arguments(agent).is_some() && locate_agent(agent).is_some())
+}
 
 impl Summarizer for AgentSummarizer {
     fn agent(&self) -> Option<&'static Agent> {
-        let able = || {
-            agents().filter(|agent| {
-                summarize_arguments(agent).is_some()
-                    && is_wanted(agent)
-                    && locate_agent(agent).is_some()
-            })
-        };
-        let chosen = env::var("CODEPICK_SUMMARIZER").unwrap_or_default();
-        able()
-            .find(|agent| agent.id == chosen)
-            .or_else(|| able().next())
+        let settings = self.choices.get();
+        let used: Vec<_> = able().filter(|agent| settings.uses(agent)).collect();
+        used.iter()
+            .find(|agent| settings.agent.as_deref() == Some(agent.id))
+            .or(used.first())
+            .copied()
     }
 
     #[tracing::instrument(level = "debug", skip_all, fields(agent = agent.id, bytes = request.len()))]

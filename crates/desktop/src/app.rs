@@ -4,11 +4,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use codepick_system::{
-    AgentSummarizer, AgentTranscripts, GitInspector, Instance, NoteFiles, ProgramLauncher,
-    Shortcut, VsCodeCatalog,
+    AgentSummarizer, AgentTranscripts, Choices, GitInspector, Instance, NoteFiles, ProgramLauncher,
+    SettingsFile, Shortcut, VsCodeCatalog,
 };
 use futures::StreamExt;
-use futures::channel::mpsc::{self, UnboundedSender};
+use futures::channel::mpsc;
 use gpui::{
     App, Application, AsyncApp, Bounds, Entity, Focusable, QuitMode, Size, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
@@ -19,16 +19,18 @@ use crate::actions::{Quit, bind_keys};
 use crate::assets::Assets;
 use crate::palette::Palette;
 use crate::presence::{Presence, Wish};
+use crate::settings::{Keys, SettingsStore};
 use crate::store::{ProjectStore, Services, StoreEvent};
 use crate::theme::Theme;
-use crate::trace::{Failure, Operation};
+use crate::trace::Failure;
 
 /// Matches the desktop entry, so that the shell shows name and icon.
 const APP_ID: &str = "io.codepick.Launcher";
 const WINDOW: Size<gpui::Pixels> = size(px(720.), px(640.));
 
-/// The one Codepick of this user: stays in the background and comes when called.
-pub fn run(instance: Instance) {
+/// The one Codepick of this user: stays in the background and comes when called. `hidden`
+/// starts it without a window.
+pub fn run(instance: Instance, hidden: bool) {
     let application = application(QuitMode::Explicit);
     let (wishes, mut wished) = mpsc::unbounded();
     let reopened = wishes.clone();
@@ -42,11 +44,14 @@ pub fn run(instance: Instance) {
         instance.listen(move |call| {
             called.unbounded_send(Wish::Call(call)).ok();
         });
-        let (shortcut, failure) = listen_for_shortcut(wishes);
-        let presence = present(failure, leave, cx);
+        let shortcut = Shortcut::new(move || {
+            wishes.unbounded_send(Wish::Shortcut).ok();
+        });
+        let presence = prepare(Some(Box::new(shortcut)), None, leave, cx);
+        if !hidden {
+            presence.update(cx, |presence, cx| presence.show(None, cx));
+        }
         cx.spawn(async move |cx| {
-            // Works as long as it is kept.
-            let _shortcut = shortcut;
             while let Some(wish) = wished.next().await {
                 presence.update(cx, |presence, cx| presence.fulfil(wish, cx));
             }
@@ -59,7 +64,8 @@ pub fn run(instance: Instance) {
 pub fn run_alone(failure: Failure) {
     application(QuitMode::LastWindowClosed).run(move |cx| {
         init(cx);
-        let presence = present(Some(failure), |cx| cx.quit(), cx);
+        let presence = prepare(None, Some(failure), |cx| cx.quit(), cx);
+        presence.update(cx, |presence, cx| presence.show(None, cx));
         // Keeps it alive.
         cx.on_app_quit(move |_| {
             let _presence = &presence;
@@ -73,8 +79,10 @@ pub fn run_alone(failure: Failure) {
 pub fn measure(start: Instant) {
     application(QuitMode::LastWindowClosed).run(move |cx| {
         init(cx);
-        let store = cx.new(|cx| ProjectStore::new(services(), cx));
-        let opening = open_window(store.clone(), cx);
+        let services = services();
+        let settings = cx.new(|_| SettingsStore::new(services.preferences.clone(), None));
+        let store = cx.new(|cx| ProjectStore::new(services, cx));
+        let opening = open_window(store.clone(), settings, cx);
         cx.spawn(async move |cx| {
             let window = opening.await?;
             window.update(cx, |_, window, cx| report_start(start, &store, window, cx))
@@ -90,32 +98,23 @@ fn application(quit_mode: QuitMode) -> Application {
         .with_quit_mode(quit_mode)
 }
 
-fn present(failure: Option<Failure>, closed: fn(&mut App), cx: &mut App) -> Entity<Presence> {
-    // Starts reading before the window exists.
-    let store = cx.new(|cx| ProjectStore::new(services(), cx));
-    let presence = cx.new(|_| Presence::new(store, failure, closed));
-    presence.update(cx, |presence, cx| presence.show(None, cx));
-    presence
-}
-
-fn listen_for_shortcut(wishes: UnboundedSender<Wish>) -> (Option<Shortcut>, Option<Failure>) {
-    let Some(keys) = codepick_system::shortcut_keys() else {
-        return (None, None);
-    };
-    if !codepick_system::shortcut_is_possible() {
+fn prepare(
+    keys: Option<Box<dyn Keys>>,
+    failure: Option<Failure>,
+    closed: fn(&mut App),
+    cx: &mut App,
+) -> Entity<Presence> {
+    let services = services();
+    let possible = codepick_system::shortcut_is_possible();
+    if !possible {
         tracing::info!("shortcuts are left to the desktop");
-        return (None, None);
     }
-    let operation = Operation::start("shortcut");
-    let shortcut = operation.run(|| {
-        codepick_system::listen_for(&keys, move || {
-            wishes.unbounded_send(Wish::Shortcut).ok();
-        })
-    });
-    match operation.finish(shortcut) {
-        Ok(shortcut) => (Some(shortcut), None),
-        Err(failure) => (None, Some(failure)),
-    }
+    let mut settings = SettingsStore::new(services.preferences.clone(), keys.filter(|_| possible));
+    let failure = failure.or(settings.listen().err());
+    let settings = cx.new(|_| settings);
+    // Starts reading before the window exists.
+    let store = cx.new(|cx| ProjectStore::new(services, cx));
+    cx.new(|_| Presence::new(store, settings, failure, closed))
 }
 
 /// Goes to the background.
@@ -166,18 +165,22 @@ pub fn init(cx: &mut App) {
 }
 
 pub fn services() -> Services {
+    let choices = Choices::default();
+    let preferences = Arc::new(SettingsFile::new(choices.clone()));
     Services {
         catalog: Arc::new(VsCodeCatalog),
         inspector: Arc::new(GitInspector),
-        launcher: Arc::new(ProgramLauncher),
-        transcripts: Arc::new(AgentTranscripts::new()),
+        launcher: Arc::new(ProgramLauncher::new(choices.clone())),
+        transcripts: Arc::new(AgentTranscripts::new(choices.clone())),
         notebook: Arc::new(NoteFiles::new()),
-        summarizer: Arc::new(AgentSummarizer),
+        summarizer: Arc::new(AgentSummarizer::new(choices)),
+        preferences,
     }
 }
 
 pub fn open_window(
     store: Entity<ProjectStore>,
+    settings: Entity<SettingsStore>,
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<Palette>>> {
     let options = WindowOptions {
@@ -200,7 +203,7 @@ pub fn open_window(
         window
             .observe_window_appearance(|window, cx| Theme::install(window.appearance(), cx))
             .detach();
-        let palette = cx.new(|cx| Palette::new(store, window, cx));
+        let palette = cx.new(|cx| Palette::new(store, settings, window, cx));
         palette.focus_handle(cx).focus(window, cx);
         palette
     })

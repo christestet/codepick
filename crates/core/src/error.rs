@@ -47,6 +47,8 @@ pub enum Error {
     ShortcutInvalid { keys: String, reason: String },
     #[error("cannot listen for {keys}: {reason}")]
     ShortcutUnavailable { keys: String, reason: String },
+    #[error("cannot change whether Codepick starts at login: {reason}")]
+    AutostartFailed { reason: String },
     #[error("cannot run git: {reason}")]
     GitUnavailable { reason: String },
     /// `command` is the Git subcommand.
@@ -78,6 +80,7 @@ impl Error {
             Self::InstanceUnclear { .. } => "instance_unclear",
             Self::ShortcutInvalid { .. } => "shortcut_invalid",
             Self::ShortcutUnavailable { .. } => "shortcut_unavailable",
+            Self::AutostartFailed { .. } => "autostart_failed",
             Self::GitUnavailable { .. } => "git_unavailable",
             Self::GitFailed { .. } => "git_failed",
         }

@@ -21,7 +21,8 @@ impl<'a> Background<'a> {
         let computer = Arc::new(computer);
         let services = services(&computer);
         let store = cx.new(|cx| ProjectStore::new(services, cx));
-        let presence = cx.new(|_| Presence::new(store, failure, |_| {}));
+        let settings = cx.new(|_| settings_store(&computer));
+        let presence = cx.new(|_| Presence::new(store, settings, failure, |_| {}));
         presence.update(cx, |presence, cx| presence.show(None, cx));
         cx.run_until_parked();
         Self {
@@ -162,10 +163,12 @@ fn the_first_window_says_what_went_wrong_before(cx: &mut TestAppContext) {
 fn what_closing_means_is_decided_outside(cx: &mut TestAppContext) {
     static CLOSED: AtomicUsize = AtomicUsize::new(0);
     cx.update(app::init);
-    let services = services(&Arc::new(three()));
+    let computer = Arc::new(three());
+    let settings = cx.new(|_| settings_store(&computer));
+    let services = services(&computer);
     let store = cx.new(|cx| ProjectStore::new(services, cx));
     let presence = cx.new(|_| {
-        Presence::new(store, None, |_| {
+        Presence::new(store, settings, None, |_| {
             CLOSED.fetch_add(1, Ordering::Relaxed);
         })
     });

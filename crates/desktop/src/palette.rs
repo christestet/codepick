@@ -6,13 +6,14 @@ mod page;
 mod results;
 mod row;
 mod sessions;
+mod settings;
 #[cfg(test)]
 mod tests;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use codepick_core::{Briefing, OpenIn, Project};
+use codepick_core::{Briefing, Change, OpenIn, Project};
 use gpui::{
     App, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, IntoElement, ListAlignment, ListState, MouseButton, Render, Role, SharedString,
@@ -22,6 +23,7 @@ use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
 use crate::actions::*;
 use crate::assets::{Icon, LOGO};
+use crate::settings::{SettingsEvent, SettingsStore};
 use crate::store::{Inspection, Prepared, ProjectStore, StoreEvent, unix_now};
 use crate::theme::ActiveTheme;
 use crate::trace::Failure;
@@ -31,9 +33,11 @@ use briefing::{BriefingEvent, BriefingView};
 use menu::{ActionsMenu, Chosen, MenuItem};
 use results::{Entry, Results};
 use sessions::{Resume, SessionsView};
+use settings::SettingsView;
 
 pub struct Palette {
     store: Entity<ProjectStore>,
+    settings: Entity<SettingsStore>,
     search: Entity<InputState>,
     results: Results,
     list: ListState,
@@ -42,18 +46,19 @@ pub struct Palette {
     /// Short feedback at the bottom, until the next key press changes something.
     notice: Option<SharedString>,
     home: Option<PathBuf>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// Takes the place of the list.
 struct Page {
     view: PageView,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: Vec<Subscription>,
 }
 
 enum PageView {
     Sessions(Entity<SessionsView>),
     Briefing(Entity<BriefingView>),
+    Settings(Entity<SettingsView>),
 }
 
 struct OpenMenu {
@@ -71,7 +76,12 @@ impl Focusable for Palette {
 }
 
 impl Palette {
-    pub fn new(store: Entity<ProjectStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        store: Entity<ProjectStore>,
+        settings: Entity<SettingsStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let search = cx.new(|cx| {
             let mut input = InputState::new(window, cx).placeholder(wording::SEARCH_PLACEHOLDER);
             input.set_accessibility(
@@ -97,9 +107,21 @@ impl Palette {
                     this.summarized(project, briefing.as_deref(), cx);
                 }
             }),
+            cx.subscribe(&settings, |this, _, event, cx| match event {
+                SettingsEvent::Changed(change) => {
+                    this.notice = None;
+                    // Its sessions come or go.
+                    if matches!(change, Change::UseAgent { .. }) {
+                        this.store.update(cx, |store, cx| store.reload(cx));
+                    }
+                    cx.notify();
+                }
+                SettingsEvent::Failed(failure) => this.tell(wording::failure(failure), cx),
+            }),
         ];
         let mut palette = Self {
             store,
+            settings,
             search,
             results: Results::default(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
@@ -191,6 +213,7 @@ impl Palette {
             MenuItem::new(pin, TogglePin),
             MenuItem::new(wording::REVEAL, Reveal),
             MenuItem::new(wording::COPY_PATH, CopyPath),
+            MenuItem::new(wording::SETTINGS, ShowSettings),
             MenuItem::new(wording::QUIT, Quit),
         ];
         let view = cx.new(|cx| ActionsMenu::new(items, cx));
@@ -230,7 +253,7 @@ impl Palette {
         })
         .detach();
         self.page = Some(Page {
-            _subscriptions: [
+            _subscriptions: vec![
                 cx.subscribe(&view, move |this, _, resume: &Resume, cx| {
                     let project = project.clone();
                     let resuming = this.store.read(cx).resume(project, resume.0.clone(), cx);
@@ -241,6 +264,21 @@ impl Palette {
                 }),
             ],
             view: PageView::Sessions(view),
+        });
+        cx.notify();
+    }
+
+    fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice = None;
+        let view = cx.new(|cx| SettingsView::new(self.settings.clone(), cx));
+        view.focus_handle(cx).focus(window, cx);
+        self.page = Some(Page {
+            _subscriptions: vec![cx.subscribe_in(
+                &view,
+                window,
+                |this, _, _: &DismissEvent, window, cx| this.close_page(window, cx),
+            )],
+            view: PageView::Settings(view),
         });
         cx.notify();
     }
@@ -272,7 +310,7 @@ impl Palette {
         })
         .detach();
         self.page = Some(Page {
-            _subscriptions: [
+            _subscriptions: vec![
                 cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
                     this.on_briefing(project.clone(), event, window, cx);
                 }),
@@ -555,6 +593,12 @@ impl Palette {
                     .child(Command::new(wording::UNDERSTOOD, Understood))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
                     .child(Command::new(wording::BACK, Dismiss)),
+                Some(PageView::Settings(view)) => footer
+                    .when(view.read(cx).can_change_keys(cx), |footer| {
+                        footer.child(Command::new(wording::CHANGE_KEYS, ChangeKeys))
+                    })
+                    .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
+                    .child(Command::new(wording::BACK, Dismiss)),
                 None if self.results.is_empty() => footer,
                 None => footer
                     .child(Command::new(wording::OPEN, Open))
@@ -631,11 +675,15 @@ impl Render for Palette {
             .on_action(
                 cx.listener(|this, _: &ShowBriefing, window, cx| this.show_briefing(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(window, cx)),
+            )
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
             .on_action(cx.listener(|_, _: &CloseWindow, _, cx| cx.emit(DismissEvent)))
             .map(|root| match self.page.as_ref().map(|page| &page.view) {
                 Some(PageView::Sessions(view)) => root.child(view.clone()),
                 Some(PageView::Briefing(view)) => root.child(view.clone()),
+                Some(PageView::Settings(view)) => root.child(view.clone()),
                 None => root
                     .child(self.render_header(cx))
                     .child(self.render_list(cx))

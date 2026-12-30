@@ -40,7 +40,7 @@ impl Home {
     }
 
     pub fn transcripts(&self) -> AgentTranscripts {
-        AgentTranscripts::at(Some(self.0.path().into()), |_| Some(None))
+        AgentTranscripts::at(Some(self.0.path().into()), Choices::default(), |_| None)
     }
 
     pub fn history(&self, folder: &str) -> (Vec<Session>, Vec<Error>) {
@@ -126,15 +126,21 @@ fn agents_never_used_are_no_problem() {
 fn an_agent_can_be_left_out_or_moved() {
     let home = Home::new();
     let moved = home.0.path().join("moved");
+    let choices = Choices::default();
+    let transcripts = AgentTranscripts::at(None, choices.clone(), |_| Some(moved.clone()));
+    let count = || {
+        let history = transcripts.history(Path::new(TALK.folder), 20);
+        history.sessions.len()
+    };
     for adapter in ADAPTERS {
         (adapter.sample)(&moved.join(adapter.store), &TALK);
-        let transcripts = AgentTranscripts::at(None, |other| {
-            (other.agent == adapter.agent).then(|| Some(moved.clone()))
-        });
-        let sessions = transcripts.history(Path::new(TALK.folder), 20).sessions;
-        assert_eq!(sessions.len(), 1);
-        assert_eq!(sessions[0].agent, &adapter.agent);
     }
+    assert_eq!(count(), ADAPTERS.len());
+    // Counts at once, without a new start.
+    let mut settings = choices.get();
+    settings.agents_off = agents().skip(1).map(|agent| agent.id.to_owned()).collect();
+    choices.set(settings);
+    assert_eq!(count(), 1);
 }
 
 #[test]

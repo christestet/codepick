@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::git::Commit;
-use crate::{Agent, Error, Project, ProjectState, Session, Summary};
+use crate::{Agent, Change, Error, Project, ProjectState, Session, Settings, Summary};
 
 /// Where the project list comes from.
 pub trait Catalog: Send + Sync {
@@ -78,6 +78,35 @@ pub struct Notes {
 pub struct Note {
     pub understood: Option<String>,
     pub summary: Option<Summary>,
+}
+
+/// What the user chose.
+pub trait Preferences: Send + Sync {
+    /// From memory, so it may be called anywhere.
+    fn settings(&self) -> Settings;
+    /// What there is to choose from.
+    fn options(&self) -> Options;
+    /// Counts at once, but only if it could be saved.
+    fn change(&self, change: &Change) -> Result<(), Error>;
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// All that Codepick knows.
+    pub agents: Vec<&'static Agent>,
+    /// Those that are installed and can summarize.
+    pub summarizers: Vec<&'static Agent>,
+    /// Those that are installed.
+    pub terminals: Vec<Terminal>,
+    /// Whether Codepick may listen for keys itself, or the desktop has to.
+    pub shortcut: bool,
+    pub starts_at_login: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Terminal {
+    pub id: &'static str,
+    pub name: &'static str,
 }
 
 /// Has an agent summarize. This is the only way anything leaves the computer.

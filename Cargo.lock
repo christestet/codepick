@@ -929,6 +929,8 @@ version = "0.0.0"
 dependencies = [
  "codepick-core",
  "global-hotkey",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
  "omarchy-vscode-projects",
  "rusqlite",
  "serde",

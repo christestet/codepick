@@ -1,0 +1,181 @@
+//! What the user chose, shared by all views.
+
+use std::sync::Arc;
+
+use codepick_core::{Change, Error, Options, Preferences, Settings};
+use gpui::{AppContext, Context, EventEmitter, Keystroke, Task};
+
+use crate::trace::{Failure, Operation};
+
+/// The keys that work everywhere. Only on the main thread.
+pub trait Keys {
+    /// Listens for these instead of the ones before, which stay if that fails.
+    fn set(&mut self, keys: Option<&str>) -> Result<(), Error>;
+}
+
+impl Keys for codepick_system::Shortcut {
+    fn set(&mut self, keys: Option<&str>) -> Result<(), Error> {
+        self.set(keys)
+    }
+}
+
+pub enum SettingsEvent {
+    Changed(Change),
+    Failed(Failure),
+}
+
+pub struct SettingsStore {
+    preferences: Arc<dyn Preferences>,
+    /// `None` if this Codepick does not stay to be called.
+    keys: Option<Box<dyn Keys>>,
+    settings: Settings,
+    options: Options,
+    reading: Task<()>,
+}
+
+impl EventEmitter<SettingsEvent> for SettingsStore {}
+
+impl SettingsStore {
+    pub fn new(preferences: Arc<dyn Preferences>, keys: Option<Box<dyn Keys>>) -> Self {
+        Self {
+            settings: preferences.settings(),
+            options: Options::default(),
+            reading: Task::ready(()),
+            preferences,
+            keys,
+        }
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn options(&self) -> &Options {
+        &self.options
+    }
+
+    /// Looks up what there is to choose from; programs come and go.
+    pub fn look_around(&mut self, cx: &mut Context<Self>) {
+        let preferences = self.preferences.clone();
+        let reading = cx.background_spawn(async move { preferences.options() });
+        self.reading = cx.spawn(async move |this, cx| {
+            let options = reading.await;
+            // An error only means that the program ends.
+            this.update(cx, |this, cx| {
+                this.options = options;
+                cx.notify();
+            })
+            .ok();
+        });
+    }
+
+    /// Starts to listen for the user's keys.
+    pub fn listen(&mut self) -> Result<(), Failure> {
+        let operation = Operation::start("shortcut");
+        let set = operation.run(|| self.set_keys(self.settings.shortcut.clone().as_deref()));
+        operation.finish(set)
+    }
+
+    /// While the user presses new keys, the ones before must do nothing.
+    pub fn pause_listening(&mut self) {
+        if let Err(error) = self.set_keys(None) {
+            tracing::warn!(%error, "the shortcut is still on");
+        }
+    }
+
+    fn set_keys(&mut self, keys: Option<&str>) -> Result<(), Error> {
+        self.keys.as_mut().map_or(Ok(()), |own| own.set(keys))
+    }
+
+    pub fn change(&mut self, change: Change, cx: &mut Context<Self>) {
+        let operation = Operation::start("change setting");
+        // Whether keys can be used shows only when trying.
+        if let Change::Shortcut(keys) = &change
+            && let Err(error) = operation.run(|| self.set_keys(keys.as_deref()))
+        {
+            let failure = operation.failed(error);
+            self.listen_again();
+            cx.emit(SettingsEvent::Failed(failure));
+            return;
+        }
+        let preferences = self.preferences.clone();
+        let saving = cx.background_spawn(async move {
+            let saved = operation.run(|| preferences.change(&change));
+            operation.finish(saved.map(|()| change))
+        });
+        cx.spawn(async move |this, cx| {
+            let saved = saving.await;
+            // An error only means that the program ends.
+            this.update(cx, |this, cx| {
+                this.settings = this.preferences.settings();
+                match saved {
+                    Ok(change) => {
+                        if let Change::StartAtLogin(on) = change {
+                            this.options.starts_at_login = on;
+                        }
+                        cx.emit(SettingsEvent::Changed(change));
+                    }
+                    Err(failure) => {
+                        this.listen_again();
+                        cx.emit(SettingsEvent::Failed(failure));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Back to what is stored, after a try that led nowhere.
+    pub fn listen_again(&mut self) {
+        if let Err(error) = self.set_keys(self.settings.shortcut.clone().as_deref()) {
+            tracing::warn!(%error, "the shortcut before is lost");
+        }
+    }
+}
+
+/// Pressed keys in the form of [`Settings::shortcut`]. `place` is the name of the last key
+/// by its place, if that is what counts.
+pub fn keys_of(pressed: &Keystroke, place: Option<&str>) -> String {
+    let held = &pressed.modifiers;
+    let mut keys = String::new();
+    for (is_held, name) in [
+        (held.control, "Ctrl+"),
+        (held.alt, "Alt+"),
+        (held.shift, "Shift+"),
+        (held.platform, "Super+"),
+    ] {
+        if is_held {
+            keys += name;
+        }
+    }
+    let key = pressed.key.to_uppercase();
+    keys += &key;
+    let writes = pressed.key.chars().count() == 1;
+    if let Some(place) = place.filter(|_| writes)
+        && place != format!("Key{key}")
+        && place != format!("Digit{key}")
+    {
+        keys += "@";
+        keys += place;
+    }
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pressed_keys_name_their_place_only_if_it_matters() {
+        let keys =
+            |pressed: &'static str, place| keys_of(&Keystroke::parse(pressed).unwrap(), place);
+        assert_eq!(keys("ctrl-alt-o", Some("KeyO")), "Ctrl+Alt+O");
+        assert_eq!(keys("ctrl-alt-z", Some("KeyY")), "Ctrl+Alt+Z@KeyY");
+        assert_eq!(keys("ctrl-alt-z", None), "Ctrl+Alt+Z");
+        assert_eq!(keys("cmd-shift-1", Some("Digit1")), "Shift+Super+1");
+        assert_eq!(keys("ctrl-ö", Some("Semicolon")), "Ctrl+Ö@Semicolon");
+        assert_eq!(keys("alt-space", None), "Alt+SPACE");
+    }
+}

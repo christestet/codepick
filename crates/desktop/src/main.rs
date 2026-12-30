@@ -7,6 +7,7 @@ mod doctor;
 mod logging;
 mod palette;
 mod presence;
+mod settings;
 mod store;
 mod theme;
 mod trace;
@@ -23,8 +24,13 @@ use crate::trace::Operation;
 fn main() -> ExitCode {
     let start = Instant::now();
     let argument = std::env::args().nth(1);
+    let mut hidden = false;
     let measure = match argument.as_deref() {
         None => None,
+        Some(codepick_system::IN_BACKGROUND) => {
+            hidden = true;
+            None
+        }
         Some("--measure-start") => Some(start),
         Some("--version") => {
             println!("Codepick {}", env!("CODEPICK_VERSION"));
@@ -47,7 +53,7 @@ fn main() -> ExitCode {
         }
         Some(_) => {
             eprintln!(
-                "Usage: codepick-desktop [--version | --doctor | --try-summary | --measure-start]"
+                "Usage: codepick-desktop [--background | --version | --doctor | --try-summary | --measure-start]"
             );
             return ExitCode::from(2);
         }
@@ -62,11 +68,16 @@ fn main() -> ExitCode {
         app::measure(start);
         return ExitCode::SUCCESS;
     }
+    if hidden && codepick_system::is_running() {
+        // Calling it would open its window.
+        tracing::info!("one runs already");
+        return ExitCode::SUCCESS;
+    }
     let operation = Operation::start("claim");
     let claim = operation.run(|| codepick_system::claim(&build()));
     match operation.finish(claim) {
         Ok(Claim::Called) => tracing::info!("the one that runs shows its window"),
-        Ok(Claim::First(instance)) => app::run(instance),
+        Ok(Claim::First(instance)) => app::run(instance, hidden),
         // Better one too many than none.
         Err(failure) => app::run_alone(failure),
     }

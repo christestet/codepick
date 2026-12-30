@@ -10,7 +10,7 @@ use codepick_core::{Error, Session};
 use crate::programs::{locate_agent, locate_command, start};
 
 /// A terminal and how it is told what to do. The first one found is used, unless
-/// `CODEPICK_TERMINAL` names another.
+/// the user chose another.
 struct Terminal {
     id: &'static str,
     name: &'static str,
@@ -92,17 +92,26 @@ const TERMINALS: &[Terminal] = &[
     app("iterm", "iTerm", "iTerm"),
 ];
 
-/// Name and place of the terminal that is used.
-pub fn terminal() -> Option<(&'static str, PathBuf)> {
-    find().map(|(terminal, program)| (terminal.name, program))
+/// Name and place of the terminal that is used, if the user wants the one with this id.
+pub fn terminal(wanted: Option<&str>) -> Option<(&'static str, PathBuf)> {
+    find(wanted).map(|(terminal, program)| (terminal.name, program))
 }
 
-fn find() -> Option<(&'static Terminal, PathBuf)> {
-    let wanted = env::var("CODEPICK_TERMINAL").unwrap_or_default();
+pub(crate) fn installed() -> impl Iterator<Item = codepick_core::Terminal> {
+    TERMINALS
+        .iter()
+        .filter(|terminal| locate(terminal).is_some())
+        .map(|terminal| codepick_core::Terminal {
+            id: terminal.id,
+            name: terminal.name,
+        })
+}
+
+fn find(wanted: Option<&str>) -> Option<(&'static Terminal, PathBuf)> {
     let found = |terminal: &'static Terminal| Some((terminal, locate(terminal)?));
     TERMINALS
         .iter()
-        .filter(|terminal| terminal.id == wanted)
+        .filter(|terminal| Some(terminal.id) == wanted)
         .find_map(found)
         .or_else(|| TERMINALS.iter().find_map(found))
 }
@@ -117,13 +126,13 @@ fn locate(terminal: &Terminal) -> Option<PathBuf> {
         .find(|bundle| bundle.is_dir())
 }
 
-pub fn resume(folder: &Path, session: &Session) -> Result<(), Error> {
+pub fn resume(folder: &Path, session: &Session, wanted: Option<&str>) -> Result<(), Error> {
     let agent = session.agent;
     if !is_plain(&session.id) {
         return Err(Error::SessionIdInvalid { agent: agent.name });
     }
     let program = locate_agent(agent).ok_or(Error::AgentMissing { name: agent.name })?;
-    let (terminal, place) = find().ok_or(Error::TerminalMissing)?;
+    let (terminal, place) = find(wanted).ok_or(Error::TerminalMissing)?;
     let mut run: Vec<&OsStr> = vec![program.as_os_str()];
     run.extend(agent.resume.iter().map(OsStr::new));
     run.push(OsStr::new(&session.id));

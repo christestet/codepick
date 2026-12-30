@@ -21,6 +21,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::Choices;
 use codepick_core::{Agent, Error, History, Latest, Session, Transcripts};
 
 use records::Tally;
@@ -97,30 +98,29 @@ pub(crate) fn summarize_arguments(agent: &Agent) -> Option<&'static [&'static st
     adapter.summarize
 }
 
-/// Agents the user does not want: `CODEPICK_WITHOUT` names them, separated by commas.
-pub(crate) fn is_wanted(agent: &Agent) -> bool {
-    let without = env::var("CODEPICK_WITHOUT").unwrap_or_default();
-    !without.split(',').any(|id| id.trim() == agent.id)
-}
-
 /// Reads the sessions of all known agents.
 pub struct AgentTranscripts {
     home: Option<PathBuf>,
     stores: Vec<(&'static Adapter, PathBuf)>,
+    choices: Choices,
 }
 
 impl AgentTranscripts {
     /// The places the agents themselves use.
-    pub fn new() -> Self {
-        Self::at(env::home_dir(), |adapter| {
-            is_wanted(&adapter.agent).then(|| env::var_os(adapter.variable).map(PathBuf::from))
+    pub fn new(choices: Choices) -> Self {
+        Self::at(env::home_dir(), choices, |adapter| {
+            env::var_os(adapter.variable).map(PathBuf::from)
         })
     }
 
-    /// `own` tells where an agent was moved to, or `None` to leave it out.
-    fn at(home: Option<PathBuf>, own: impl Fn(&Adapter) -> Option<Option<PathBuf>>) -> Self {
+    /// `own` tells where an agent was moved to.
+    fn at(
+        home: Option<PathBuf>,
+        choices: Choices,
+        own: impl Fn(&Adapter) -> Option<PathBuf>,
+    ) -> Self {
         let stores = ADAPTERS.iter().filter_map(|adapter| {
-            let base = own(adapter)?
+            let base = own(adapter)
                 .filter(|path| path.is_absolute())
                 .or_else(|| Some(home.as_ref()?.join(adapter.below_home)))?;
             Some((*adapter, base.join(adapter.store)))
@@ -128,12 +128,17 @@ impl AgentTranscripts {
         Self {
             stores: stores.collect(),
             home,
+            choices,
         }
     }
 
-    /// Runs `work` for every agent that was ever used here.
+    /// Runs `work` for every agent that was ever used here, unless the user left it out.
     fn each(&self, mut work: impl FnMut(&mut dyn Reader, &mut Vec<Failure>)) -> Vec<Error> {
-        let used = self.stores.iter().filter(|(_, path)| path.exists());
+        let settings = self.choices.get();
+        let used = self
+            .stores
+            .iter()
+            .filter(|(adapter, path)| settings.uses(&adapter.agent) && path.exists());
         used.filter_map(|(adapter, path)| {
             let start = Instant::now();
             let mut failures = Vec::new();
@@ -169,12 +174,6 @@ fn report(agent: &'static Agent, failures: Vec<Failure>) -> Option<Error> {
         path,
         reason,
     })
-}
-
-impl Default for AgentTranscripts {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl Transcripts for AgentTranscripts {

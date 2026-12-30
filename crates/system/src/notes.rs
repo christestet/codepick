@@ -110,10 +110,7 @@ impl Notebook for NoteFiles {
     #[tracing::instrument(level = "debug", skip_all, fields(project = %project.display()))]
     fn set_understood(&self, project: &Path, commit: &str) -> Result<(), Error> {
         let path = self.database().ok_or_else(no_home)?;
-        create_private(&path).map_err(not_saved)?;
-        let database = open(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(not_saved)?;
-        database.execute(TABLE, []).map_err(not_saved)?;
-        database
+        open_to_write(&path, TABLE)?
             .execute(
                 "INSERT INTO facts(path, seen) VALUES(?1, ?2) \
                  ON CONFLICT(path) DO UPDATE SET seen = excluded.seen",
@@ -137,17 +134,17 @@ impl Notebook for NoteFiles {
     }
 }
 
-fn no_home() -> Error {
+pub(crate) fn no_home() -> Error {
     not_saved("no home folder")
 }
 
-fn not_saved(reason: impl ToString) -> Error {
+pub(crate) fn not_saved(reason: impl ToString) -> Error {
     Error::NotesNotSaved {
         reason: reason.to_string(),
     }
 }
 
-fn open(path: &Path, access: OpenFlags) -> rusqlite::Result<Connection> {
+pub(crate) fn open(path: &Path, access: OpenFlags) -> rusqlite::Result<Connection> {
     let flags = access | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_NOFOLLOW;
     // SQLite refuses links anywhere in the path, but only the file itself matters.
     let path = path.parent().and_then(|folder| {
@@ -156,6 +153,14 @@ fn open(path: &Path, access: OpenFlags) -> rusqlite::Result<Connection> {
     });
     let database = Connection::open_with_flags(path.unwrap_or_default(), flags)?;
     database.busy_timeout(Duration::from_millis(500))?;
+    Ok(database)
+}
+
+/// Creates what is missing. `table` is the statement for the table that is needed.
+pub(crate) fn open_to_write(path: &Path, table: &str) -> Result<Connection, Error> {
+    create_private(path).map_err(not_saved)?;
+    let database = open(path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(not_saved)?;
+    database.execute(table, []).map_err(not_saved)?;
     Ok(database)
 }
 

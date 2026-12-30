@@ -1,0 +1,173 @@
+//! What the user chose, in the table of the GTK app, so that both apps agree.
+
+use std::collections::HashMap;
+use std::env;
+use std::path::PathBuf;
+use std::sync::{Arc, PoisonError, RwLock};
+
+use codepick_core::settings::{AGENT, AGENTS_OFF, SHORTCUT, TERMINAL};
+use codepick_core::{Change, Error, Options, Preferences, Settings};
+use rusqlite::{OpenFlags, params};
+
+use crate::{autostart, notes, shortcut, summarizer, terminals};
+
+const TABLE: &str =
+    "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)";
+
+/// Variables win over what is stored, for trying something out.
+const VARIABLES: [(&str, &str); 4] = [
+    (SHORTCUT, "CODEPICK_SHORTCUT"),
+    (AGENT, "CODEPICK_SUMMARIZER"),
+    (TERMINAL, "CODEPICK_TERMINAL"),
+    (AGENTS_OFF, "CODEPICK_WITHOUT"),
+];
+
+/// The current settings, shared by all who go by them.
+#[derive(Clone, Default)]
+pub struct Choices(Arc<RwLock<Settings>>);
+
+impl Choices {
+    pub fn get(&self) -> Settings {
+        // Settings are replaced as a whole, so they are never half done.
+        let settings = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        settings.clone()
+    }
+
+    pub(crate) fn set(&self, settings: Settings) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = settings;
+    }
+}
+
+pub struct SettingsFile {
+    /// `None` without a home folder.
+    database: Option<PathBuf>,
+    choices: Choices,
+}
+
+impl SettingsFile {
+    /// Reads the settings into `choices`.
+    pub fn new(choices: Choices) -> Self {
+        let file = notes::folder().map(|folder| folder.join("projects.sqlite3"));
+        Self::at(file, choices, |name| env::var(name).ok())
+    }
+
+    fn at(
+        database: Option<PathBuf>,
+        choices: Choices,
+        variable: impl Fn(&str) -> Option<String>,
+    ) -> Self {
+        let file = Self { database, choices };
+        let stored = file.stored().unwrap_or_else(|error| {
+            // The window says so too, as the notes are in the same file.
+            tracing::warn!(%error, "settings not read");
+            HashMap::new()
+        });
+        file.choices.set(Settings::read(|name| {
+            let own = VARIABLES.iter().find(|(setting, _)| *setting == name);
+            own.and_then(|(_, name)| variable(name))
+                .or_else(|| stored.get(name).cloned())
+        }));
+        file
+    }
+
+    fn stored(&self) -> rusqlite::Result<HashMap<String, String>> {
+        let Some(path) = self.database.as_ref().filter(|path| path.exists()) else {
+            return Ok(HashMap::new());
+        };
+        let database = notes::open(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        if !database.table_exists(None, "settings")? {
+            return Ok(HashMap::new());
+        }
+        database
+            .prepare("SELECT key, value FROM settings")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
+    fn store(&self, name: &str, value: &str) -> Result<(), Error> {
+        let path = self.database.as_ref().ok_or_else(notes::no_home)?;
+        notes::open_to_write(path, TABLE)?
+            .execute(
+                "INSERT INTO settings(key, value) VALUES(?1, ?2) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![name, value],
+            )
+            .map(drop)
+            .map_err(notes::not_saved)
+    }
+}
+
+impl Preferences for SettingsFile {
+    fn settings(&self) -> Settings {
+        self.choices.get()
+    }
+
+    fn options(&self) -> Options {
+        Options {
+            agents: crate::agents().collect(),
+            summarizers: summarizer::able().collect(),
+            terminals: terminals::installed().collect(),
+            shortcut: shortcut::is_possible(),
+            starts_at_login: autostart::is_on(),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn change(&self, change: &Change) -> Result<(), Error> {
+        let mut settings = self.choices.get();
+        if let Change::StartAtLogin(on) = change {
+            return autostart::set(*on);
+        }
+        if let Some((name, value)) = settings.apply(change) {
+            self.store(name, &value)?;
+            tracing::info!(name, value, "changed");
+        }
+        self.choices.set(settings);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_are_kept_and_reach_everyone_at_once() {
+        let home = tempfile::tempdir().unwrap();
+        let database = home.path().join("codepick/projects.sqlite3");
+        let choices = Choices::default();
+        let open =
+            |choices: &Choices| SettingsFile::at(Some(database.clone()), choices.clone(), |_| None);
+        let file = open(&choices);
+        assert_eq!(file.settings(), Settings::default());
+        file.change(&Change::Terminal(Some("kitty".into())))
+            .unwrap();
+        file.change(&Change::Shortcut(None)).unwrap();
+        assert_eq!(choices.get().terminal.as_deref(), Some("kitty"));
+        assert_eq!(open(&Choices::default()).settings(), choices.get());
+    }
+
+    #[test]
+    fn variables_win_until_something_is_chosen() {
+        let home = tempfile::tempdir().unwrap();
+        let database = Some(home.path().join("projects.sqlite3"));
+        let file = SettingsFile::at(database, Choices::default(), |name| {
+            (name == "CODEPICK_SHORTCUT").then(|| "none".to_owned())
+        });
+        assert_eq!(file.settings().shortcut, None);
+        let keys = Change::Shortcut(Some("Ctrl+Alt+P".into()));
+        file.change(&keys).unwrap();
+        assert_eq!(file.settings().shortcut.as_deref(), Some("Ctrl+Alt+P"));
+    }
+
+    #[test]
+    fn what_could_not_be_saved_does_not_count() {
+        let home = tempfile::tempdir().unwrap();
+        let database = home.path().join("projects.sqlite3");
+        std::fs::write(&database, "no database, but some text").unwrap();
+        let file = SettingsFile::at(Some(database), Choices::default(), |_| None);
+        let change = Change::Agent(Some("codex".into()));
+        assert_eq!(file.change(&change).unwrap_err().code(), "notes_not_saved");
+        assert_eq!(file.settings(), Settings::default());
+    }
+}
