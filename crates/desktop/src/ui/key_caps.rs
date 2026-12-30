@@ -37,6 +37,11 @@ impl KeyCaps {
         Self(labels(&keys))
     }
 
+    /// The same as one text, for menus of the system.
+    pub fn text_of(keys: &str) -> String {
+        Self::named(keys).0.join("+")
+    }
+
     /// One text, such as for a screen reader.
     pub fn text(action: &dyn Action, cx: &App) -> Option<String> {
         shortcut(action, cx).map(|keys| labels(&keys).join("+"))

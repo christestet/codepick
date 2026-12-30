@@ -13,12 +13,16 @@ use codepick_core::memo::Progress;
 use codepick_core::{
     About, Agent, Error, Kind, Memo, Notice, Opener, ProjectState, Section, Session, Summary,
 };
-use codepick_system::TrayTexts;
+use codepick_system::{TrayKeys, TrayText, TrayTexts};
+use gpui::Keystroke;
 
 pub use english::{ENGLISH, Texts};
 use german::GERMAN;
 
+use crate::actions::{QUIT_KEYS, SETTINGS_KEYS};
+use crate::settings::keys_of;
 use crate::trace::Failure;
+use crate::ui::KeyCaps;
 
 /// The first one is for all who speak none of them.
 pub static LANGUAGES: [&Texts; 2] = [&ENGLISH, &GERMAN];
@@ -98,11 +102,21 @@ fn position(chosen: Option<&str>, of_system: &[String]) -> usize {
     found.next().unwrap_or(0)
 }
 
-pub fn tray() -> TrayTexts {
+/// `shortcut` is what calls Codepick from everywhere, if anything does.
+pub fn tray(shortcut: Option<&str>) -> TrayTexts {
+    let entry = |text, keys: Option<String>| TrayText {
+        text,
+        keys: keys.map(|name| TrayKeys {
+            shown: KeyCaps::text_of(codepick_system::shown_keys(&name)),
+            name,
+        }),
+    };
+    // They are written in the code, so they can be read.
+    let own = |keys| Some(keys_of(&Keystroke::parse(keys).ok()?, None));
     TrayTexts {
-        open: texts().tray_open,
-        settings: texts().tray_settings,
-        quit: texts().quit,
+        open: entry(texts().tray_open, shortcut.map(str::to_owned)),
+        settings: entry(texts().tray_settings, own(SETTINGS_KEYS)),
+        quit: entry(texts().quit, own(QUIT_KEYS)),
     }
 }
 
