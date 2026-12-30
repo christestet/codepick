@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-30)
 
 ### Added
 
@@ -8,7 +8,6 @@
   Code, Codex and OpenCode, the window shows when an agent asks for permission, and the
   notification comes after one minute. `codepick status` shows where the projects stand,
   with `--json` for panels and scripts.
-
 - On GNOME with Wayland, the menu of the icon and the settings name the keys that you bound to
   Codepick there.
 
