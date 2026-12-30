@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use codepick_system::{
     AgentSummarizer, AgentTranscripts, Choices, GitInspector, Instance, NoteFiles, ProgramLauncher,
-    SettingsFile, Shortcut, VsCodeCatalog,
+    ProjectCatalog, SettingsFile, Shortcut,
 };
 use futures::StreamExt;
 use futures::channel::mpsc;
@@ -167,11 +167,12 @@ pub fn init(cx: &mut App) {
 pub fn services() -> Services {
     let choices = Choices::default();
     let preferences = Arc::new(SettingsFile::new(choices.clone()));
+    let transcripts = Arc::new(AgentTranscripts::new(choices.clone()));
     Services {
-        catalog: Arc::new(VsCodeCatalog),
+        catalog: Arc::new(ProjectCatalog::new(transcripts.clone(), choices.clone())),
         inspector: Arc::new(GitInspector),
         launcher: Arc::new(ProgramLauncher::new(choices.clone())),
-        transcripts: Arc::new(AgentTranscripts::new(choices.clone())),
+        transcripts,
         notebook: Arc::new(NoteFiles::new()),
         summarizer: Arc::new(AgentSummarizer::new(choices)),
         preferences,

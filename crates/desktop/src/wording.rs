@@ -33,6 +33,20 @@ pub const CHANGE_KEYS: &str = "Other shortcut";
 pub const PRESS_KEYS: &str = "Press the new keys, or Esc …";
 pub const START_AT_LOGIN: &str = "Start at login";
 pub const START_AT_LOGIN_HINT: &str = "In the background, without a window";
+pub const FIND_PROJECTS: &str = "Find projects";
+pub const FROM_SESSIONS: &str = "Where agents worked";
+pub const FROM_SESSIONS_HINT: &str = "Git projects, from their sessions";
+pub const OTHER_FOLDER: &str = "Another folder";
+pub const OTHER_FOLDER_HINT: &str = "Searched three levels deep";
+pub const CHOOSE_FOLDER: &str = "Choose …";
+pub const SEARCH_HERE: &str = "Search here";
+pub const FOLDER_MISSING: &str = "Not there at the moment";
+pub const HIDE: &str = "Hide from the list";
+pub const HIDDEN: &str = "Hidden. The settings bring it back.";
+pub const UNPIN_FIRST: &str = "Unpin it first";
+pub const HIDDEN_PROJECTS: &str = "Hidden projects";
+pub const SHOW_AGAIN: &str = "Show again";
+pub const NO_FOLDER_DIALOG: &str = "The desktop cannot show a dialog for folders";
 pub const AGENTS: &str = "Coding agents";
 pub const SUMMARIES_BY: &str = "Summaries by";
 pub const SUMMARIES_BY_HINT: &str = "Only when you ask for one";
@@ -161,7 +175,7 @@ pub fn empty(any_projects: bool) -> (&'static str, &'static str) {
     } else {
         (
             "No projects yet",
-            "Projects you open in VS Code appear here by themselves.",
+            "Open one in VS Code, or choose folders to search in the settings.",
         )
     }
 }
@@ -170,6 +184,7 @@ pub fn section(section: Section) -> &'static str {
     match section {
         Section::Pinned => "Pinned",
         Section::Recent => "Recently opened",
+        Section::Found => "Found",
     }
 }
 
@@ -210,6 +225,9 @@ fn error(error: &Error) -> String {
             format!("This session of {agent} cannot be continued")
         }
         Error::AutostartFailed { .. } => "Starting at login could not be changed".to_owned(),
+        Error::FolderUnreadable { path, .. } => {
+            format!("{} could not be searched", path.display())
+        }
         Error::InstanceUnclear { .. } => "Codepick cannot stay in the background".to_owned(),
         Error::ShortcutInvalid { keys, .. } => format!("“{keys}” cannot be a shortcut"),
         Error::ShortcutUnavailable { keys, .. } => {
@@ -276,6 +294,11 @@ fn facts(state: &ProjectState) -> Vec<String> {
         parts.push("everything committed".to_owned());
     }
     parts
+}
+
+/// How many of the projects in the list are in a folder.
+pub fn projects_here(count: usize) -> String {
+    counted(count as u64, "project", "projects")
 }
 
 fn counted(count: u64, one: &str, many: &str) -> String {

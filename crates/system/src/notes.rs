@@ -56,6 +56,11 @@ impl NoteFiles {
     }
 }
 
+/// The database of both apps.
+pub(crate) fn database() -> Option<PathBuf> {
+    Some(folder()?.join("projects.sqlite3"))
+}
+
 /// The usual place of each platform.
 pub(crate) fn folder() -> Option<PathBuf> {
     let variable = |name| {

@@ -161,6 +161,11 @@ fn answer(session: &mut Session, data: &Value, project: &Path) {
 }
 
 impl Reader for OpenCode {
+    fn folders(&mut self, _: &mut Vec<Failure>) -> Vec<(PathBuf, i64)> {
+        let folders = self.sessions.iter();
+        folders.map(|row| (row.folder.clone(), row.at)).collect()
+    }
+
     fn read(&mut self, wanted: Wanted, problems: &mut Vec<Failure>) -> Vec<Session> {
         let own = |row: &&Row| belongs(&row.folder, wanted.folder, self.home.as_deref());
         self.sessions

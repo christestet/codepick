@@ -33,7 +33,7 @@ use briefing::{BriefingEvent, BriefingView};
 use menu::{ActionsMenu, Chosen, MenuItem};
 use results::{Entry, Results};
 use sessions::{Resume, SessionsView};
-use settings::SettingsView;
+use settings::{NoFolderDialog, SettingsView};
 
 pub struct Palette {
     store: Entity<ProjectStore>,
@@ -99,8 +99,16 @@ impl Palette {
             }),
             cx.subscribe(&store, |this, _, event, cx| match event {
                 StoreEvent::ListChanged | StoreEvent::StateChanged => {
+                    let before = this.results.selected();
                     let keep = this.results.selected_project().map(|p| p.path.clone());
-                    this.find(keep, cx);
+                    this.find(keep.clone(), cx);
+                    // If it is gone, the next one takes its place.
+                    if this.results.selected_project().map(|p| &p.path) != keep.as_ref() {
+                        let last = this.results.len().saturating_sub(1);
+                        this.results.select(before.min(last));
+                        this.list
+                            .scroll_to_reveal_item(this.results.selected_entry());
+                    }
                 }
                 StoreEvent::Failed(failure) => this.tell(wording::failure(failure), cx),
                 StoreEvent::Summarized(project, briefing) => {
@@ -110,9 +118,15 @@ impl Palette {
             cx.subscribe(&settings, |this, _, event, cx| match event {
                 SettingsEvent::Changed(change) => {
                     this.notice = None;
-                    // Its sessions come or go.
-                    if matches!(change, Change::UseAgent { .. }) {
-                        this.store.update(cx, |store, cx| store.reload(cx));
+                    this.store.update(cx, |store, cx| match change {
+                        // Its sessions come or go, and projects with them.
+                        Change::UseAgent { .. } => store.refresh(cx),
+                        Change::SearchIn { .. } | Change::FromSessions(_) => store.discover(cx),
+                        Change::Hide { .. } => store.reload(cx),
+                        _ => {}
+                    });
+                    if matches!(change, Change::Hide { hidden: true, .. }) {
+                        this.tell(wording::HIDDEN, cx);
                     }
                     cx.notify();
                 }
@@ -205,7 +219,7 @@ impl Palette {
         } else {
             wording::PIN
         };
-        let items = vec![
+        let mut items = vec![
             MenuItem::new(wording::OPEN, Open),
             MenuItem::new(wording::OPEN_IN_NEW_WINDOW, OpenInNewWindow),
             MenuItem::new(wording::BRIEFING, ShowBriefing),
@@ -213,9 +227,12 @@ impl Palette {
             MenuItem::new(pin, TogglePin),
             MenuItem::new(wording::REVEAL, Reveal),
             MenuItem::new(wording::COPY_PATH, CopyPath),
-            MenuItem::new(wording::SETTINGS, ShowSettings),
-            MenuItem::new(wording::QUIT, Quit),
         ];
+        if !project.pinned() {
+            items.push(MenuItem::new(wording::HIDE, Hide));
+        }
+        items.push(MenuItem::new(wording::SETTINGS, ShowSettings));
+        items.push(MenuItem::new(wording::QUIT, Quit));
         let view = cx.new(|cx| ActionsMenu::new(items, cx));
         view.focus_handle(cx).focus(window, cx);
         self.menu = Some(OpenMenu {
@@ -268,16 +285,35 @@ impl Palette {
         cx.notify();
     }
 
+    fn hide(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.selected() else {
+            return;
+        };
+        if project.pinned() {
+            self.tell(wording::UNPIN_FIRST, cx);
+            return;
+        }
+        let change = Change::Hide {
+            project: project.path.clone(),
+            hidden: true,
+        };
+        self.settings
+            .update(cx, |settings, cx| settings.change(change, cx));
+    }
+
     fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.notice = None;
-        let view = cx.new(|cx| SettingsView::new(self.settings.clone(), cx));
+        let view = cx.new(|cx| SettingsView::new(self.settings.clone(), self.store.clone(), cx));
         view.focus_handle(cx).focus(window, cx);
         self.page = Some(Page {
-            _subscriptions: vec![cx.subscribe_in(
-                &view,
-                window,
-                |this, _, _: &DismissEvent, window, cx| this.close_page(window, cx),
-            )],
+            _subscriptions: vec![
+                cx.subscribe(&view, |this, _, _: &NoFolderDialog, cx| {
+                    this.tell(wording::NO_FOLDER_DIALOG, cx);
+                }),
+                cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
+                    this.close_page(window, cx);
+                }),
+            ],
             view: PageView::Settings(view),
         });
         cx.notify();
@@ -678,6 +714,7 @@ impl Render for Palette {
             .on_action(
                 cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &Hide, _, cx| this.hide(cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
             .on_action(cx.listener(|_, _: &CloseWindow, _, cx| cx.emit(DismissEvent)))
             .map(|root| match self.page.as_ref().map(|page| &page.view) {

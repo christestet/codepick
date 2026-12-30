@@ -1,15 +1,15 @@
 //! What the user chose, in the table of the GTK app, so that both apps agree.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use codepick_core::settings::{AGENT, AGENTS_OFF, SHORTCUT, TERMINAL};
 use codepick_core::{Change, Error, Options, Preferences, Settings};
 use rusqlite::{OpenFlags, params};
 
-use crate::{autostart, notes, shortcut, summarizer, terminals};
+use crate::{autostart, catalog, discovery, notes, shortcut, summarizer, terminals};
 
 const TABLE: &str =
     "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)";
@@ -47,8 +47,7 @@ pub struct SettingsFile {
 impl SettingsFile {
     /// Reads the settings into `choices`.
     pub fn new(choices: Choices) -> Self {
-        let file = notes::folder().map(|folder| folder.join("projects.sqlite3"));
-        Self::at(file, choices, |name| env::var(name).ok())
+        Self::at(notes::database(), choices, |name| env::var(name).ok())
     }
 
     fn at(
@@ -84,6 +83,16 @@ impl SettingsFile {
             .collect()
     }
 
+    /// Those in use first. No folder comes twice, whatever its case or link.
+    fn folders(&self, home: Option<&Path>) -> Vec<PathBuf> {
+        let mut seen = HashSet::new();
+        let used = self.choices.get().roots.into_iter();
+        used.chain(home.into_iter().flat_map(discovery::suggestions))
+            .filter(|path| path.is_dir())
+            .filter(|path| path.canonicalize().is_ok_and(|real| seen.insert(real)))
+            .collect()
+    }
+
     fn store(&self, name: &str, value: &str) -> Result<(), Error> {
         let path = self.database.as_ref().ok_or_else(notes::no_home)?;
         notes::open_to_write(path, TABLE)?
@@ -109,6 +118,12 @@ impl Preferences for SettingsFile {
             terminals: terminals::installed().collect(),
             shortcut: shortcut::is_possible(),
             starts_at_login: autostart::is_on(),
+            folders: self.folders(env::home_dir().as_deref()),
+            hidden: self
+                .database
+                .as_deref()
+                .map(catalog::hidden_projects)
+                .unwrap_or_default(),
         }
     }
 
@@ -118,9 +133,18 @@ impl Preferences for SettingsFile {
         if let Change::StartAtLogin(on) = change {
             return autostart::set(*on);
         }
+        if let Change::Hide { project, hidden } = change {
+            let database = self.database.as_ref().ok_or_else(notes::no_home)?;
+            return catalog::set_hidden(database, project, *hidden);
+        }
+        if let Change::SearchIn { folder, on: true } = change
+            && folder.to_str().is_none_or(|name| name.contains('\n'))
+        {
+            return Err(notes::not_saved("the name of this folder cannot be stored"));
+        }
         if let Some((name, value)) = settings.apply(change) {
             self.store(name, &value)?;
-            tracing::info!(name, value, "changed");
+            tracing::info!(name, "changed");
         }
         self.choices.set(settings);
         Ok(())
@@ -158,6 +182,26 @@ mod tests {
         let keys = Change::Shortcut(Some("Ctrl+Alt+P".into()));
         file.change(&keys).unwrap();
         assert_eq!(file.settings().shortcut.as_deref(), Some("Ctrl+Alt+P"));
+    }
+
+    #[test]
+    fn folders_in_use_come_first_and_only_once() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        for name in ["own", "projects", "Work"] {
+            std::fs::create_dir(home.join(name)).unwrap();
+        }
+        let database = Some(home.join("projects.sqlite3"));
+        let file = SettingsFile::at(database, Choices::default(), |_| None);
+        for name in ["own", "projects", "gone"] {
+            let folder = home.join(name);
+            file.change(&Change::SearchIn { folder, on: true }).unwrap();
+        }
+        let expected = ["own", "projects", "Work"].map(|name| home.join(name));
+        assert_eq!(file.folders(Some(&home)), expected);
+        let folder = "/two\nlines".into();
+        let refused = file.change(&Change::SearchIn { folder, on: true });
+        assert_eq!(refused.unwrap_err().code(), "notes_not_saved");
     }
 
     #[test]

@@ -34,6 +34,8 @@ actions!(
         /// Runs the marked menu entry.
         Confirm,
         ShowSettings,
+        /// Takes the selected project out of the list.
+        Hide,
         SelectLeft,
         SelectRight,
         /// Waits for new keys for the shortcut that works everywhere.
@@ -123,6 +125,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("u"), Understood, briefing),
         KeyBinding::new(secondary!("s"), ShowSessions, briefing),
         KeyBinding::new(secondary!("b"), Dismiss, briefing),
+        KeyBinding::new(secondary!("shift-h"), Hide, palette),
         KeyBinding::new(secondary!(","), ShowSettings, palette),
         KeyBinding::new(secondary!(","), Dismiss, settings),
         KeyBinding::new("down", SelectNext, settings),

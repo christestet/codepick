@@ -40,7 +40,7 @@ impl Home {
     }
 
     pub fn transcripts(&self) -> AgentTranscripts {
-        AgentTranscripts::at(Some(self.0.path().into()), Choices::default(), |_| None)
+        AgentTranscripts::below(self.0.path(), Choices::default())
     }
 
     pub fn history(&self, folder: &str) -> (Vec<Session>, Vec<Error>) {
@@ -81,6 +81,11 @@ fn every_agent_tells_the_same_story() {
         };
         assert_eq!(sessions, std::slice::from_ref(&expected));
 
+        let (folders, problems) = home.transcripts().folders();
+        assert_eq!(problems, []);
+        let folders: Vec<_> = folders.into_iter().map(|(folder, _)| folder).collect();
+        assert_eq!(folders, [PathBuf::from(TALK.folder)]);
+
         // The quick look finds the same, and only in its own folder.
         let other = PathBuf::from("/work/atlas-two");
         let latest = home.transcripts().latest(&[TALK.folder.into(), other]);
@@ -104,6 +109,8 @@ fn every_agent_reports_what_it_cannot_read_and_hides_no_other() {
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert_eq!(problems[0].code(), "sessions_unreadable");
         assert!(problems[0].to_string().contains(broken.agent.name));
+        let (folders, problems) = home.transcripts().folders();
+        assert_eq!((folders.len(), problems.len()), (ADAPTERS.len() - 1, 1));
     }
 }
 

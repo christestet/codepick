@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use codepick_core::git::{Commit, Status};
 use codepick_core::{
     Agent, Briefing, Catalog, Change, Error, History, Inspector, Kind, Latest, Launcher, Listing,
-    Note, Notebook, Notes, OpenIn, Options, Preferences, Project, ProjectState, Section, Session,
-    Settings, Summarizer, Summary, Terminal, Transcripts,
+    Note, Notebook, Notes, OpenIn, Options, Preferences, Project, ProjectState, Searched, Section,
+    Session, Settings, Summarizer, Summary, Terminal, Transcripts,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
 
@@ -50,6 +50,10 @@ struct Computer {
     /// The keys that are listened for.
     keys: Mutex<Option<String>>,
     keys_of_desktop: bool,
+    /// Projects only a search in `/disk` finds, and those it has found.
+    on_disk: Vec<&'static str>,
+    found: Mutex<Vec<&'static str>>,
+    hidden: Mutex<HashSet<PathBuf>>,
 }
 
 impl Preferences for Computer {
@@ -66,6 +70,8 @@ impl Preferences for Computer {
                 .into(),
             shortcut: !self.keys_of_desktop,
             starts_at_login: *self.starts_at_login.lock().unwrap(),
+            folders: vec!["/disk".into()],
+            hidden: self.hidden.lock().unwrap().iter().cloned().collect(),
         }
     }
 
@@ -77,6 +83,14 @@ impl Preferences for Computer {
         }
         if let Change::StartAtLogin(on) = change {
             *self.starts_at_login.lock().unwrap() = *on;
+        }
+        if let Change::Hide { project, hidden } = change {
+            let mut projects = self.hidden.lock().unwrap();
+            if *hidden {
+                projects.insert(project.clone());
+            } else {
+                projects.remove(project);
+            }
         }
         self.settings.lock().unwrap().apply(change);
         Ok(())
@@ -156,8 +170,35 @@ impl Catalog for Computer {
             })
             .collect();
         projects.sort_by_key(|project| project.section);
+        let found = self.found.lock().unwrap();
+        projects.extend(found.iter().map(|name| Project {
+            path: format!("/disk/{name}").into(),
+            name: (*name).to_owned(),
+            editor: "code".to_owned(),
+            kind: Kind::Folder,
+            section: Section::Found,
+        }));
+        let hidden = self.hidden.lock().unwrap();
+        projects.retain(|project| project.pinned() || !hidden.contains(&project.path));
         Listing {
             projects,
+            problems: Vec::new(),
+        }
+    }
+
+    fn search(&self) -> Searched {
+        let settings = self.settings.lock().unwrap();
+        let wanted = settings.roots.contains(&PathBuf::from("/disk"));
+        let now = if wanted {
+            self.on_disk.clone()
+        } else {
+            Vec::new()
+        };
+        let mut found = self.found.lock().unwrap();
+        let changed = *found != now;
+        *found = now;
+        Searched {
+            changed,
             problems: Vec::new(),
         }
     }

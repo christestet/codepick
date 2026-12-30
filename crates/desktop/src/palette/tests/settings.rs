@@ -25,11 +25,12 @@ impl Window<'_> {
 fn arrows_choose_and_count_at_once(cx: &mut TestAppContext) {
     let mut window = Window::open(with_sessions(), cx);
     window.press("secondary-,");
-    // Below the shortcut and the start at login: who summarizes, then the terminal.
+    // Below the shortcut: the start at login.
     window.press("down");
     window.press("right");
     assert!(window.computer.options().starts_at_login);
-    window.press("down");
+    // Then where to search, in three rows, who summarizes, and the terminal.
+    window.press("down down down down");
     window.press("right");
     assert_eq!(window.chosen().agent.as_deref(), Some("agent"));
     // There is nothing beyond the last one.
@@ -152,4 +153,78 @@ fn where_the_desktop_has_the_keys_there_is_nothing_to_press(cx: &mut TestAppCont
     assert!(window.computer.options().starts_at_login);
     let change = Change::StartAtLogin(false);
     window.computer.change(&change).unwrap();
+}
+
+#[gpui::test]
+fn a_folder_that_is_searched_brings_its_projects(cx: &mut TestAppContext) {
+    let computer = Computer {
+        on_disk: vec!["attic", "barn"],
+        ..three()
+    };
+    let mut window = Window::open(computer, cx);
+    let before = window.hits();
+    window.press("secondary-,");
+    window.press("down down down");
+    window.press("right");
+    assert_eq!(window.chosen().roots, [PathBuf::from("/disk")]);
+    let expected = [&*before, &["attic".to_owned(), "barn".to_owned()]].concat();
+    assert_eq!(window.hits(), expected);
+    window.press("left");
+    assert_eq!(window.hits(), before);
+}
+
+#[gpui::test]
+fn any_other_folder_can_be_chosen(cx: &mut TestAppContext) {
+    let mut window = Window::open(three(), cx);
+    window.press("secondary-,");
+    window.press("down down down down");
+    // Changed one's mind first.
+    window.press("enter");
+    window.cx.simulate_path_prompt_response(|_| None);
+    window.cx.run_until_parked();
+    assert!(window.chosen().roots.is_empty());
+    window.press("enter");
+    window.cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files);
+        Some(vec!["/else/where".into()])
+    });
+    window.cx.run_until_parked();
+    assert_eq!(window.chosen().roots, [PathBuf::from("/else/where")]);
+}
+
+#[gpui::test]
+fn a_hidden_project_is_away_until_the_settings_bring_it_back(cx: &mut TestAppContext) {
+    let mut window = Window::open(three(), cx);
+    let before = window.hits();
+    window.press("down");
+    window.press("secondary-shift-h");
+    assert_eq!(window.hits(), [&before[..1], &before[2..]].concat());
+    assert!(window.notice().unwrap().starts_with("Hidden."));
+    // The next one takes its place.
+    let selected = window
+        .palette
+        .read_with(window.cx, |palette, _| palette.selected().unwrap());
+    assert_eq!(selected.name, before[2]);
+    // The last row, from above.
+    window.press("secondary-,");
+    window.press("up");
+    window.press("enter");
+    assert_eq!(window.hits(), before);
+    window.press("escape");
+    assert!(!window.page_is_open());
+}
+
+#[gpui::test]
+fn a_pinned_project_cannot_be_hidden(cx: &mut TestAppContext) {
+    let mut window = Window::open(three(), cx);
+    let before = window.hits();
+    window.press("secondary-p");
+    let pinned = window.hits();
+    let position = pinned.iter().position(|name| *name == before[0]).unwrap();
+    for _ in 0..position {
+        window.press("down");
+    }
+    window.press("secondary-shift-h");
+    assert_eq!(window.notice().as_deref(), Some("Unpin it first"));
+    assert_eq!(window.hits(), pinned);
 }

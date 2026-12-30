@@ -90,7 +90,7 @@ impl Presence {
         }
         // What is known is shown at once, and looked at again meanwhile.
         if self.seen {
-            self.store.update(cx, |store, cx| store.reload(cx));
+            self.store.update(cx, |store, cx| store.refresh(cx));
         }
         self.seen = true;
         let (store, settings) = (self.store.clone(), self.settings.clone());

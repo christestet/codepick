@@ -26,6 +26,8 @@ pub enum Kind {
 pub enum Section {
     Pinned,
     Recent,
+    /// Nobody opened it yet, a search came across it.
+    Found,
 }
 
 impl Project {
