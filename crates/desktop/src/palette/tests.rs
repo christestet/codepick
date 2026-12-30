@@ -58,6 +58,8 @@ struct Computer {
     /// Whether there is one in the panel.
     icon: Mutex<bool>,
     no_panel: bool,
+    /// When each project was last summarized unasked.
+    tried: Mutex<HashMap<PathBuf, i64>>,
     /// The mark of each project and kind.
     claims: Mutex<HashMap<(PathBuf, &'static str), String>>,
     /// Projects only a search in `/disk` finds, and those it has found.
@@ -143,6 +145,15 @@ impl TrayIcon for FakeIcon {
 }
 
 impl Notebook for Computer {
+    fn claim_summary(&self, project: &Path, pause: i64, now: i64) -> Result<bool, Error> {
+        let mut tried = self.tried.lock().unwrap();
+        let free = tried.get(project).is_none_or(|at| now - at >= pause);
+        if free {
+            tried.insert(project.into(), now);
+        }
+        Ok(free)
+    }
+
     fn claim(&self, claim: Claim, _: i64) -> Result<bool, Error> {
         let mut claims = self.claims.lock().unwrap();
         let before = claims.insert((claim.project.into(), claim.kind), claim.mark.to_owned());

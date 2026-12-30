@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use crate::{Error, Project, ProjectState, Session, Settings};
+use crate::{Error, Facts, Project, Session, Settings, Summary};
 
 const DAY: i64 = 86_400;
 /// So long nothing may have happened: whoever is at work there needs no notice.
@@ -21,37 +21,29 @@ pub enum Kind {
     Waiting,
     /// Agents changed much that nobody has looked at.
     Review,
+    /// There is a new summary the user has not seen.
+    Summary,
 }
 
 impl Kind {
     /// The more urgent one first.
-    pub const ALL: [Self; 2] = [Self::Waiting, Self::Review];
+    pub const ALL: [Self; 3] = [Self::Waiting, Self::Review, Self::Summary];
 
     fn id(self) -> &'static str {
         match self {
             Self::Waiting => "waiting",
             Self::Review => "review",
+            Self::Summary => "brief",
         }
     }
 
     /// Seconds between two notices of this kind about one project.
     fn gap(self) -> i64 {
         match self {
-            Self::Waiting => 0,
+            Self::Waiting | Self::Summary => 0,
             Self::Review => DAY,
         }
     }
-}
-
-/// What is known about one project.
-#[derive(Clone, Debug)]
-pub struct Facts {
-    pub project: Project,
-    pub state: Option<ProjectState>,
-    /// The newest one.
-    pub session: Option<Session>,
-    /// There is a summary, but something changed since.
-    pub outdated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,8 +59,11 @@ pub enum About {
         commits: usize,
         /// There are more.
         capped: bool,
-        /// See [`Facts::outdated`].
+        /// There is a summary, but something changed since.
         outdated: bool,
+    },
+    Summary {
+        next: String,
     },
 }
 
@@ -84,6 +79,16 @@ pub struct Claim<'a> {
 }
 
 impl<'a> Claim<'a> {
+    /// The user has seen this summary, so it is no news. `mark` is its [`Summary::at`].
+    pub fn seen(summary: &'a Summary, mark: &'a str) -> Self {
+        Self {
+            project: &summary.path,
+            kind: Kind::Summary.id(),
+            mark,
+            gap: 0,
+        }
+    }
+
     /// Granted at the first look only.
     fn since(project: &'a Path) -> Self {
         Self {
@@ -163,16 +168,21 @@ fn due(facts: &Facts, kind: Kind, now: i64) -> Option<(String, About)> {
             let unseen = || state.recent.iter().filter(|commit| commit.by_agent);
             let commits = unseen().count();
             let lines: u64 = unseen().map(|commit| commit.added + commit.removed).sum();
-            let committed = state.last_commit.as_ref().map_or(0, |commit| commit.at);
-            let talked = facts.session.as_ref().map_or(0, |session| session.at);
-            let lately = (QUIET..14 * DAY).contains(&(now - committed.max(talked)));
+            let lately = (QUIET..14 * DAY).contains(&(now - facts.active()));
             ((commits >= MANY_COMMITS || lines >= MANY_LINES) && lately).then(|| {
                 let about = About::Review {
                     commits,
                     capped: state.capped,
-                    outdated: facts.outdated,
+                    outdated: facts.summary.is_some() && !facts.is_summarized(),
                 };
                 (state.head.clone(), about)
+            })
+        }
+        Kind::Summary => {
+            let summary = facts.summary.as_ref()?;
+            (now - summary.at < DAY).then(|| {
+                let next = summary.text.next.clone();
+                (summary.at.to_string(), About::Summary { next })
             })
         }
     }
@@ -184,7 +194,7 @@ mod tests {
 
     use super::*;
     use crate::git::{Commit, Status};
-    use crate::{Agent, Change, Section, project};
+    use crate::{Agent, Change, ProjectState, Section, project};
 
     static AGENT: Agent = Agent {
         id: "agent",
@@ -215,6 +225,7 @@ mod tests {
                     let kind = match notice.about {
                         About::Waiting(_) => "waiting",
                         About::Review { .. } => "review",
+                        About::Summary { .. } => "summary",
                     };
                     format!("{} {kind}", notice.project.name)
                 })
@@ -244,7 +255,7 @@ mod tests {
             },
             state: None,
             session: None,
-            outdated: false,
+            summary: None,
         }
     }
 
@@ -303,6 +314,29 @@ mod tests {
         let state = by_person.state.as_mut().unwrap();
         state.recent.iter_mut().for_each(|c| c.by_agent = false);
         assert_eq!(count(by_person), 0);
+    }
+
+    #[test]
+    fn a_new_summary_is_told_unless_it_was_seen() {
+        let facts = |age| Facts {
+            summary: Some(Summary {
+                path: "/a".into(),
+                at: NOW - age,
+                ..Summary::default()
+            }),
+            ..quiet("a")
+        };
+        assert_eq!(Told::now(&[facts(DAY - 1)]), ["a summary"]);
+        assert!(Told::now(&[facts(DAY)]).is_empty());
+        let (mut told, settings) = (Told::default(), Settings::default());
+        told.look(&[quiet("a")], &settings, NOW);
+        let summary = facts(5).summary.unwrap();
+        let mark = summary.at.to_string();
+        let seen = Claim::seen(&summary, &mark);
+        let key = (seen.project.to_string_lossy().into_owned(), seen.kind);
+        told.0.insert(key, (mark.clone(), NOW));
+        assert!(told.look(&[facts(5)], &settings, NOW).is_empty());
+        assert_eq!(told.look(&[facts(4)], &settings, NOW), ["a summary"]);
     }
 
     #[test]

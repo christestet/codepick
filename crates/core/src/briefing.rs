@@ -1,17 +1,77 @@
 //! Getting back into a project: the facts, and what an agent made of them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::session::{clip, one_line};
-use crate::{Agent, Error, ProjectState, Session};
+use crate::{Agent, Error, Project, ProjectState, Section, Session};
 
 /// Sessions that go into a briefing.
 pub const SESSIONS: usize = 3;
 /// Uncommitted files and commits told to an agent, and the size of it all.
 const COMMITS: usize = 40;
 const MATERIAL: usize = 30_000;
+
+/// Summaries nobody asked for: so many at once, one of a project in so many seconds, and
+/// only where something happened lately. They cost the user's quota.
+const RENEWED: usize = 2;
+const PAUSE: i64 = 1800;
+const LATELY: i64 = 7 * 86_400;
+
+/// What is known about one project of many.
+#[derive(Clone, Debug)]
+pub struct Facts {
+    pub project: Project,
+    pub state: Option<ProjectState>,
+    /// The newest one.
+    pub session: Option<Session>,
+    pub summary: Option<Summary>,
+}
+
+impl Facts {
+    /// When something was committed or said, 0 if never.
+    pub fn active(&self) -> i64 {
+        let commit = self
+            .state
+            .as_ref()
+            .and_then(|state| state.last_commit.as_ref());
+        let committed = commit.map_or(0, |commit| commit.at);
+        committed.max(self.session.as_ref().map_or(0, |session| session.at))
+    }
+
+    /// There is a summary, and it still says how things are.
+    pub fn is_summarized(&self) -> bool {
+        let mark = mark(self.state.as_ref(), self.session.as_ref());
+        self.summary
+            .as_ref()
+            .is_some_and(|summary| summary.mark == mark)
+    }
+}
+
+/// The projects to summarize without being asked, if the user allowed that. `claim` tells
+/// whether nobody tried this one within the given number of seconds.
+///
+/// Projects that were merely found are left out: the user never chose to work on them with
+/// Codepick, so nothing of them is sent anywhere.
+pub fn to_renew(
+    facts: &[Facts],
+    now: i64,
+    mut claim: impl FnMut(&Path, i64) -> Result<bool, Error>,
+) -> Result<Vec<&Project>, Error> {
+    let mut projects = Vec::new();
+    for facts in facts {
+        if projects.len() < RENEWED
+            && facts.project.section != Section::Found
+            && now - facts.active() <= LATELY
+            && !facts.is_summarized()
+            && claim(&facts.project.path, PAUSE)?
+        {
+            projects.push(&facts.project);
+        }
+    }
+    Ok(projects)
+}
 
 /// Where a project stands. Everything but the summary was found out on this computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -326,5 +386,56 @@ mod tests {
             redact("a sk-abcdefgh1 b token=12345678, sk-abcdefgh2 task-x"),
             "a sk-*** b token=***, sk-*** task-x"
         );
+    }
+
+    #[test]
+    fn only_active_projects_without_a_current_summary_are_renewed() {
+        const NOW: i64 = 100 * 86_400;
+        let facts = |name: &str, section, age, summarized| {
+            let session = Session::new(&AGENT, name, NOW - age);
+            let mark = if summarized {
+                mark(None, Some(&session))
+            } else {
+                "before".to_owned()
+            };
+            Facts {
+                project: Project {
+                    path: format!("/{name}").into(),
+                    name: name.to_owned(),
+                    editor: "code".to_owned(),
+                    kind: crate::Kind::Folder,
+                    section,
+                },
+                state: None,
+                session: Some(session),
+                summary: Some(Summary {
+                    mark,
+                    ..Summary::default()
+                }),
+            }
+        };
+        let names = |facts: &[Facts], tried: &[&str]| -> Vec<String> {
+            let claim = |path: &Path, _| Ok(!tried.iter().any(|name| path.ends_with(name)));
+            let projects = to_renew(facts, NOW, claim).unwrap().into_iter();
+            projects.map(|project| project.name.clone()).collect()
+        };
+        let mut never = facts("never", Section::Recent, 5, false);
+        never.summary = None;
+        let all = [
+            facts("current", Section::Pinned, 5, true),
+            facts("old", Section::Recent, LATELY + 1, false),
+            facts("found", Section::Found, 5, false),
+            facts("a", Section::Pinned, LATELY, false),
+            never,
+            facts("c", Section::Recent, 5, false),
+        ];
+        assert_eq!(names(&all, &[]), ["a", "never"]);
+        assert_eq!(names(&all, &["a"]), ["never", "c"]);
+        let locked = to_renew(&all, NOW, |_, _| {
+            Err(Error::NotesNotSaved {
+                reason: "locked".to_owned(),
+            })
+        });
+        assert!(locked.is_err());
     }
 }

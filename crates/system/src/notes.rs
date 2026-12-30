@@ -142,6 +142,21 @@ impl Notebook for NoteFiles {
         Ok(())
     }
 
+    #[tracing::instrument(level = "debug", skip_all, fields(project = %project.display()))]
+    fn claim_summary(&self, project: &Path, pause: i64, now: i64) -> Result<bool, Error> {
+        let path = self.database().ok_or_else(no_home)?;
+        // One statement, so that of two programs only one gets it.
+        let changed = open_to_write(&path, TABLE)?
+            .execute(
+                "INSERT INTO facts(path, tried) VALUES(?1, ?2) \
+                 ON CONFLICT(path) DO UPDATE SET tried = excluded.tried \
+                 WHERE excluded.tried - tried >= ?3",
+                params![project.to_string_lossy(), now, pause],
+            )
+            .map_err(not_saved)?;
+        Ok(changed == 1)
+    }
+
     #[tracing::instrument(level = "debug", skip_all, fields(project = %claim.project.display(), kind = claim.kind))]
     fn claim(&self, claim: Claim, now: i64) -> Result<bool, Error> {
         let path = self.database().ok_or_else(no_home)?;
@@ -237,6 +252,19 @@ mod tests {
     fn read(notes: &NoteFiles) -> (Note, Vec<Error>) {
         let mut read = notes.read(&["/p".into()]);
         (read.notes.remove(Path::new("/p")).unwrap(), read.problems)
+    }
+
+    #[test]
+    fn a_summary_is_tried_once_in_a_while() {
+        let (_home, notes) = notes();
+        let project = Path::new("/p");
+        notes.set_understood(project, "abc1234").unwrap();
+        let claim = |now| notes.claim_summary(project, 1800, now).unwrap();
+        assert!(claim(10_000));
+        assert!(!claim(11_799));
+        assert!(claim(11_800));
+        // What else is known about it stays.
+        assert_eq!(read(&notes).0.understood.as_deref(), Some("abc1234"));
     }
 
     #[test]

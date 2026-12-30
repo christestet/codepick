@@ -39,7 +39,7 @@ fn pictures() {
     ] {
         cx.update(|cx| Theme::install(appearance, cx));
         for view in [
-            "palette", "menu", "sessions", "briefing", "facts", "settings",
+            "palette", "menu", "sessions", "briefing", "facts", "settings", "sending",
         ] {
             window
                 .update(&mut cx, |palette, window, cx| {
@@ -52,7 +52,7 @@ fn pictures() {
                         "sessions" => {
                             palette.show_sessions(palette.selected().unwrap(), window, cx)
                         }
-                        "settings" => palette.show_settings(window, cx),
+                        "settings" | "sending" => palette.show_settings(window, cx),
                         "briefing" | "facts" => {
                             palette.show_briefing(palette.selected().unwrap(), window, cx)
                         }
@@ -61,6 +61,21 @@ fn pictures() {
                 })
                 .unwrap();
             cx.run_until_parked();
+            if view == "sending" {
+                // Further down: what goes to an agent.
+                window
+                    .update(&mut cx, |palette, _, cx| {
+                        if let Some(PageView::Settings(view)) =
+                            palette.page.as_ref().map(|p| &p.view)
+                        {
+                            view.update(cx, |view, cx| {
+                                view.select_title(crate::wording::RENEW_SUMMARIES, cx)
+                            });
+                        }
+                    })
+                    .unwrap();
+                cx.run_until_parked();
+            }
             let image = cx.capture_screenshot(window.into()).unwrap();
             image.save(format!("{folder}/{view}-{name}.png")).unwrap();
         }

@@ -407,10 +407,13 @@ impl Palette {
                 agent,
                 failures,
             } = preparing.await;
+            let summary = briefing.summary.clone();
             // An error means that the user has gone back or closed the window.
-            shown
-                .update(cx, |view, cx| view.show(briefing, agent, cx))
-                .ok();
+            let on_screen = shown.update(cx, |view, cx| view.show(briefing, agent, cx));
+            if let (Ok(()), Some(summary)) = (on_screen, summary) {
+                this.update(cx, |this, cx| this.store.read(cx).seen(summary, cx))
+                    .ok();
+            }
             if let Some(failure) = failures.first() {
                 let text = wording::failure(failure);
                 this.update(cx, |this, cx| this.tell(text, cx)).ok();
@@ -471,6 +474,9 @@ impl Palette {
             && view.read(cx).is_about(project)
         {
             view.update(cx, |view, cx| view.summarized(briefing.cloned(), cx));
+            if let Some(summary) = briefing.and_then(|briefing| briefing.summary.clone()) {
+                self.store.read(cx).seen(summary, cx);
+            }
         }
     }
 

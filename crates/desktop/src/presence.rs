@@ -147,6 +147,8 @@ impl Presence {
             .map(|palette| cx.subscribe(&palette, |this, _, _: &DismissEvent, cx| this.close(cx)));
         self.go_to_place(cx);
         cx.activate(true);
+        // Not before there is a window to say what went wrong.
+        self.store.update(cx, |store, cx| store.renew_summaries(cx));
     }
 
     fn go_to_place(&mut self, cx: &mut Context<Self>) {

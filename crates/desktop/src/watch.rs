@@ -122,6 +122,11 @@ impl Watch {
                 Place::Briefing(project),
                 wording::OPEN_BRIEFING,
             ),
+            About::Summary { .. } => (
+                format!("summary {path}"),
+                Place::Briefing(project),
+                wording::OPEN_BRIEFING,
+            ),
         };
         tracing::info!(tag, "notice");
         let tag = SharedString::from(tag);

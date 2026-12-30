@@ -77,6 +77,9 @@ pub trait Notebook: Send + Sync {
     /// The user knows everything up to this commit.
     fn set_understood(&self, project: &Path, commit: &str) -> Result<(), Error>;
     fn save_summary(&self, summary: &Summary) -> Result<(), Error>;
+    /// Whether nobody tried to summarize this project unasked for so many seconds. If so, that
+    /// counts as a try. Only one of several programs gets it.
+    fn claim_summary(&self, project: &Path, pause: i64, now: i64) -> Result<bool, Error>;
     /// Whether the claim is new. Only one of several programs gets it.
     fn claim(&self, claim: Claim, now: i64) -> Result<bool, Error>;
 }
