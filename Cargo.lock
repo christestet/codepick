@@ -927,8 +927,12 @@ version = "0.0.0"
 dependencies = [
  "codepick-core",
  "omarchy-vscode-projects",
+ "rusqlite",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.27",
+ "time",
  "tracing",
 ]
 

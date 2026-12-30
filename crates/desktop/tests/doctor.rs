@@ -52,6 +52,28 @@ impl Home {
         .unwrap();
     }
 
+    /// A session of Claude Code that ends with a question.
+    fn talk(&self, project: &Path, kind: &str) {
+        let slug: String = project
+            .to_str()
+            .unwrap()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let folder = self.path().join(".claude/projects").join(slug);
+        fs::create_dir_all(&folder).unwrap();
+        let line = |role: &str, text: &str| {
+            let content = serde_json::json!([{ "type": kind, "text": text }]);
+            let message = serde_json::json!({ "role": role, "content": content });
+            format!(
+                "{}\n",
+                serde_json::json!({ "type": role, "cwd": project, "message": message })
+            )
+        };
+        let talk = line("user", "secret plan") + &line("assistant", "Go on?");
+        fs::write(folder.join("one.jsonl"), talk.repeat(10)).unwrap();
+    }
+
     fn doctor(&self) -> Output {
         Command::new(env!("CARGO_BIN_EXE_codepick-desktop"))
             .arg("--doctor")
@@ -80,13 +102,19 @@ impl Home {
 #[test]
 fn a_healthy_computer() {
     let home = Home::new();
-    home.remember(&[&home.repository("atlas"), &home.repository("notes")]);
+    let atlas = home.repository("atlas");
+    home.remember(&[&atlas, &home.repository("notes")]);
+    home.talk(&atlas, "text");
     let output = home.doctor();
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(output.status.success(), "{text}");
     assert!(text.contains("projects  2 in"), "{text}");
     assert!(text.contains("atlas: Clean"), "{text}");
+    assert!(text.contains("atlas: Claude Code, waits"), "{text}");
     assert!(text.ends_with("healthy\n"), "{text}");
+    // Neither report nor log tell what was talked about.
+    let log = format!("{:?}", home.log());
+    assert!(!(text + &log).contains("secret plan"));
 }
 
 #[test]
@@ -97,10 +125,12 @@ fn every_problem_is_named_in_the_report_and_in_the_log() {
     fs::write(atlas.join(".git/config"), "[broken").unwrap();
     fs::write(home.editor_storage().join("state.vscdb"), "no database").unwrap();
 
+    home.talk(&atlas, "new-kind");
+
     let output = home.doctor();
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(!output.status.success(), "{text}");
-    for code in ["history_unreadable", "git_failed"] {
+    for code in ["history_unreadable", "git_failed", "sessions_unreadable"] {
         assert!(text.contains(&format!("[{code}]")), "{text}");
         let logged = home.log().into_iter().find(|line| line["code"] == code);
         let logged = logged.expect("a log line");

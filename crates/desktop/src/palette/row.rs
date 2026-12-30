@@ -32,8 +32,10 @@ pub fn project_row(
 ) -> Stateful<gpui::Div> {
     let theme = cx.theme();
     let project: &Project = &item.project;
-    let (state, state_color) = match &item.inspection {
-        Inspection::Known(state) => {
+    let session = item.session.as_ref();
+    let (state, state_color) = match (session.filter(|s| s.waits(now)), &item.inspection) {
+        (Some(session), _) => (Some(wording::waits(session, now)), theme.warn),
+        (None, Inspection::Known(state)) => {
             let color = match state.level {
                 Level::Review => theme.warn,
                 Level::Dirty | Level::Unpushed => theme.accent,
@@ -41,8 +43,10 @@ pub fn project_row(
             };
             (Some(wording::state(state, now)), color)
         }
-        Inspection::Failed(_) => (Some(wording::STATE_UNREADABLE.to_owned()), theme.warn),
-        Inspection::Pending | Inspection::NoRepository => (None, theme.dim),
+        (None, Inspection::Failed(_)) => (Some(wording::STATE_UNREADABLE.to_owned()), theme.warn),
+        (None, Inspection::Pending | Inspection::NoRepository) => {
+            (session.map(|s| wording::session_origin(s, now)), theme.dim)
+        }
     };
     let state = state.filter(|text| !text.is_empty());
     let mark = if project.pinned() {

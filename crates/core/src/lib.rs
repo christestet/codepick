@@ -11,10 +11,12 @@ pub mod git;
 pub mod ports;
 pub mod project;
 pub mod search;
+pub mod session;
 pub mod state;
 
 pub use editor::Editor;
 pub use error::Error;
-pub use ports::{Catalog, Inspector, Launcher, Listing, OpenIn};
+pub use ports::{Catalog, History, Inspector, Latest, Launcher, Listing, OpenIn, Transcripts};
 pub use project::{Kind, Project, Section};
+pub use session::{Agent, Session};
 pub use state::{Level, ProjectState};

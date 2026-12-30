@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use codepick_system::{EditorLauncher, GitInspector, VsCodeCatalog};
+use codepick_system::{AgentTranscripts, GitInspector, ProgramLauncher, VsCodeCatalog};
 use gpui::{
     App, Bounds, Entity, Focusable, QuitMode, Size, Task, Window, WindowBackgroundAppearance,
     WindowBounds, WindowDecorations, WindowHandle, WindowOptions, prelude::*, px, size,
@@ -53,13 +53,21 @@ pub fn init(cx: &mut App) {
     // After gpui-base, so that Codepick's keys win.
     bind_keys(cx);
     cx.on_action(|_: &Quit, cx| cx.quit());
+    // The steps that led to an error. Only names of actions, never what was typed.
+    cx.observe_keystrokes(|event, _, _| {
+        if let Some(action) = &event.action {
+            tracing::info!(action = action.name(), "key");
+        }
+    })
+    .detach();
 }
 
 pub fn services() -> Services {
     Services {
         catalog: Arc::new(VsCodeCatalog),
         inspector: Arc::new(GitInspector),
-        launcher: Arc::new(EditorLauncher),
+        launcher: Arc::new(ProgramLauncher),
+        transcripts: Arc::new(AgentTranscripts::new()),
     }
 }
 
@@ -102,14 +110,22 @@ fn report_start(start: Instant, store: &Entity<ProjectStore>, window: &mut Windo
     window.on_next_frame(move |_, _| {
         println!("window {} ms", start.elapsed().as_millis());
     });
+    let report = move |store: &Entity<ProjectStore>, window: &mut Window, cx: &mut App| {
+        let count = store.read(cx).items().len();
+        window.on_next_frame(move |_, cx| {
+            println!("{count} projects {} ms", start.elapsed().as_millis());
+            cx.quit();
+        });
+    };
+    // The projects are often there before the window.
+    if store.read(cx).is_loaded() {
+        report(store, window, cx);
+        return;
+    }
     window
         .subscribe(store, cx, move |store, event, window, cx| {
             if matches!(event, StoreEvent::ListChanged) {
-                let count = store.read(cx).items().len();
-                window.on_next_frame(move |_, cx| {
-                    println!("{count} projects {} ms", start.elapsed().as_millis());
-                    cx.quit();
-                });
+                report(&store, window, cx);
             }
         })
         .detach();

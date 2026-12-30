@@ -6,16 +6,19 @@ mod pictures;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use codepick_core::git::Commit;
 use codepick_core::{
-    Catalog, Error, Inspector, Kind, Launcher, Listing, OpenIn, Project, ProjectState, Section,
+    Agent, Catalog, Error, History, Inspector, Kind, Latest, Launcher, Listing, OpenIn, Project,
+    ProjectState, Section, Session, Transcripts,
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
 
 use super::Palette;
 use crate::app;
-use crate::store::{Inspection, ProjectStore, Services};
+use crate::store::{Inspection, ProjectStore, Services, unix_now};
 
 /// Everything outside the window, and what the window did to it.
 #[derive(Default)]
@@ -24,6 +27,11 @@ struct Computer {
     pins: Mutex<HashSet<String>>,
     opened: Mutex<Vec<(String, OpenIn)>>,
     states: HashMap<&'static str, ProjectState>,
+    /// By project, newest first.
+    sessions: HashMap<&'static str, Vec<Session>>,
+    resumed: Mutex<Vec<(String, String)>>,
+    /// The agents' files have a format nobody knows.
+    strange_sessions: bool,
     /// Projects whose repository cannot be read.
     damaged: Vec<&'static str>,
     no_editor: bool,
@@ -66,6 +74,14 @@ impl Catalog for Computer {
 }
 
 impl Inspector for Computer {
+    fn commits_since(&self, _: &Project, at: i64) -> Result<Vec<Commit>, Error> {
+        Ok(vec![Commit {
+            at: at + 30,
+            subject: "feat: meanwhile".to_owned(),
+            ..Commit::default()
+        }])
+    }
+
     fn inspect(&self, project: &Project) -> Result<Option<ProjectState>, Error> {
         if self.damaged.contains(&project.name.as_str()) {
             return Err(Error::GitFailed {
@@ -78,7 +94,73 @@ impl Inspector for Computer {
     }
 }
 
+fn strange() -> Vec<Error> {
+    vec![Error::SessionsUnreadable {
+        agent: "Agent",
+        path: "/x".into(),
+        reason: "unknown format".to_owned(),
+    }]
+}
+
+impl Computer {
+    fn sessions_in(&self, folder: &Path) -> &[Session] {
+        let name = folder.file_name().unwrap().to_str().unwrap();
+        self.sessions.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    fn problems(&self) -> Vec<Error> {
+        if self.strange_sessions {
+            strange()
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+impl Transcripts for Computer {
+    fn latest(&self, folders: &[PathBuf]) -> Latest {
+        let newest =
+            |folder: &PathBuf| Some((folder.clone(), self.sessions_in(folder).first()?.clone()));
+        Latest {
+            sessions: folders.iter().filter_map(newest).collect(),
+            problems: self.problems(),
+        }
+    }
+
+    fn history(&self, folder: &Path, _: usize) -> History {
+        History {
+            sessions: self.sessions_in(folder).to_vec(),
+            problems: self.problems(),
+        }
+    }
+}
+
+static AGENT: Agent = Agent {
+    id: "agent",
+    name: "Agent",
+    resume: &["--resume"],
+};
+
+/// `age` in seconds. A reply with a question mark at the end waits for an answer.
+fn session(id: &str, age: i64, ask: &str, reply: &str) -> Session {
+    let mut session = Session::new(&AGENT, id, 0);
+    session.spoke_at(unix_now() - age - 60);
+    session.asked(ask);
+    session.spoke_at(unix_now() - age);
+    session.replied(reply);
+    session.finish().unwrap()
+}
+
 impl Launcher for Computer {
+    fn resume(&self, project: &Project, session: &Session) -> Result<(), Error> {
+        if self.no_editor {
+            return Err(Error::TerminalMissing);
+        }
+        let resumed = (project.name.clone(), session.id.clone());
+        self.resumed.lock().unwrap().push(resumed);
+        Ok(())
+    }
+
     fn open(&self, project: &Project, how: OpenIn) -> Result<(), Error> {
         if self.no_editor {
             return Err(Error::EditorMissing { name: "VS Code" });
@@ -105,6 +187,7 @@ impl<'a> Window<'a> {
             catalog: computer.clone(),
             inspector: computer.clone(),
             launcher: computer.clone(),
+            transcripts: computer.clone(),
         };
         let store = cx.new(|cx| ProjectStore::new(services, cx));
         let (palette, cx) = cx.add_window_view({
@@ -160,6 +243,17 @@ impl<'a> Window<'a> {
     fn menu_is_open(&self) -> bool {
         self.palette
             .read_with(self.cx, |palette, _| palette.menu.is_some())
+    }
+
+    fn session(&self) -> Option<Session> {
+        self.palette.read_with(self.cx, |palette, cx| {
+            let view = &palette.sessions.as_ref()?.view;
+            view.read(cx).selected().cloned()
+        })
+    }
+
+    fn resumed(&self) -> Vec<(String, String)> {
+        self.computer.resumed.lock().unwrap().clone()
     }
 
     fn opened(&self) -> Vec<(String, OpenIn)> {
@@ -254,6 +348,81 @@ fn a_damaged_project_does_not_hide_the_others(cx: &mut TestAppContext) {
         assert!(matches!(inspections[1], Inspection::Known(_)));
         assert!(matches!(inspections[2], Inspection::Known(_)));
     });
+}
+
+fn with_sessions() -> Computer {
+    let sessions = vec![
+        session("new", 60, "Build search", "Done.\nTest it too?"),
+        session("old", 9000, "Start the project", "Started."),
+    ];
+    Computer {
+        sessions: [("signal", sessions)].into(),
+        ..three()
+    }
+}
+
+#[gpui::test]
+fn a_waiting_agent_is_found_and_its_session_continued(cx: &mut TestAppContext) {
+    let mut window = Window::open(with_sessions(), cx);
+    window.write("waiting");
+    assert_eq!(window.hits(), ["signal"]);
+    window.press("secondary-s");
+    let newest = window.session().unwrap();
+    assert_eq!((&*newest.id, newest.question), ("new", true));
+    assert!(newest.commits.is_empty());
+    window.press("down");
+    let old = window.session().unwrap();
+    assert_eq!(
+        (&*old.id, &*old.commits),
+        ("old", &["feat: meanwhile".to_owned()][..])
+    );
+    window.press("down up enter");
+    assert_eq!(window.resumed(), [("signal".into(), "old".into())]);
+    // Enter did not also open the project.
+    assert_eq!(window.opened(), []);
+}
+
+#[gpui::test]
+fn the_sessions_give_the_keys_back(cx: &mut TestAppContext) {
+    let mut window = Window::open(with_sessions(), cx);
+    // From the menu, for a project without sessions.
+    window.press("secondary-k down down enter");
+    assert!(
+        window
+            .palette
+            .read_with(window.cx, |p, _| p.sessions.is_some())
+    );
+    assert_eq!(window.session(), None);
+    window.press("enter escape");
+    assert!(
+        window
+            .palette
+            .read_with(window.cx, |p, _| p.sessions.is_none())
+    );
+    window.write("not");
+    assert_eq!(window.hits(), ["notes"]);
+}
+
+#[gpui::test]
+fn sessions_in_an_unknown_format_are_not_passed_over(cx: &mut TestAppContext) {
+    let computer = Computer {
+        strange_sessions: true,
+        no_editor: true,
+        ..with_sessions()
+    };
+    let mut window = Window::open(computer, cx);
+    let text = "Some sessions of Agent could not be read · #";
+    assert!(window.notice().unwrap().starts_with(text));
+    window.press("down secondary-s");
+    assert!(window.notice().unwrap().starts_with(text));
+    // What could be read is there all the same.
+    assert_eq!(window.session().unwrap().id, "new");
+    window.press("enter");
+    let notice = window.notice().unwrap();
+    assert!(
+        notice.starts_with("No known terminal was found · #"),
+        "{notice}"
+    );
 }
 
 /// Entries of a list are only as wide as their text unless they ask for more.

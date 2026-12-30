@@ -1,4 +1,4 @@
-.PHONY: all install po-update check check-po check-core check-backend check-gui check-agent check-tray check-settings
+.PHONY: check-desktop all install po-update check check-po check-core check-backend check-gui check-agent check-tray check-settings
 
 VERSION := $(shell sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
 
@@ -50,6 +50,12 @@ po-update:
 # The parts are independent; each GUI part has its own display, bus and home.
 check:
 	$(MAKE) -j6 --output-sync=target check-core check-backend check-gui check-agent check-tray check-settings check-po
+# The prototype in crates/: everything GitHub checks, plus pictures of the window to look at.
+check-desktop:
+	cargo fmt --all --check
+	cargo clippy --locked --workspace --all-targets -- -D warnings
+	cargo test --locked --workspace --no-fail-fast -- --include-ignored
+	@echo 'Pictures: target/pictures'
 check-core:
 	blood test
 	blood check

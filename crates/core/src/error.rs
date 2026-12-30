@@ -18,6 +18,19 @@ pub enum Error {
     PinsUnreadable { path: PathBuf, reason: String },
     #[error("cannot save the pins: {reason}")]
     PinsNotSaved { reason: String },
+    /// `reason` also tells when an agent changed its format.
+    #[error("cannot read the sessions of {agent} at {}: {reason}", path.display())]
+    SessionsUnreadable {
+        agent: &'static str,
+        path: PathBuf,
+        reason: String,
+    },
+    #[error("{name} not found in PATH or the usual folders")]
+    AgentMissing { name: &'static str },
+    #[error("no known terminal found")]
+    TerminalMissing,
+    #[error("a session of {agent} has an id that is not safe to pass on")]
+    SessionIdInvalid { agent: &'static str },
     #[error("cannot run git: {reason}")]
     GitUnavailable { reason: String },
     /// `command` is the Git subcommand.
@@ -37,6 +50,10 @@ impl Error {
             Self::HistoryUnreadable { .. } => "history_unreadable",
             Self::PinsUnreadable { .. } => "pins_unreadable",
             Self::PinsNotSaved { .. } => "pins_not_saved",
+            Self::SessionsUnreadable { .. } => "sessions_unreadable",
+            Self::AgentMissing { .. } => "agent_missing",
+            Self::TerminalMissing => "terminal_missing",
+            Self::SessionIdInvalid { .. } => "session_id_invalid",
             Self::GitUnavailable { .. } => "git_unavailable",
             Self::GitFailed { .. } => "git_failed",
         }

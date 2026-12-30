@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use codepick_core::search::{Candidate, search};
-use codepick_core::{Catalog, Inspector, Launcher, OpenIn, Project, ProjectState};
+use codepick_core::{
+    Catalog, History, Inspector, Launcher, OpenIn, Project, ProjectState, Session, Transcripts,
+};
 use futures::StreamExt;
 use futures::stream;
 use gpui::{App, AppContext, Context, EventEmitter, Task};
@@ -14,6 +16,8 @@ use crate::wording;
 
 /// Projects looked at in parallel; each one starts a few Git processes.
 const INSPECTIONS: usize = 4;
+/// Sessions shown of one project.
+const SESSIONS: usize = 20;
 
 /// The way to everything outside the program. Tests put in fakes.
 #[derive(Clone)]
@@ -21,6 +25,7 @@ pub struct Services {
     pub catalog: Arc<dyn Catalog>,
     pub inspector: Arc<dyn Inspector>,
     pub launcher: Arc<dyn Launcher>,
+    pub transcripts: Arc<dyn Transcripts>,
 }
 
 /// What is known about a project so far.
@@ -45,26 +50,30 @@ impl Inspection {
 pub struct Item {
     pub project: Arc<Project>,
     pub inspection: Inspection,
+    /// The newest one of any agent.
+    pub session: Option<Session>,
     candidate: Candidate,
 }
 
 impl Item {
-    fn new(project: Arc<Project>, inspection: Inspection) -> Self {
+    fn new(project: Arc<Project>, inspection: Inspection, session: Option<Session>) -> Self {
         let state_text = inspection.state().map(|state| {
             let subject = state.last_commit.as_ref().map(|commit| &commit.subject);
             let subject = subject.map_or("", String::as_str);
             format!("{} {subject}", wording::details(state))
         });
         let context = format!(
-            "{} {} {}",
+            "{} {} {} {}",
             project.path.display(),
             project.editor().name,
-            state_text.unwrap_or_default()
+            state_text.unwrap_or_default(),
+            session.as_ref().map(wording::session).unwrap_or_default()
         );
         Self {
             candidate: Candidate::new(&project.name, &context, project.pinned()),
             project,
             inspection,
+            session,
         }
     }
 }
@@ -81,8 +90,9 @@ pub struct ProjectStore {
     services: Services,
     items: Vec<Item>,
     loaded: bool,
-    /// Replacing it cancels the run before.
+    /// Replacing them cancels the run before.
     refresh: Task<()>,
+    talks: Task<()>,
 }
 
 impl EventEmitter<StoreEvent> for ProjectStore {}
@@ -94,6 +104,7 @@ impl ProjectStore {
             items: Vec::new(),
             loaded: false,
             refresh: Task::ready(()),
+            talks: Task::ready(()),
         };
         store.reload(cx);
         store
@@ -131,6 +142,7 @@ impl ProjectStore {
             let jobs = projects.clone();
             let shown = this.update(cx, |this, cx| {
                 this.set_projects(projects, cx);
+                this.read_sessions(cx);
                 for failure in failures {
                     cx.emit(StoreEvent::Failed(failure));
                 }
@@ -165,6 +177,91 @@ impl ProjectStore {
             // Every failure was logged where it happened.
             operation.finish(Ok(())).ok();
         });
+    }
+
+    /// Looks up the newest session of every project.
+    fn read_sessions(&mut self, cx: &mut Context<Self>) {
+        let operation = Operation::start("sessions");
+        let transcripts = self.services.transcripts.clone();
+        let folders: Vec<_> = self
+            .items
+            .iter()
+            .map(|item| item.project.folder().to_owned())
+            .collect();
+        let reading =
+            cx.background_spawn(operation.follow(async move { transcripts.latest(&folders) }));
+        self.talks = cx.spawn(async move |this, cx| {
+            let latest = reading.await;
+            let found = latest.sessions.len();
+            operation.run(|| tracing::info!(projects = found, "sessions found"));
+            let failures: Vec<_> = latest
+                .problems
+                .into_iter()
+                .map(|error| operation.failed(error))
+                .collect();
+            // An error only means that the window is gone.
+            this.update(cx, |this, cx| {
+                for item in &mut this.items {
+                    // Two projects can share a folder: a workspace file and what is around it.
+                    let session = latest.sessions.get(item.project.folder()).cloned();
+                    let inspection = std::mem::take(&mut item.inspection);
+                    *item = Item::new(item.project.clone(), inspection, session);
+                }
+                cx.emit(StoreEvent::StateChanged);
+                for failure in failures {
+                    cx.emit(StoreEvent::Failed(failure));
+                }
+                cx.notify();
+            })
+            .ok();
+            // Every failure was logged above.
+            operation.finish(Ok(())).ok();
+        });
+    }
+
+    /// Past sessions with the commits made meanwhile, and what could not be read.
+    pub fn history(&self, project: Arc<Project>, cx: &App) -> Task<(Vec<Session>, Vec<Failure>)> {
+        let operation = Operation::start("history").on(project.path.display());
+        let Services {
+            transcripts,
+            inspector,
+            ..
+        } = self.services.clone();
+        cx.background_spawn(async move {
+            let History {
+                mut sessions,
+                mut problems,
+            } = operation.run(|| transcripts.history(project.folder(), SESSIONS));
+            if let Some(start) = sessions.iter().map(|session| session.started).min() {
+                match operation.run(|| inspector.commits_since(&project, start)) {
+                    Ok(log) => sessions.iter_mut().for_each(|session| session.attach(&log)),
+                    Err(error) => problems.push(error),
+                }
+            }
+            let failures = problems
+                .into_iter()
+                .map(|error| operation.failed(error))
+                .collect();
+            operation.run(|| tracing::info!(sessions = sessions.len(), "read"));
+            // Every failure was logged above.
+            operation.finish(Ok(())).ok();
+            (sessions, failures)
+        })
+    }
+
+    /// Goes on with a session in a terminal.
+    pub fn resume(
+        &self,
+        project: Arc<Project>,
+        session: Session,
+        cx: &App,
+    ) -> Task<Result<(), Failure>> {
+        let operation = Operation::start("resume").on(project.path.display());
+        let launcher = self.services.launcher.clone();
+        cx.background_spawn(async move {
+            let resumed = operation.run(|| launcher.resume(&project, &session));
+            operation.finish(resumed)
+        })
     }
 
     /// Runs in the background, so a slow disk never blocks a key press.
@@ -203,8 +300,9 @@ impl ProjectStore {
                 let known = before
                     .iter_mut()
                     .find(|item| item.project.path == project.path)
-                    .map(|item| std::mem::take(&mut item.inspection));
-                Item::new(project, known.unwrap_or_default())
+                    .map(|item| (std::mem::take(&mut item.inspection), item.session.take()));
+                let (inspection, session) = known.unwrap_or_default();
+                Item::new(project, inspection, session)
             })
             .collect();
         self.loaded = true;
@@ -223,7 +321,7 @@ impl ProjectStore {
             .iter_mut()
             .find(|item| item.project.path == project.path);
         if let Some(item) = item.filter(|item| item.inspection != inspection) {
-            *item = Item::new(item.project.clone(), inspection);
+            *item = Item::new(item.project.clone(), inspection, item.session.take());
             cx.emit(StoreEvent::StateChanged);
             cx.notify();
         }

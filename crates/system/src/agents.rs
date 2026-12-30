@@ -1,0 +1,208 @@
+//! The coding agents and their sessions.
+//!
+//! **Adding an agent** is one file in this folder with an [`Adapter`], and its line in
+//! [`ADAPTERS`]. Nothing else in Codepick names an agent. The adapter brings a sample
+//! conversation in the agent's own format, and the tests put every adapter through the same
+//! contract with it.
+//!
+//! **Formats change**, as none of them is a promised interface. A reader is therefore
+//! tolerant, it takes what it knows and skips the rest, but it keeps a [`Tally`]: if a part
+//! of the conversation (say, the answers) is there and none of it was understood, that is
+//! reported as [`Error::SessionsUnreadable`] with the version of the agent that wrote it.
+//! When a format changed, read the new one next to the old one, as old files stay around.
+
+mod claude;
+mod codex;
+mod opencode;
+mod records;
+
+use std::cmp::Reverse;
+use std::env;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use codepick_core::{Agent, Error, History, Latest, Session, Transcripts};
+
+use records::Tally;
+
+static ADAPTERS: &[&Adapter] = &[&claude::ADAPTER, &codex::ADAPTER, &opencode::ADAPTER];
+
+/// Everything Codepick knows about one agent.
+struct Adapter {
+    agent: Agent,
+    /// The variable that moves its data, and where they are below the home folder else.
+    variable: &'static str,
+    below_home: &'static str,
+    /// Its sessions inside of that. If this does not exist, the agent was never used.
+    store: &'static str,
+    /// Opens the store for one run.
+    open: fn(Store) -> Result<Box<dyn Reader>, Failure>,
+    /// Writes [`tests::CONVERSATION`] into a store the way the agent does.
+    #[cfg(test)]
+    sample: fn(&Path, &tests::Conversation),
+}
+
+struct Store {
+    path: PathBuf,
+    home: Option<PathBuf>,
+}
+
+trait Reader {
+    /// The newest sessions held in `folder` or below, newest first. One that cannot be read
+    /// adds a problem and does not hide the others.
+    fn read(&mut self, wanted: Wanted, problems: &mut Vec<Failure>) -> Vec<Session>;
+}
+
+#[derive(Clone, Copy)]
+struct Wanted<'a> {
+    folder: &'a Path,
+    limit: usize,
+    depth: Depth,
+}
+
+/// How much of a transcript is read: its end is enough for the latest exchange.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Depth {
+    End,
+    Whole,
+}
+
+/// What went wrong, and where.
+#[derive(Debug)]
+struct Failure {
+    path: PathBuf,
+    reason: String,
+}
+
+impl Failure {
+    fn new(path: &Path, reason: impl ToString) -> Self {
+        Self {
+            path: path.to_owned(),
+            reason: reason.to_string(),
+        }
+    }
+}
+
+/// The agents Codepick knows, installed or not.
+pub fn agents() -> impl Iterator<Item = &'static Agent> {
+    ADAPTERS.iter().map(|adapter| &adapter.agent)
+}
+
+/// Reads the sessions of all known agents.
+pub struct AgentTranscripts {
+    home: Option<PathBuf>,
+    stores: Vec<(&'static Adapter, PathBuf)>,
+}
+
+impl AgentTranscripts {
+    /// The places the agents themselves use. `CODEPICK_WITHOUT` names agents to leave out,
+    /// separated by commas.
+    pub fn new() -> Self {
+        let without = env::var("CODEPICK_WITHOUT").unwrap_or_default();
+        let without: Vec<_> = without.split(',').map(str::trim).collect();
+        Self::at(env::home_dir(), |adapter| {
+            (!without.contains(&adapter.agent.id))
+                .then(|| env::var_os(adapter.variable).map(PathBuf::from))
+        })
+    }
+
+    /// `own` tells where an agent was moved to, or `None` to leave it out.
+    fn at(home: Option<PathBuf>, own: impl Fn(&Adapter) -> Option<Option<PathBuf>>) -> Self {
+        let stores = ADAPTERS.iter().filter_map(|adapter| {
+            let base = own(adapter)?
+                .filter(|path| path.is_absolute())
+                .or_else(|| Some(home.as_ref()?.join(adapter.below_home)))?;
+            Some((*adapter, base.join(adapter.store)))
+        });
+        Self {
+            stores: stores.collect(),
+            home,
+        }
+    }
+
+    /// Runs `work` for every agent that was ever used here.
+    fn each(&self, mut work: impl FnMut(&mut dyn Reader, &mut Vec<Failure>)) -> Vec<Error> {
+        let used = self.stores.iter().filter(|(_, path)| path.exists());
+        used.filter_map(|(adapter, path)| {
+            let start = Instant::now();
+            let mut failures = Vec::new();
+            let store = Store {
+                path: path.clone(),
+                home: self.home.clone(),
+            };
+            match (adapter.open)(store) {
+                Ok(mut reader) => work(&mut *reader, &mut failures),
+                Err(failure) => failures.push(failure),
+            }
+            let ms = start.elapsed().as_millis() as u64;
+            let agent = adapter.agent.id;
+            tracing::debug!(agent, ms, failures = failures.len(), "sessions read");
+            report(&adapter.agent, failures)
+        })
+        .collect()
+    }
+}
+
+/// One problem for each agent, as many failures usually have one cause. All are in the log.
+fn report(agent: &'static Agent, failures: Vec<Failure>) -> Option<Error> {
+    for Failure { path, reason } in &failures {
+        tracing::warn!(agent = agent.id, path = %path.display(), reason, "session not read");
+    }
+    let more = failures.len().saturating_sub(1);
+    let Failure { path, mut reason } = failures.into_iter().next()?;
+    if more > 0 {
+        reason += &format!(" (and {more} more)");
+    }
+    Some(Error::SessionsUnreadable {
+        agent: agent.name,
+        path,
+        reason,
+    })
+}
+
+impl Default for AgentTranscripts {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Transcripts for AgentTranscripts {
+    #[tracing::instrument(level = "debug", skip_all, fields(folders = folders.len()))]
+    fn latest(&self, folders: &[PathBuf]) -> Latest {
+        let mut latest = Latest::default();
+        let sessions = &mut latest.sessions;
+        latest.problems = self.each(|reader, problems| {
+            for folder in folders {
+                let wanted = Wanted {
+                    folder,
+                    limit: 1,
+                    depth: Depth::End,
+                };
+                for session in reader.read(wanted, problems) {
+                    let known = sessions.get(folder);
+                    if known.is_none_or(|known: &Session| known.at < session.at) {
+                        sessions.insert(folder.clone(), session);
+                    }
+                }
+            }
+        });
+        latest
+    }
+
+    #[tracing::instrument(level = "debug", skip_all, fields(folder = %folder.display()))]
+    fn history(&self, folder: &Path, limit: usize) -> History {
+        let mut sessions = Vec::new();
+        let wanted = Wanted {
+            folder,
+            limit,
+            depth: Depth::Whole,
+        };
+        let problems = self.each(|reader, problems| sessions.extend(reader.read(wanted, problems)));
+        sessions.sort_by_key(|session: &Session| Reverse(session.at));
+        sessions.truncate(limit);
+        History { sessions, problems }
+    }
+}
+
+#[cfg(test)]
+mod tests;

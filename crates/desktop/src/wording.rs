@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use codepick_core::{Error, Kind, ProjectState, Section};
+use codepick_core::{Error, Kind, ProjectState, Section, Session};
 
 use crate::trace::Failure;
 
@@ -22,6 +22,45 @@ pub const REVEAL: &str = if cfg!(target_os = "macos") {
 pub const COPY_PATH: &str = "Copy path";
 pub const ACTIONS: &str = "Actions";
 pub const CLOSE: &str = "Close";
+pub const BACK: &str = "Back";
+pub const SESSIONS: &str = "Agent sessions";
+pub const CONTINUE_SESSION: &str = "Continue session";
+pub const READING_SESSIONS: &str = "Reading the sessions …";
+pub const NO_SESSIONS: &str = "No agent sessions in this project yet";
+pub const RESULT: &str = "Result";
+pub const COMMITS_MEANWHILE: &str = "Commits during this session";
+pub const FILES_EDITED: &str = "Files edited";
+pub const NO_FILES_EDITED: &str =
+    "None recorded. Edits through shell commands do not show up here.";
+
+pub fn requests(count: u32) -> String {
+    let requests = counted(count.into(), "request", "requests");
+    format!("What you asked for ({requests})")
+}
+
+/// Who held a session, and when.
+pub fn session_origin(session: &Session, now: i64) -> String {
+    format!("{} · {}", session.agent.name, ago(now - session.at))
+}
+
+fn waiting(session: &Session) -> String {
+    format!("{} is waiting for an answer", session.agent.name)
+}
+
+/// What a search finds a session by.
+pub fn session(session: &Session) -> String {
+    let title = &session.title;
+    if session.question {
+        format!("{title} {}", waiting(session))
+    } else {
+        format!("{title} {}", session.agent.name)
+    }
+}
+
+/// One line for the list if an agent needs an answer.
+pub fn waits(session: &Session, now: i64) -> String {
+    format!("{} · {}", waiting(session), ago(now - session.at))
+}
 pub const PATH_COPIED: &str = "Path copied";
 pub const LOADING: &str = "Looking for projects …";
 
@@ -72,6 +111,14 @@ fn error(error: &Error) -> String {
             format!("The history of {editor} could not be read")
         }
         Error::PinsUnreadable { .. } => "The file with your pins could not be read".to_owned(),
+        Error::SessionsUnreadable { agent, .. } => {
+            format!("Some sessions of {agent} could not be read")
+        }
+        Error::AgentMissing { name } => format!("{name} is missing"),
+        Error::TerminalMissing => "No known terminal was found".to_owned(),
+        Error::SessionIdInvalid { agent } => {
+            format!("This session of {agent} cannot be continued")
+        }
         Error::PinsNotSaved { reason } => format!("Pins could not be saved: {reason}"),
         Error::GitUnavailable { .. } => "Git could not be started".to_owned(),
         Error::GitFailed { reason, .. } => format!("Git reported: {reason}"),
