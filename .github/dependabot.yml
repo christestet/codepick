@@ -4,18 +4,22 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    # Together: backend/ has its own lock file, but SQLite can be linked only once.
     directories: ['/', '/backend']
     schedule: { interval: weekly, day: monday, time: '06:00', timezone: Europe/Berlin }
     cooldown: { default-days: 7 }
     commit-message: { prefix: build, include: scope }
     open-pull-requests-limit: 5
+    # SQLite can be linked only once, so crates/system and backend/ need the same version, and
+    # Dependabot raises one without the other. By hand, in both. Security updates still come.
+    ignore:
+      - dependency-name: rusqlite
+        update-types: ['version-update:semver-major', 'version-update:semver-minor', 'version-update:semver-patch']
+      - dependency-name: libsqlite3-sys
+        update-types: ['version-update:semver-major', 'version-update:semver-minor', 'version-update:semver-patch']
     groups:
       # gpui-base pins the GPUI version it was built for.
       gpui:
         patterns: ['gpui*']
-      sqlite:
-        patterns: ['rusqlite', 'libsqlite3-sys']
       small:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
