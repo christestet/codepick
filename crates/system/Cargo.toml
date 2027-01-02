@@ -53,7 +53,7 @@ zbus-secret-service-keyring-store = { version = "2", features = ["crypto-rust"],
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1", optional = true }
 uds_windows = "1"
-windows-registry = "0.6"
+windows-registry = "0.101"
 
 # Already part of GPUI. For the place of a pressed key.
 [target.'cfg(target_os = "macos")'.dependencies]
