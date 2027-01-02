@@ -19,7 +19,7 @@ desktop = [
 [dependencies]
 codepick-core.workspace = true
 dunce = "1"
-getrandom = { version = "0.3", optional = true }
+getrandom = { version = "0.4", optional = true }
 global-hotkey = { version = "0.11", optional = true }
 keyring-core = { version = "1", optional = true }
 rusqlite = "0.40" # the version of backend/, as SQLite can be linked only once
