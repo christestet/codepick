@@ -8,4 +8,4 @@ public issue.
 
 Worth knowing: Codepick reads Git repositories and the transcripts of coding agents, and
 starts editors, terminals and agents. Its database is not encrypted. What can leave the
-computer is described in the [guide](docs/guide.md#what-the-ai-receives).
+computer is described in the [guide](https://christestet.github.io/codepick/guide.html#what-the-ai-receives).

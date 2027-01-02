@@ -282,7 +282,7 @@ The packages are named `codepick-desktop` and have the desktop entry "Codepick P
 
 **A release**
 
-1. Set the version in `Cargo.toml` and build once, so that `Cargo.lock` has it too. Turn “Unreleased” in `CHANGELOG.md` into `## X.Y.Z (date)`.
+1. Set the version in `Cargo.toml` and build once, so that `Cargo.lock` has it too. `make pictures` draws the pictures of the documentation with it. Turn “Unreleased” in `CHANGELOG.md` into `## X.Y.Z (date)`.
 2. When that is on `main` and green, `git tag -a vX.Y.Z -m "Codepick X.Y.Z"` and `git push origin vX.Y.Z`.
 3. `release.yml` builds everything and publishes it with `install.sh`, `SHA256SUMS`, an SBOM for each system and that part of the changelog. It stops if tag, version and changelog do not agree.
 

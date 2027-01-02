@@ -1,0 +1,146 @@
+/* The look of codepick.svg: an indigo folder with a cyan back and a white, round prompt.
+   Light and navy are ours; the other themes of mdBook are taken out of the menu. */
+
+:root {
+    --face: linear-gradient(141deg, #7082f2, #6366ef 45%, #4940ce);
+    --back: #94e5f4;
+    --round: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Cantarell, sans-serif;
+    --content-max-width: 760px;
+}
+
+.light {
+    --bg: #fff;
+    --fg: #2b2b3d;
+    --sidebar-bg: #f6f7fe;
+    --sidebar-fg: #47475e;
+    --sidebar-non-existant: #8d8da3;
+    --sidebar-active: #4940ce;
+    --sidebar-spacer: #e0e1f7;
+    --sidebar-header-border-color: #6366ef;
+    --icons: #6b6b85;
+    --icons-hover: #4940ce;
+    --links: #4940ce;
+    --inline-code-color: #39329f;
+    --theme-popup-bg: #fff;
+    --theme-popup-border: #d3d5f5;
+    --theme-hover: #e8e8ff;
+    --quote-bg: #f1f2ff;
+    --quote-border: #d3d5f5;
+    --table-border-color: #e0e1f7;
+    --table-header-bg: #f1f2ff;
+    --table-alternate-bg: transparent;
+    --searchbar-border-color: #c3c6f2;
+    --searchbar-bg: #fff;
+    --searchbar-shadow-color: #c3c6f2;
+    --searchresults-li-bg: #e8e8ff;
+    --search-mark-bg: #bdeff8;
+    --code-bg: #f1f2ff;
+    --chosen: #e6e6ff;
+    --chosen-edge: #c9c9fb;
+    --key-bg: #fafaff;
+    --key-edge: #d0d1e6;
+}
+
+.navy {
+    --bg: #15152a;
+    --fg: #d3d4e8;
+    --sidebar-bg: #1b1b35;
+    --sidebar-fg: #bfc0dc;
+    --sidebar-non-existant: #7c7da0;
+    --sidebar-active: #c5ccff;
+    --sidebar-spacer: #2f2f55;
+    --sidebar-header-border-color: #899aff;
+    --icons: #9293b8;
+    --icons-hover: #c5ccff;
+    --links: #a5b1ff;
+    --inline-code-color: #b9ecf6;
+    --theme-popup-bg: #1f1f3c;
+    --theme-popup-border: #3a3a68;
+    --theme-hover: #2d2d5c;
+    --quote-bg: #1f1f3c;
+    --quote-border: #3a3a68;
+    --table-border-color: #2f2f55;
+    --table-header-bg: #1f1f3c;
+    --table-alternate-bg: transparent;
+    --searchbar-border-color: #3a3a68;
+    --searchbar-bg: #1f1f3c;
+    --searchbar-fg: #e6e7f7;
+    --searchbar-shadow-color: #3a3a68;
+    --searchresults-li-bg: #2d2d5c;
+    --search-mark-bg: #516ad6;
+    --code-bg: #1f1f3c;
+    --chosen: #2d2d5c;
+    --chosen-edge: #47478a;
+    --key-bg: #26264a;
+    --key-edge: #47477a;
+}
+
+#mdbook-theme-rust, #mdbook-theme-coal, #mdbook-theme-ayu { display: none; }
+
+html, body { font-family: system-ui, -apple-system, "Segoe UI", Cantarell, sans-serif; }
+h1, h2, h3, .menu-title, .part-title { font-family: var(--round); }
+.content h1, .content h2, .content h3 { letter-spacing: -0.01em; text-wrap: balance; }
+.content h1 { font-size: 2.3em; font-weight: 700; }
+.content h2 { font-size: 1.6em; font-weight: 650; }
+.content h3 { font-size: 1.2em; font-weight: 650; }
+.content img { border-radius: 8px; }
+.menu-title { font-weight: 700; }
+a:focus-visible, button:focus-visible { outline: 3px solid #899aff; outline-offset: 2px; border-radius: 4px; }
+
+/* The page you are on looks like the selected project in the window. */
+.sidebar .part-title { color: var(--sidebar-fg); font-size: 1em; }
+.sidebar ol.chapter a { padding: 4px 10px; border: 1px solid transparent; border-radius: 8px; }
+.sidebar ol.chapter a.active { background: var(--chosen); border-color: var(--chosen-edge); font-weight: 600; }
+
+.content code { background: var(--code-bg); border-radius: 5px; }
+.content pre, .content pre > code { border-radius: 10px; }
+.content pre > code { background: var(--code-bg); padding: 0.9em 1.1em; }
+
+.content table { margin-inline: 0; width: 100%; }
+.content table thead { background: var(--table-header-bg); }
+.content table td, .content table th { border: 0; border-block-end: 1px solid var(--table-border-color); text-align: start; vertical-align: top; padding: 0.5em 0.75em; }
+.content td:has(> kbd:first-child) { white-space: nowrap; }
+
+.content blockquote { border: 0; border-radius: 10px; padding: 0.2em 1.2em; }
+
+kbd {
+    display: inline-block;
+    padding: 0.1em 0.5em;
+    font: 500 0.82em/1.5 system-ui, sans-serif;
+    color: var(--fg);
+    background: var(--key-bg);
+    border: 1px solid var(--key-edge);
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    box-shadow: none;
+}
+
+/* The folder of the icon: a cyan back with its tab, and in front the indigo face. */
+.folder { position: relative; margin: 1.5em 0 2.5em; padding-top: 42px; }
+.folder::before, .folder::after { content: ""; position: absolute; background: var(--back); }
+.folder::before { inset: 20px 5px 50% 5px; border-radius: 18px 18px 0 0; }
+.folder::after { top: 0; left: 5px; width: 42%; height: 44px; border-radius: 18px 0 0 0; clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 21px, 100% 100%, 0 100%); }
+.folder > div { position: relative; z-index: 1; padding: 2.4em 2.4em 2.2em; border-radius: 22px; background: var(--face); color: #fff; }
+.content .folder h1 { margin: 0 0 0.5em; font-size: clamp(1.9em, 5vw, 2.9em); line-height: 1.12; }
+.content .folder h1 a { color: inherit; }
+.folder p { margin: 0 0 1.6em; max-width: 34em; line-height: 1.5; }
+.folder .prompt { display: flex; align-items: center; gap: 0.9em; }
+.folder .prompt svg { flex: none; width: 46px; }
+.content .folder a { display: inline-block; padding: 0.55em 1.2em; border-radius: 999px; background: #fff; color: #3d35b5; font-weight: 650; text-decoration: none; }
+.content .folder a.quiet { background: transparent; color: #fff; box-shadow: inset 0 0 0 2px #ffffffa6; }
+.content .folder a:hover { background: var(--back); color: #2b2580; box-shadow: none; }
+.folder a:focus-visible { outline-color: var(--back); border-radius: 999px; }
+.folder h1 a.header { padding: 0; background: none; }
+
+/* A picture for each theme, as the theme can differ from the one of the system. */
+.navy .on-light, html:not(.navy) .on-dark { display: none; }
+
+@media (max-width: 600px) {
+    .folder > div { padding: 1.6em 1.3em; }
+    .folder .prompt { flex-wrap: wrap; }
+    .content table { display: block; overflow-x: auto; }
+}
+
+/* The pictures of the window come without its edge. */
+.content img[src^="images/"] { display: block; max-width: 100%; margin: 1.5em 0; border: 1px solid var(--table-border-color); border-radius: 14px; }
+.navy .content img.on-light, html:not(.navy) .content img.on-dark { display: none; }

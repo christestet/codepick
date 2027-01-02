@@ -1,4 +1,4 @@
-.PHONY: all check check-core check-desktop check-backend install packages app dmg
+.PHONY: all check check-core check-desktop check-backend check-docs pictures install packages app dmg
 
 # Everything is Rust: the facts in crates/core, the computer in crates/system,
 # the window in crates/desktop, the command for programs in crates/cli, and the editor history
@@ -21,7 +21,7 @@ install:
 	touch $(SHARE)/icons/hicolor # or a running GNOME does not look for new icons
 	install -Dm644 LICENSE $(SHARE)/licenses/codepick-desktop/LICENSE
 
-check: check-desktop check-backend
+check: check-desktop check-backend check-docs
 
 check-desktop:
 	cargo fmt --all --check
@@ -31,6 +31,18 @@ check-desktop:
 
 check-backend:
 	cargo test --locked --manifest-path backend/Cargo.toml --lib
+
+# Whether the guide still names the keys and texts of the window.
+check-docs:
+	python3 site/check-facts.py
+
+# The pictures in the documentation, drawn from the window as it is now.
+pictures:
+	cargo test --locked -p codepick-desktop pictures -- --ignored
+	for view in palette briefing sessions decisions settings; do \
+	  cp target/pictures/$$view-light.png target/pictures/$$view-dark.png \
+	    target/pictures/$$view-german.png docs/images/ || exit 1; \
+	done
 
 # Linux packages (deb, rpm and Arch) in target/packages; needs only Docker.
 packages:

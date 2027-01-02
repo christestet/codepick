@@ -6,7 +6,7 @@
 
 **Open any project from the keyboard, and know where you left off.**
 
-[Deutsch](README.de.md) · [Guide](docs/guide.md) · [Roadmap](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
+[Deutsch](README.de.md) · [Documentation](https://christestet.github.io/codepick/) · [Roadmap](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-5b5bd6)
 ![Platform: Linux, macOS, Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-5b5bd6)
@@ -66,11 +66,11 @@ to check your own understanding.
 </picture>
 
 **You decide what takes part.** Only Zed and no agent, or only Claude and Vim: agents,
-editors, terminal, search folders, shortcuts and notifications are all in the settings.
+editor, terminal, search folders, shortcut and notifications are all in the settings.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-tools-dark.png">
-  <img src="docs/images/settings-tools-light.png" alt="Settings for agents and editors" width="560">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
+  <img src="docs/images/settings-light.png" alt="Settings with the shortcut, language and notifications" width="560">
 </picture>
 
 ## What it works with
@@ -84,6 +84,8 @@ editors, terminal, search folders, shortcuts and notifications are all in the se
 
 ## Installation
 
+<!-- The documentation shows this part too, so its links are whole addresses. -->
+<!-- ANCHOR: install -->
 On Linux and on Macs with Apple silicon, without root:
 
     curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh
@@ -110,10 +112,11 @@ from the browser. Windows may also need the
 
 To build it yourself, with Rust: `cargo install --path crates/desktop`, `make app` for a
 `Codepick.app`, or `make packages` for the Linux packages. What each system needs for that is in
-[docs/desktop.md](docs/desktop.md#setup).
+[The desktop app](https://christestet.github.io/codepick/desktop.html#setup).
 
 Then start **Codepick**, press **Ctrl+comma** and set a system-wide shortcut under
-“Shortcuts”. On Linux outside GNOME, bind a key to `codepick-desktop` in your desktop.
+“General”. On Wayland, bind a key to `codepick-desktop` in your desktop instead.
+<!-- ANCHOR_END: install -->
 
 To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test).
 
@@ -125,11 +128,11 @@ To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test).
 | Ctrl+B | briefing |
 | Ctrl+S | past agent sessions |
 | Ctrl+J | what you decided when agents asked |
-| Alt+Enter, Alt+Shift+Enter | start your agent, continue its last session |
+| Ctrl+N | new session with your agent |
 | Ctrl+K | everything else |
 | Ctrl+comma | settings |
 
-All shortcuts can be changed. The [guide](docs/guide.md) covers the rest.
+On macOS, press Cmd instead of Ctrl. The [guide](https://christestet.github.io/codepick/guide.html) covers the rest.
 
 ## Privacy
 
@@ -143,7 +146,7 @@ All shortcuts can be changed. The [guide](docs/guide.md) covers the rest.
 - Text leaves your computer only when you press “Summarize” or switch on automatic
   briefings. Then your own Claude Code or Codex receives commit texts, file names and
   session excerpts. Known key formats are masked, which is no guarantee.
-  [What exactly is sent, and how to see it beforehand](docs/guide.md#what-the-ai-receives).
+  [What exactly is sent](https://christestet.github.io/codepick/guide.html#what-the-ai-receives).
 
 ## Roadmap
 

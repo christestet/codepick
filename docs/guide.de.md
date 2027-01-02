@@ -1,169 +1,202 @@
 # Anleitung
 
-[English](guide.md) · [Zurück zur README](../README.de.md)
+[English](guide.md)
 
-> Diese Anleitung beschreibt die veröffentlichten Versionen bis 0.8 mit ihrer
-> Kommandozeile. Die Rust-App in `crates/` arbeitet im Fenster genauso; ihre Tasten und
-> Seiten stehen in [desktop.md](desktop.md) (Englisch).
+Die Anleitung nennt die Tasten von Linux und Windows. Unter macOS gilt <kbd>⌘</kbd> statt
+<kbd>Strg</kbd>.
 
-## Wieder einsteigen
+## Die Projektliste
 
-Codepick leitet den Stand jedes Projekts selbst ab. Nichts davon musst du pflegen.
+Codepick ermittelt den Stand jedes Projekts selbst. Jede Zeile zeigt, was Aufmerksamkeit braucht:
 
-- Jede Zeile zeigt, was Aufmerksamkeit braucht: ein Agent wartet auf Antwort,
-  neue Agent-Commits, offene Änderungen, nicht gepushte Commits.
-- Unten steht zum gewählten Projekt der nächste Schritt oder die letzte
-  Agenten-Sitzung mit deiner letzten Anfrage.
-- **Strg+B öffnet das Briefing**: Ziel, Stand, Änderungen, Gründe, Offenes und
-  Verständnisfragen, dazu die neuen Commits und Sitzungen.
-  „Verstanden“ merkt sich den angezeigten Commit. Danach zählt nur, was neu ist.
-- „Aufbereiten“ lässt Claude Code (Modell Haiku) oder Codex die Fakten
-  zusammenfassen. Auf Wunsch geschieht das beim Öffnen automatisch für höchstens
-  zwei aktive Projekte, je Projekt alle 30 Minuten. Das ist anfangs aus.
+- ein Agent wartet auf Antwort oder bittet um Erlaubnis,
+- es gibt neue Agenten-Commits, die du noch nicht bestätigt hast,
+- es gibt offene Änderungen oder nicht gepushte Commits.
 
-- **Strg+S zeigt vergangene Agenten-Sitzungen** von Claude Code, Codex und OpenCode:
-  deine Aufträge der Reihe nach, das Ergebnis, Commits aus dieser Zeit und bearbeitete
-  Dateien. Von dort lässt sich jede der letzten 20 Sitzungen fortsetzen.
+Unter der Liste steht zum gewählten Projekt der nächste Schritt oder was dort zuletzt geschah.
 
-Quellen sind Git und die lokalen Sitzungsdaten der Agenten, Codepick liest sie nur.
-Commits werden über die Zeit zugeordnet. Dateien, die ein Agent über
-Shell-Befehle ändert, fehlen in der Dateiliste.
-Agent-Commits erkennt Codepick an Autor oder Co-Authored-By. Ohne eine solche
-Zeile zählt ein Commit als menschlich. Ohne „Verstanden“ gelten die letzten 14 Tage,
-gezählt werden höchstens 100 Commits.
+Tippen sucht in Namen, Pfaden, Editoren, Notizen und Stand. Mehrere Wörter grenzen ein, und
+Abkürzungen funktionieren: `cpo` findet `customer-portal`. <kbd>Enter</kbd> öffnet das Projekt.
+
+Die Projekte stammen aus der VS-Code-Familie, aus den Sitzungen deiner Agenten und aus Ordnern,
+die du in den Einstellungen wählst. Was noch niemand geöffnet hat, steht zuletzt unter
+„Gefunden“. <kbd>Strg</kbd> <kbd>D</kbd> fügt einen beliebigen Ordner hinzu, <kbd>Strg</kbd>
+<kbd>Umschalt</kbd> <kbd>H</kbd> blendet ein Projekt aus, bis die Einstellungen es zurückholen.
+
+## Das Briefing
+
+<kbd>Strg</kbd> <kbd>B</kbd> zeigt, wo das gewählte Projekt steht: neue Commits, die letzten
+Sitzungen und was du darin entschieden hast. Es nennt auch die Datei, in der du warst, wenn ein
+Editor der VS-Code-Familie sie kennt, sonst die neueste Änderung laut Git.
+
+<img src="images/briefing-german.png" alt="Ein Briefing mit nächstem Schritt, Ziel, Stand, Änderungen, Gründen, Offenem und einer Frage" width="720">
+
+**Aufbereiten** (<kbd>Strg</kbd> <kbd>R</kbd>) lässt Claude Code oder Codex aus diesen Fakten das
+machen, was du im Bild siehst. Mit den Fragen am Ende prüfst du dein eigenes Verständnis. Dabei
+gehen Daten an den Agenten, siehe [Was die KI bekommt](#was-die-ki-bekommt).
+
+**Verstanden** (<kbd>Strg</kbd> <kbd>U</kbd>) merkt sich den angezeigten Commit. Danach gilt nur
+Neueres als neu. Vor dem ersten Mal zählen die letzten 14 Tage, höchstens 100 Commits.
+
+Agenten-Commits erkennt Codepick am Autor oder an einer Zeile `Co-Authored-By`. Alle anderen
+zählen als von Menschen geschrieben.
 
 ### Was die KI bekommt
 
-Nur bei „Aufbereiten“ oder aktivierter Automatik: Projektname, Branch, Dateinamen,
-Commit-Texte und Ausschnitte der letzten drei Sitzungen (Aufträge, bearbeitete
-Dateien, letzte Antwort). Dateiinhalte werden nicht eigens gelesen.
-Eine Codex-Sitzung kann so auch an Claude gehen und umgekehrt. Bekannte
-Schlüsselformate werden maskiert, das ist aber keine Garantie. Vorab ansehen:
+Nichts, solange du nicht „Aufbereiten“ drückst oder in den Einstellungen „Von selbst aufbereiten“
+einschaltest. Dann bekommt dein eigenes Claude Code oder Codex:
 
-    ~/.local/lib/codepick/codepick-core material PFAD
+- den Namen des Projekts und den Branch,
+- Namen offener Dateien und Commit-Texte,
+- Ausschnitte der letzten drei Sitzungen: deine Aufträge, bearbeitete Dateien, letzte Antwort.
 
-Die Automatik lässt Projekte aus, die nur gefunden wurden.
+Dateiinhalte liest Codepick dafür nicht, eine Sitzung kann aber welche zitieren. Ein Ausschnitt
+einer Codex-Sitzung kann so auch an Claude gehen und umgekehrt. Bekannte Schlüsselformate werden
+maskiert, das ist keine Garantie. Notizen werden nie gesendet.
 
-Claude läuft dabei ohne Werkzeuge, Codex in der Nur-Lesen-Sandbox.
+Claude Code läuft dabei ohne Werkzeuge, Codex in seiner Nur-Lesen-Sandbox, beide in einem leeren
+Ordner.
 
-## Coding-Agenten im Terminal
+„Von selbst aufbereiten“ ist anfangs aus. Eingeschaltet erneuert es bei jedem Öffnen des Fensters
+höchstens zwei Projekte, die in der letzten Woche aktiv waren, und versucht es je Projekt
+höchstens alle 30 Minuten. Nur gefundene Projekte bleiben außen vor.
 
-- Alt+Enter startet deinen Agenten im Projektordner, Alt+Umschalt+Enter setzt die
-  letzte Sitzung fort (mit Strg geht es auch). Strg+G wählt Agent, Sitzung und Terminal.
-- Unter Strg+E lässt sich ein Agent als Enter-Aktion eines Projekts festlegen.
-- Erkannt werden Claude Code, Codex und OpenCode, auch in ~/.local/bin,
-  ~/.opencode/bin und ähnlichen Ordnern außerhalb des PATH.
-- Terminals: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal,
-  Konsole, XTerm und xdg-terminal-exec. Nach dem Agenten bleibt die Shell offen.
+## Agenten-Sitzungen
+
+<kbd>Strg</kbd> <kbd>S</kbd> zeigt vergangene Sitzungen von Claude Code, Codex, OpenCode und
+Freehand in diesem Projekt: deine Aufträge, das Ergebnis, die Commits aus dieser Zeit und die
+bearbeiteten Dateien. <kbd>Enter</kbd> setzt die gewählte in deinem Terminal fort.
+
+<img src="images/sessions-german.png" alt="Vergangene Sitzungen eines Projekts, eine davon mit Aufträgen, Ergebnis und Commits" width="720">
+
+<kbd>Strg</kbd> <kbd>N</kbd> beginnt eine neue Sitzung mit deinem bevorzugten Agenten, mit
+<kbd>Strg</kbd> <kbd>Umschalt</kbd> <kbd>N</kbd> wählst du einen anderen.
+
+Codepick liest die Sitzungen nur. Commits ordnet es ihnen über die Zeit zu, und Dateien, die ein
+Agent über Shell-Befehle ändert, fehlen in der Liste.
+
+## Entscheidungen
+
+<kbd>Strg</kbd> <kbd>J</kbd> zeigt, was Agenten dich in diesem Projekt gefragt haben: was noch
+offen ist und was du geantwortet hast. Du musst nichts aufschreiben, und keine KI ist beteiligt.
+
+<img src="images/decisions-german.png" alt="Eine offene Frage eines Agenten und eine frühere mit der Antwort" width="720">
+
+Als Entscheidung gilt, was du direkt nach einer Frage des Agenten geschrieben hast. Ein bloßes Ja
+auf die Frage, ob er committen soll, zählt nicht. Das ist eine Näherung: Hast du die Frage
+übergangen und etwas anderes geschrieben, steht das als Antwort da.
+
+Agenten löschen ihre Sitzungen nach einer Weile. Codepick bewahrt die Entscheidungen auf,
+[verschlüsselt](#deine-daten). „Entscheidungen merken“ in den Einstellungen schaltet das ab.
+
+## Notizen
+
+<kbd>Strg</kbd> <kbd>M</kbd> öffnet eine Zeile für das, was Git und Sitzungen nicht zeigen, und
+einen Status wie „Blockiert“. Beides steht in der Liste, und die Suche findet es.
+
+## Was Enter öffnet
+
+Codepick nimmt das Erste, das es davon gibt:
+
+1. was du für dieses Projekt mit <kbd>Strg</kbd> <kbd>E</kbd> gewählt hast,
+2. was du in den Einstellungen für alle Projekte gewählt hast,
+3. den Editor, in dem das Projekt zuletzt offen war,
+4. den ersten installierten Editor.
+
+Auch ein Agent lässt sich wählen, dann beginnt <kbd>Enter</kbd> eine Sitzung. „Eigenes Programm …“
+nimmt den Namen oder den ganzen Pfad eines beliebigen Programms, ohne Argumente.
 
 ## Tasten
 
-Das sind die Standards, ändern lassen sie sich in den Einstellungen.
+| Taste | Aktion |
+|---|---|
+| <kbd>↑</kbd> <kbd>↓</kbd> | Projekt wählen |
+| <kbd>Enter</kbd> | öffnen |
+| <kbd>Umschalt</kbd> <kbd>Enter</kbd> | in neuem Fenster öffnen |
+| <kbd>Strg</kbd> <kbd>1</kbd> bis <kbd>9</kbd> | diesen Treffer öffnen |
+| <kbd>Strg</kbd> <kbd>B</kbd> | Briefing |
+| <kbd>Strg</kbd> <kbd>S</kbd> | Agenten-Sitzungen |
+| <kbd>Strg</kbd> <kbd>J</kbd> | Entscheidungen |
+| <kbd>Strg</kbd> <kbd>N</kbd> | neue Sitzung mit dem bevorzugten Agenten |
+| <kbd>Strg</kbd> <kbd>Umschalt</kbd> <kbd>N</kbd> | neue Sitzung mit einem anderen Agenten |
+| <kbd>Strg</kbd> <kbd>M</kbd> | Notiz und Status |
+| <kbd>Strg</kbd> <kbd>E</kbd> | wählen, was Enter öffnet |
+| <kbd>Strg</kbd> <kbd>P</kbd> | anheften oder lösen |
+| <kbd>Strg</kbd> <kbd>O</kbd> | im Dateimanager zeigen |
+| <kbd>Strg</kbd> <kbd>C</kbd> | Pfad kopieren |
+| <kbd>Strg</kbd> <kbd>D</kbd> | Ordner hinzufügen |
+| <kbd>Strg</kbd> <kbd>Umschalt</kbd> <kbd>H</kbd> | aus der Liste ausblenden |
+| <kbd>Strg</kbd> <kbd>K</kbd> | alle Aktionen |
+| <kbd>Strg</kbd> <kbd>L</kbd> | zurück zur Suche |
+| <kbd>Strg</kbd> <kbd>,</kbd> | Einstellungen |
+| <kbd>Esc</kbd> | Seite oder Fenster schließen; Codepick bleibt im Hintergrund |
+| <kbd>Strg</kbd> <kbd>Q</kbd> | Codepick beenden |
 
-- Strg+K oder Rechtsklick öffnet die Aktionen. Strg+L markiert die Suche.
-- Strg+C kopiert den Pfad, wenn kein Suchtext markiert ist.
+Im Briefing bereitet <kbd>Strg</kbd> <kbd>R</kbd> auf, und <kbd>Strg</kbd> <kbd>U</kbd> heißt
+„Verstanden“. Unter macOS schließt <kbd>Cmd</kbd> <kbd>W</kbd> das Fenster von jeder Seite aus.
 
-- Tippen sucht in Namen und Pfaden. Mehrere Wörter und Kürzel wie vsc funktionieren.
-- ↑ ↓ auswählen, Enter im vorhandenen Fenster öffnen, Umschalt+Enter neues Fenster.
-- Strg+1 bis Strg+9 öffnen den entsprechenden Treffer (mit Alt geht es auch). Esc schließt.
-- Strg+P pinnt oder löst, Strg+O öffnet den Ordner, Strg+T öffnet dein Terminal
-  im Projektverzeichnis.
-- Im Briefing: Strg+R bereitet auf, Strg+U heißt „Verstanden“, Strg+S zeigt alle
-  Sitzungen. In den Sitzungen setzt Enter die gewählte fort.
+### Aus jedem Programm
 
-Mit Toshy oder ähnlichen Mac-Umbelegungen kommt Cmd als Strg an. Option+Buchstabe
-tippt dort Sonderzeichen, deshalb ist nichts allein über Alt+Buchstabe erreichbar.
+<kbd>Strg</kbd> <kbd>Alt</kbd> <kbd>O</kbd> öffnet und schließt das Fenster von überall, auch
+unter macOS, solange Codepick läuft. Diese Tasten lassen sich in den Einstellungen ändern, die im
+Fenster sind fest. „Beim Anmelden starten“ sorgt dafür, dass es läuft.
+
+Unter Wayland dürfen Programme nicht überall auf Tasten hören. Weise dort in den Einstellungen
+deines Desktops `codepick-desktop` eine Taste zu. Für Hyprland:
+
+```ini
+bind = CTRL ALT, O, exec, codepick-desktop
+```
 
 ## Einstellungen
 
-Zu öffnen über das Zahnrad in der Palette, Strg+Komma, das Menü des Panel-Symbols oder
-codepick --settings. Änderungen gelten sofort, jede Seite lässt sich zurücksetzen.
+<kbd>Strg</kbd> <kbd>,</kbd> öffnet sie. Änderungen gelten sofort.
 
-- **Werkzeuge**: welche Agenten und Editoren mitmachen, womit Enter öffnet, welcher
-  Agent und welches Terminal bevorzugt werden. Anfangs ist alles Gefundene an, neu
-  Installiertes kommt von selbst dazu. Für Zed ganz ohne Agent: alle Agenten ausschalten
-  und Zed wählen. Ein ausgeschalteter Agent wird nicht angeboten, seine Sitzungen
-  werden nicht gelesen.
-- **Projekte**: in welchen Ordnern nach Git-Projekten gesucht wird, bis drei Ebenen tief.
-  Übliche Namen wie ~/Work oder ~/dev werden vorgeschlagen, durchsucht wird erst nach
-  deiner Zustimmung. Projekte, in denen deine Agenten gearbeitet haben, kommen dazu, das
-  ist abschaltbar. Funde stehen zuletzt unter „Gefunden“. „Aus der Liste ausblenden“ in den
-  Aktionen entfernt einen, diese Seite holt ihn zurück.
-- **Tastenkürzel**: anklicken, neue Tasten drücken. Esc bricht ab, die Rücktaste entfernt
-  das Kürzel, der Pfeil daneben stellt den Standard wieder her. Unter GNOME lässt sich
-  hier auch das systemweite Kürzel zum Öffnen setzen; es liegt in den GNOME-Einstellungen.
-- **Benachrichtigungen**: siehe unten.
+<img src="images/settings-german.png" alt="Die Einstellungen mit Tastenkürzel, Sprache, der Aktion für Enter und Benachrichtigungen" width="720">
+
+- **Allgemein**: das Tastenkürzel, der Start beim Anmelden, das Symbol, die Sprache und was
+  <kbd>Enter</kbd> öffnet.
+- **Benachrichtigungen**: alle zusammen oder jede Art einzeln.
+- **Projekte finden**: ob Projekte zählen, in denen Agenten gearbeitet haben, und welche Ordner
+  drei Ebenen tief durchsucht werden. Sonst wird nichts auf deiner Platte durchsucht.
+- **Coding-Agenten**: der bevorzugte, „Von selbst aufbereiten“, „Entscheidungen merken“ und das
+  Terminal, in dem Agenten laufen. Schaltest du die Sitzungen eines Agenten ab, werden sie nicht
+  gelesen, und er wird nicht angeboten.
+- **Ausgeblendete Projekte** holst du hier zurück.
 
 ## Benachrichtigungen
 
-Das Panel-Symbol prüft alle zehn Minuten und meldet, jede Art einzeln abschaltbar:
+Solange Codepick läuft, sieht es alle zehn Minuten nach deinen Projekten, auch ohne Fenster:
 
-| Meldung | Wann | Ein Klick öffnet |
-|---|---|---|
-| Ein Agent wartet auf dich | seine letzte Antwort war eine Frage, seit zehn Minuten | die Sitzung |
-| Es hat sich viel getan | 5 Agenten-Commits oder 300 Zeilen seit „Verstanden“, höchstens täglich | das Briefing |
-| Ein neues Briefing ist fertig | entstanden, ohne dass du zugesehen hast | das Briefing |
-| Eine Notiz ist vielleicht veraltet | älter als eine Woche, danach 5 Commits oder eine Woche später noch Agenten-Arbeit; höchstens alle zwei Wochen | die Notiz |
+| Meldung | Wann |
+|---|---|
+| Ein Agent wartet auf dich | seine Frage ist zehn Minuten alt, oder eine Minute, wenn er um Erlaubnis bittet und [sein Hook](cli.md#agents-that-ask-for-permission) eingerichtet ist |
+| Es hat sich viel getan | fünf Agenten-Commits oder 300 Zeilen, die du nicht bestätigt hast, höchstens täglich |
+| Ein neues Briefing ist fertig | du hast es noch nicht gesehen |
+| Eine Notiz ist vielleicht veraltet | sie ist älter als eine Woche, und seitdem ist viel passiert; höchstens alle zwei Wochen |
 
-Alles wird nur einmal gemeldet, höchstens eine Sache je Projekt und drei je Prüfung. Der
-erste Blick auf jedes Projekt ist nur eine Bestandsaufnahme. Ohne Panel-Symbol gibt es keine
-Benachrichtigungen. Geprüft werden die obersten 40 Projekte der Liste.
+Ein Klick führt zur Sitzung, zum Briefing oder zur Notiz. Es kommt höchstens eine Meldung je
+Projekt und drei auf einmal. Der erste Blick auf ein Projekt ist nur eine Bestandsaufnahme.
 
-## Dateien, Notizen und Editoren
+Unter macOS brauchen Benachrichtigungen `Codepick.app`. Unter GNOME braucht das Symbol im Panel
+eine Erweiterung für solche Symbole, Benachrichtigungen gehen auch ohne.
 
-- Enter öffnet das Projekt in seiner IDE. Strg+R öffnet die vorgeschlagene Datei.
-- Die Vorschau liest den gespeicherten Verlauf der VS-Code-Familie und, wenn
-  vorhanden, eine Cursorzeile. Das Datum neben der IDE ist der Stand ihrer lokalen
-  Workspace-Datenbank. Nicht gespeicherte Änderungen oder die letzte tatsächlich
-  bearbeitete Zeile sind darin nicht zuverlässig erkennbar.
-- Ohne Editorverlauf kommt die jüngste geänderte Datei aus Git infrage.
-  Bei einer anderen IDE kann eine neuere Git-Datei den Vorschlag ablösen.
-  Bei „geändert“ ist das Dateidatum gemeint. Kein automatischer Commit.
-  Einträge in neuen Unterverzeichnissen, große, entfernte oder verschobene
-  Projekte und Multi-Root-Workspaces können unvollständig sein.
-- Strg+D fügt einen Ordner hinzu. Strg+E wählt je Projekt ein Programm aus
-  dem PATH oder eine eigene ausführbare Datei ohne zusätzliche Argumente.
-  Vim, Neovim, Helix, micro und nano starten im gewählten Terminal.
-  Zeilensprünge werden für die Code-Familie, Vim, Neovim, Zed und Sublime
-  über passende Startargumente angefragt. Andere Editoren erhalten den Pfad.
-  Neue Fenster hängen von der jeweiligen CLI ab.
-- Strg+M speichert bei Bedarf eine eigene Notiz und einen Status. Die Suche
-  berücksichtigt beides und die IDE. Die SQLite-Datei unter
-  ~/.local/share/codepick/projects.sqlite3 enthält auch Pfade und Öffnungszeiten.
-  Sie bleibt lokal und ist nicht verschlüsselt. Bei XDG_DATA_HOME liegt sie dort.
+## Deine Daten
 
-## Sprache
+| System | Ordner |
+|---|---|
+| Linux | `~/.local/share/codepick` |
+| macOS | `~/Library/Application Support/codepick` |
+| Windows | `%LOCALAPPDATA%\codepick` |
 
-Codepick folgt der Systemsprache. Es gibt Deutsch und Englisch, alles andere
-erscheint auf Englisch. Zum Ausprobieren: LANGUAGE=en codepick
+- `projects.sqlite3` enthält Einstellungen, Notizen, Briefings und Pfade. Die Datei ist nicht
+  verschlüsselt.
+- `decisions.db` enthält, was Agenten fragten und du geantwortet hast, mit SQLCipher
+  verschlüsselt. Der Schlüssel liegt im Schlüsselbund deines Systems. Ohne Schlüsselbund wird
+  nichts gemerkt. Um alle Entscheidungen zu vergessen, beende Codepick und lösche diese Datei.
 
-## Direkte Treffer in der Systemsuche
+Die Verschlüsselung schützt Backups und Kopien, aber nicht vor Programmen, die unter deinem Konto
+laufen. Git und die Sitzungen deiner Agenten werden nur gelesen, nie verändert.
 
-    python3 ~/.local/lib/codepick/install.py --index
-    python3 ~/.local/lib/codepick/install.py --clear-index
-
-Der optionale Index veröffentlicht den aktuellen lokalen Katalog
-als einzelne .desktop-Starter im eigenen Anwendungsmenü. Namen und Pfade sind
-dadurch für lokale Suchdienste sichtbar. Bei Änderungen --index erneut ausführen.
---clear-index entfernt die erzeugten Projektstarter. Der Launcher selbst lädt
-den Verlauf bei jedem Start frisch. Für eigene Suchintegrationen gibt
-codepick --search "term" passende Pfade zeilenweise aus.
-
-## Umzug
-
-Codepick liest den aktuellen lokalen Verlauf von Code, Code Insiders, Code OSS
-und VSCodium. Remote-URIs werden ausgeblendet. Die Pins werden mit dem
-ursprünglichen Plugin unter ~/.config/omarchy/vscode-projects.json geteilt.
-Für den Umzug diese Datei und ~/.local/share/codepick/ separat sichern.
-Für die Cursorpositionen auch ~/.config/Code/User/workspaceStorage/ sichern. Es ist keine Omarchy-Installation erforderlich.
-Fehlende Ordner erscheinen erst, wenn die Pfade wieder stimmen. Ein frischer
-Verlauf entsteht, sobald du die Projektordner im Editor öffnest.
-
-## Codepick entfernen
-
-Mit dem Skript installiert:
-
-    python3 ~/.local/lib/codepick/install.py --uninstall
-
-Als Paket installiert: `codepick` mit der Paketverwaltung entfernen. Notizen und
-Einstellungen bleiben in ~/.local/share/codepick, bis du sie löschst.
+[Codepick zu entfernen](install.de.md) lässt diesen Ordner stehen. Lösche ihn selbst, wenn du ihn
+nicht mehr brauchst.

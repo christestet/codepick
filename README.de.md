@@ -6,7 +6,7 @@
 
 **Jedes Projekt per Tastatur öffnen und wissen, wo du stehst.**
 
-[English](README.md) · [Anleitung](docs/guide.de.md) · [Roadmap](ROADMAP.md) · [Aufbau](ARCHITECTURE.md) · [Änderungen](CHANGELOG.md)
+[English](README.md) · [Dokumentation](https://christestet.github.io/codepick/index.de.html) · [Roadmap](ROADMAP.md) · [Aufbau](ARCHITECTURE.md) · [Änderungen](CHANGELOG.md)
 
 <img src="docs/images/demo.gif" alt="Ein Projekt suchen, sein Briefing lesen und vergangene Agenten-Sitzungen ansehen" width="820">
 
@@ -41,35 +41,21 @@ misst nicht, ob du etwas verstanden hast. Es macht das Verstehen nur leichter.
 
 ## So sieht es aus
 
-Die Bilder zeigen die englische Oberfläche, Codepick folgt der Systemsprache.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/palette-dark.png">
-  <img src="docs/images/palette-light.png" alt="Projektliste mit Stand, Agenten-Aktivität und Kürzeln" width="640">
-</picture>
+<img src="docs/images/palette-german.png" alt="Projektliste mit Stand, Agenten-Aktivität und Kürzeln" width="640">
 
 **Das Briefing** sagt, was passiert ist, warum und was als Nächstes kommt. Dazu stellt es ein
 paar Fragen, mit denen du dein eigenes Verständnis prüfst.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/briefing-dark.png">
-  <img src="docs/images/briefing-light.png" alt="Briefing mit nächstem Schritt, Ziel, Stand, Änderungen, Gründen und Offenem" width="600">
-</picture>
+<img src="docs/images/briefing-german.png" alt="Briefing mit nächstem Schritt, Ziel, Stand, Änderungen, Gründen und Offenem" width="600">
 
 **Vergangene Agenten-Sitzungen** mit deinen Aufträgen, Ergebnis, Commits und Dateien.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
-  <img src="docs/images/sessions-light.png" alt="Vergangene Agenten-Sitzungen eines Projekts" width="760">
-</picture>
+<img src="docs/images/sessions-german.png" alt="Vergangene Agenten-Sitzungen eines Projekts" width="760">
 
 **Du entscheidest, was mitmacht.** Nur Zed ohne Agent oder nur Claude und Vim: Agenten,
 Editoren, Terminal, Suchordner, Kürzel und Benachrichtigungen stehen in den Einstellungen.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-tools-dark.png">
-  <img src="docs/images/settings-tools-light.png" alt="Einstellungen für Agenten und Editoren" width="560">
-</picture>
+<img src="docs/images/settings-german.png" alt="Einstellungen für Agenten und Editoren" width="560">
 
 ## Womit es arbeitet
 
@@ -82,6 +68,8 @@ Editoren, Terminal, Suchordner, Kürzel und Benachrichtigungen stehen in den Ein
 
 ## Installation
 
+<!-- Die Dokumentation zeigt diesen Teil auch, daher ganze Adressen in den Links. -->
+<!-- ANCHOR: install -->
 Unter Linux und auf Macs mit Apple-Chip, ohne Root:
 
     curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh
@@ -108,10 +96,11 @@ einer Datei aus dem Browser. Windows braucht eventuell noch die
 
 Selbst bauen, mit Rust: `cargo install --path crates/desktop`, `make app` für ein `Codepick.app`
 oder `make packages` für die Linux-Pakete. Was jedes System dafür braucht, steht in
-[docs/desktop.md](docs/desktop.md#setup) (Englisch).
+[The desktop app](https://christestet.github.io/codepick/desktop.html#setup) (Englisch).
 
-Danach **Codepick** starten, **Strg+Komma** drücken und unter „Tastenkürzel“ ein systemweites
-Kürzel setzen. Unter Linux außerhalb von GNOME eine Taste mit `codepick-desktop` belegen.
+Danach **Codepick** starten, **Strg+Komma** drücken und unter „Allgemein“ ein systemweites
+Kürzel setzen. Unter Wayland stattdessen im Desktop eine Taste mit `codepick-desktop` belegen.
+<!-- ANCHOR_END: install -->
 
 Am Code arbeiten: siehe [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test) (Englisch).
 
@@ -123,11 +112,11 @@ Am Code arbeiten: siehe [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test) (Engli
 | Strg+B | Briefing |
 | Strg+S | vergangene Agenten-Sitzungen |
 | Strg+J | was du entschieden hast, wenn Agenten fragten |
-| Alt+Enter, Alt+Umschalt+Enter | Agent starten, letzte Sitzung fortsetzen |
+| Strg+N | neue Sitzung mit deinem Agenten |
 | Strg+K | alles Weitere |
 | Strg+Komma | Einstellungen |
 
-Alle Kürzel lassen sich ändern. Den Rest erklärt die [Anleitung](docs/guide.de.md).
+Unter macOS gilt Cmd statt Strg. Den Rest erklärt die [Anleitung](https://christestet.github.io/codepick/guide.de.html).
 
 ## Datenschutz
 
@@ -142,7 +131,7 @@ Alle Kürzel lassen sich ändern. Den Rest erklärt die [Anleitung](docs/guide.d
 - Text verlässt deinen Rechner nur, wenn du „Aufbereiten“ drückst oder automatische
   Briefings einschaltest. Dann bekommt dein eigenes Claude Code oder Codex Commit-Texte,
   Dateinamen und Sitzungsausschnitte. Bekannte Schlüsselformate werden maskiert, das ist
-  keine Garantie. [Was genau gesendet wird](docs/guide.de.md#was-die-ki-bekommt).
+  keine Garantie. [Was genau gesendet wird](https://christestet.github.io/codepick/guide.de.html#was-die-ki-bekommt).
 
 ## Roadmap
 

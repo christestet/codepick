@@ -23,6 +23,18 @@ Linux packages (deb, rpm, Arch) and the macOS app build with Docker:
     make packages                        # deb, rpm and Arch, in target/packages
     make app                             # macOS: target/Codepick.app
 
+## Documentation
+
+<https://christestet.github.io/codepick/> is built from `docs/` with
+[mdBook](https://rust-lang.github.io/mdBook/) and published with every change on `main`. To see it
+while you write:
+
+    mdbook serve site --open
+
+`make check-docs` compares the keys and the quoted texts of the window in the guide and the READMEs with the code.
+GitHub does the same, also when only the code changes. So put “…” around texts of the window
+only. After a change of the layout, `make pictures` draws the pictures anew (macOS).
+
 ## Commits and versions
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org), versions follow

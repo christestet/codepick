@@ -1,134 +1,200 @@
 # Guide
 
-[Deutsch](guide.de.md) · [Back to the README](../README.md)
+[Deutsch](guide.de.md)
 
-> This guide describes the released versions up to 0.8 with their command line. The Rust
-> app in `crates/` works the same in its window; its keys and pages are in
-> [desktop.md](desktop.md).
+This guide names the keys of Linux and Windows. On macOS, press <kbd>⌘</kbd> instead of
+<kbd>Ctrl</kbd>.
 
-## Getting back into a project
+## The project list
 
-Codepick derives the state of every project itself. There is nothing to maintain.
+Codepick finds out the state of every project by itself. Each row shows what needs attention:
 
-- Each row shows what needs attention: an agent waiting for an answer, new agent
-  commits, uncommitted changes, commits not pushed.
-- **Ctrl+B opens the briefing**: goal, state, changes, reasons, open points and
-  questions to test your understanding, plus new commits and sessions. “Understood”
-  remembers the commit shown; from then on only newer work counts.
-- **Ctrl+S shows past agent sessions** of Claude Code, Codex and OpenCode: your
-  requests in order, the result, commits made during that time and edited files.
-  Any of the last 20 sessions can be continued from there.
-- “Summarize” lets Claude Code (Haiku) or Codex condense the facts. Optionally this
-  happens on opening, for at most two active projects and every 30 minutes per
-  project. It is off by default.
+- an agent waits for an answer or asks for permission,
+- there are new agent commits you have not confirmed,
+- there are uncommitted changes, or commits not pushed.
 
-Sources are Git and the agents' local session data, which Codepick only reads.
-Commits are matched to sessions by time. Files an agent changes through shell commands
-are missing from the file list. Agent commits are recognised by author or
-Co-Authored-By; others count as human. Before the first “Understood” the last
-14 days apply, up to 100 commits.
+Below the list stands the next step of the selected project, or what happened there last.
+
+Type to search names, paths, editors, notes and state. Several words narrow it down, and
+abbreviations work: `cpo` finds `customer-portal`. <kbd>Enter</kbd> opens the project.
+
+Projects come from the VS Code family, from the sessions of your agents, and from folders you
+choose in the settings. Those nobody has opened yet stand last, under “Found”.
+<kbd>Ctrl</kbd> <kbd>D</kbd> adds any folder by hand, and <kbd>Ctrl</kbd> <kbd>Shift</kbd>
+<kbd>H</kbd> hides a project until the settings bring it back.
+
+## The briefing
+
+<kbd>Ctrl</kbd> <kbd>B</kbd> shows where the selected project stands: new commits, the last
+sessions and what you decided in them. It also names the file you were in, if an editor of the
+VS Code family remembers it, or else the newest change known to Git.
+
+<img class="on-light" src="images/briefing-light.png" alt="A briefing with next step, goal, state, changes, reasons, open points and a question" width="720"><img class="on-dark" src="images/briefing-dark.png" alt="A briefing with next step, goal, state, changes, reasons, open points and a question" width="720">
+
+**Summarize** (<kbd>Ctrl</kbd> <kbd>R</kbd>) lets Claude Code or Codex turn these facts into
+what you see in the picture. Questions at the end let you check your own understanding. This
+sends data to the agent, see [what the AI receives](#what-the-ai-receives).
+
+**Understood** (<kbd>Ctrl</kbd> <kbd>U</kbd>) remembers the commit shown. From then on, only
+newer work counts as new. Before the first time, the last 14 days count, up to 100 commits.
+
+Codepick recognises agent commits by their author or a `Co-Authored-By` line. All others count
+as written by a person.
 
 ### What the AI receives
 
-Only with “Summarize” or automatic updates: project name, branch, file names, commit
-texts and excerpts of the last three sessions (requests, edited files, last answer).
-File contents are not read separately. A Codex session can reach Claude this way and
-vice versa. Known key formats are masked, which is no guarantee. To see it beforehand:
+Nothing, until you press “Summarize” or turn on “Summarize by itself” in the settings. Then
+your own Claude Code or Codex receives:
 
-    ~/.local/lib/codepick/codepick-core material PATH
+- the name of the project and the branch,
+- names of uncommitted files, and commit texts,
+- excerpts of the last three sessions: your requests, edited files and the last answer.
 
-Automatic updates leave out projects that were merely found.
+Codepick does not read the contents of files for this, but a session may quote some. An excerpt
+of a Codex session can reach Claude this way, and the other way round. Known forms of keys are
+masked, which is no guarantee. Notes are never sent.
 
-Claude runs without tools, Codex in its read-only sandbox.
+Claude Code runs without tools, Codex in its read-only sandbox, both in an empty folder.
 
-## Coding agents in the terminal
+“Summarize by itself” is off at first. When on, each time the window opens it renews at most two
+projects that were active within a week, and tries each at most every 30 minutes. Projects that
+were merely found are left out.
 
-- Alt+Enter starts your agent in the project folder, Alt+Shift+Enter continues the
-  last session (Ctrl works as well). Ctrl+G chooses agent, session and terminal.
-- Ctrl+E can make an agent the Enter action of a project.
-- Agents: Claude Code, Codex and OpenCode, also outside PATH in folders such as
-  ~/.local/bin and ~/.opencode/bin.
-- Terminals: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal, Konsole,
-  XTerm and xdg-terminal-exec. The shell stays open after the agent quits.
+## Agent sessions
+
+<kbd>Ctrl</kbd> <kbd>S</kbd> shows past sessions of Claude Code, Codex, OpenCode and Freehand
+in this project: your requests, the result, the commits made meanwhile and the edited files.
+<kbd>Enter</kbd> continues the selected one in your terminal.
+
+<img class="on-light" src="images/sessions-light.png" alt="Past sessions of a project, one of them with requests, result and commits" width="720"><img class="on-dark" src="images/sessions-dark.png" alt="Past sessions of a project, one of them with requests, result and commits" width="720">
+
+<kbd>Ctrl</kbd> <kbd>N</kbd> begins a new session with your preferred agent,
+<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> lets you pick another one.
+
+Codepick only reads the sessions. It matches commits to them by time, and files that an agent
+changes through shell commands are not listed.
+
+## Decisions
+
+<kbd>Ctrl</kbd> <kbd>J</kbd> shows what agents asked you in this project: what is still open,
+and what you answered. You do not have to write anything down, and no AI is involved.
+
+<img class="on-light" src="images/decisions-light.png" alt="An open question of an agent, and an earlier one with the answer" width="720"><img class="on-dark" src="images/decisions-dark.png" alt="An open question of an agent, and an earlier one with the answer" width="720">
+
+A decision is what you said right after an agent ended with a question. A mere yes to
+the question whether to commit does not count. This is an approximation: if you ignored the question and
+wrote something else, that stands there as the answer.
+
+Agents delete their sessions after a while. Codepick keeps the decisions,
+[encrypted](#your-data). “Remember decisions” in the settings turns that off.
+
+## Notes
+
+<kbd>Ctrl</kbd> <kbd>M</kbd> opens a line for what Git and sessions do not show, and a status
+such as “Blocked”. Both stand in the list, and the search finds them.
+
+## What Enter opens
+
+Codepick takes the first of these that there is:
+
+1. what you chose for this project with <kbd>Ctrl</kbd> <kbd>E</kbd>,
+2. what you chose for all projects in the settings,
+3. the editor the project was last seen in,
+4. the first editor installed.
+
+An agent can be chosen too; <kbd>Enter</kbd> then begins a session. “Own program …” takes the
+name or the full path of any program, without arguments.
 
 ## Keys
 
-These are the defaults, the settings change them.
-
 | Key | Action |
 |---|---|
-| Type, ↑ ↓ | search names, paths, notes and state; choose |
-| Enter, Shift+Enter | open, open in a new window |
-| Ctrl+1 … Ctrl+9 | open that result (Alt works as well) |
-| Alt+Enter, Alt+Shift+Enter | start agent, continue its last session |
-| Ctrl+B, Ctrl+S, Ctrl+G | briefing, sessions, agent menu |
-| Ctrl+R | open the suggested file |
-| Ctrl+E, Ctrl+M | choose the editor, edit note and status |
-| Ctrl+D, Ctrl+P | add a folder, pin |
-| Ctrl+O, Ctrl+T, Ctrl+C | file manager, terminal, copy path |
-| Ctrl+K, Ctrl+L, Ctrl+comma, Esc | actions, focus search, settings, close |
-| In the briefing: Ctrl+R, Ctrl+U, Ctrl+S | summarize, understood, all sessions |
-| In the sessions: ↑ ↓, Enter | choose, continue |
+| <kbd>↑</kbd> <kbd>↓</kbd> | choose a project |
+| <kbd>Enter</kbd> | open it |
+| <kbd>Shift</kbd> <kbd>Enter</kbd> | open it in a new window |
+| <kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd> | open that result |
+| <kbd>Ctrl</kbd> <kbd>B</kbd> | briefing |
+| <kbd>Ctrl</kbd> <kbd>S</kbd> | agent sessions |
+| <kbd>Ctrl</kbd> <kbd>J</kbd> | decisions |
+| <kbd>Ctrl</kbd> <kbd>N</kbd> | new session with your preferred agent |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | new session with another agent |
+| <kbd>Ctrl</kbd> <kbd>M</kbd> | note and status |
+| <kbd>Ctrl</kbd> <kbd>E</kbd> | choose what Enter opens |
+| <kbd>Ctrl</kbd> <kbd>P</kbd> | pin or unpin |
+| <kbd>Ctrl</kbd> <kbd>O</kbd> | show in the file manager |
+| <kbd>Ctrl</kbd> <kbd>C</kbd> | copy the path |
+| <kbd>Ctrl</kbd> <kbd>D</kbd> | add a folder |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>H</kbd> | hide from the list |
+| <kbd>Ctrl</kbd> <kbd>K</kbd> | all actions |
+| <kbd>Ctrl</kbd> <kbd>L</kbd> | back to the search |
+| <kbd>Ctrl</kbd> <kbd>,</kbd> | settings |
+| <kbd>Esc</kbd> | close the page or the window; Codepick stays in the background |
+| <kbd>Ctrl</kbd> <kbd>Q</kbd> | quit Codepick |
 
-With Toshy or similar Mac-style remappers, Cmd arrives as Ctrl. Option+letter types
-special characters there, which is why nothing depends on Alt+letter.
+In the briefing, <kbd>Ctrl</kbd> <kbd>R</kbd> summarizes and <kbd>Ctrl</kbd> <kbd>U</kbd> says
+“Understood”. On macOS, <kbd>Cmd</kbd> <kbd>W</kbd> closes the window from any page.
+
+### From any program
+
+<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd> opens and closes the window from anywhere, also on
+macOS, as long as Codepick runs. The settings change these keys; the ones inside the window are
+fixed. “Start at login” makes sure that it runs.
+
+Wayland does not let programs listen for keys everywhere. There, bind a key to
+`codepick-desktop` in the settings of your desktop. For Hyprland:
+
+```ini
+bind = CTRL ALT, O, exec, codepick-desktop
+```
 
 ## Settings
 
-Open them with the gear in the palette, Ctrl+comma, the menu of the panel icon or
-`codepick --settings`. Changes apply at once; every page can be reset.
+<kbd>Ctrl</kbd> <kbd>,</kbd> opens them. Changes apply at once.
 
-- **Tools**: which agents and editors take part, what Enter opens, which agent and
-  terminal are preferred. Everything found is on at first, and newly installed tools
-  join by themselves. For Zed without any agent, switch all agents off and choose Zed.
-  An agent that is off is not offered and its sessions are not read.
-- **Projects**: which folders to search for Git projects, up to three levels deep. Usual
-  names such as ~/Work or ~/dev are suggested, nothing is searched until you agree.
-  Projects your agents worked in are added as well; that can be switched off. Finds
-  are listed last, under “Found”. “Hide from the list” in the actions removes one,
-  this page brings it back.
-- **Shortcuts**: click one, press the new keys. Esc cancels, Backspace removes it, the
-  arrow next to it restores the default. On GNOME the system-wide shortcut that opens
-  Codepick can be set here too; it is stored in the GNOME settings.
-- **Notifications**: see below.
+<img class="on-light" src="images/settings-light.png" alt="The settings, with the shortcut, language, what Enter opens and notifications" width="720"><img class="on-dark" src="images/settings-dark.png" alt="The settings, with the shortcut, language, what Enter opens and notifications" width="720">
+
+- **General**: the shortcut, starting at login, the icon, the language, and what
+  <kbd>Enter</kbd> opens.
+- **Notifications**: all of them, or each kind by itself.
+- **Find projects**: whether those count in which agents worked, and which folders to search,
+  three levels deep. Nothing else on your disk is searched.
+- **Coding agents**: the preferred one, “Summarize by itself”, “Remember decisions”, and the
+  terminal agents run in. If you turn off the sessions of an agent, they are not read, and it
+  is not offered.
+- **Hidden projects** can be shown again here.
 
 ## Notifications
 
-The panel icon checks every ten minutes and reports, each kind switchable:
+Codepick looks at your projects every ten minutes while it runs, also without a window:
 
-| Notification | When | A click opens |
-|---|---|---|
-| An agent is waiting for you | its last answer was a question, for ten minutes | the session |
-| Much has changed | 5 agent commits or 300 lines since “Understood”, at most daily | the briefing |
-| A new briefing is ready | written while you were not watching | the briefing |
-| A note may be outdated | older than a week, then 5 commits or agent work a week later; at most every two weeks | the note |
+| Notification | When |
+|---|---|
+| An agent is waiting | its question is ten minutes old, or one minute if it asks for permission and [its hook](cli.md#agents-that-ask-for-permission) is set up |
+| Agents changed much | five agent commits or 300 lines you have not confirmed, at most once a day |
+| A summary is ready | you have not seen it yet |
+| A note may be outdated | it is older than a week and much happened since, at most every two weeks |
 
-Everything is told once, at most one thing per project and three per check. The first
-look at each project only takes stock. Without the panel icon there are no notifications. Only the
-40 projects at the top of the list are checked.
+A click leads to the session, briefing or note. You get at most one for each project and three
+at a time. The first look at a project only takes stock.
 
-## Language
+On macOS, notifications need `Codepick.app`. On GNOME, the icon in the panel needs an extension
+for such icons; notifications work without it.
 
-Codepick follows the system language. German and English are available; everything
-else falls back to English. To try one: `LANGUAGE=de codepick`. [ARCHITECTURE.md](../ARCHITECTURE.md)
-explains how to add a language.
+## Your data
 
-## Data
+| System | Folder |
+|---|---|
+| Linux | `~/.local/share/codepick` |
+| macOS | `~/Library/Application Support/codepick` |
+| Windows | `%LOCALAPPDATA%\codepick` |
 
-Settings, notes, paths and opening times live unencrypted in
-~/.local/share/codepick/projects.sqlite3 and stay local. Pins are shared with the
-original plugin in ~/.config/omarchy/vscode-projects.json. Back up both to move to another computer.
-The suggested file comes from the stored history of the VS Code family or the newest
-change in Git; unsaved changes are not visible there.
+- `projects.sqlite3` holds settings, notes, summaries and paths. It is not encrypted.
+- `decisions.db` holds what agents asked and you answered, encrypted with SQLCipher. The key is
+  in the keychain of your system. Without a keychain, nothing is kept. To forget all decisions,
+  quit Codepick and delete this file.
 
-`python3 ~/.local/lib/codepick/install.py --index` publishes projects as desktop entries for the system
-search, `--clear-index` removes them. `codepick --search "term"` prints matching paths.
+The encryption protects backups and copies, not against programs that run as you. Git and the
+sessions of your agents are only read, never changed.
 
-## Removing Codepick
-
-Installed with the script:
-
-    python3 ~/.local/lib/codepick/install.py --uninstall
-
-Installed as a package: remove `codepick` with your package manager. Your notes and settings
-stay in ~/.local/share/codepick until you delete them.
+[Removing Codepick](install.md) leaves this folder in place. Delete it yourself if you no longer
+need it.

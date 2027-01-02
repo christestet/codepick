@@ -1,0 +1,24 @@
+# The documentation at https://christestet.github.io/codepick/, built with mdBook from docs/.
+#   mdbook serve site --open
+[book]
+title = "Codepick"
+description = "Open any project from the keyboard, and know where you left off."
+language = "en"
+src = "../docs"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+theme = "theme"
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["codepick.css"]
+no-section-label = true
+site-url = "/codepick/"
+git-repository-url = "https://github.com/christestet/codepick"
+edit-url-template = "https://github.com/christestet/codepick/edit/main/docs/{path}"
+
+[output.html.print]
+enable = false
