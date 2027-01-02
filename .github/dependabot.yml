@@ -1,0 +1,28 @@
+# Updates of what Codepick is built with. Security updates come at once, the others weekly and
+# only a week after their release. The Rust version (workflows, Cargo.toml, Dockerfile), nFPM
+# and mdBook are raised by hand, as each stands in places Dependabot does not read.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    # Together: backend/ has its own lock file, but SQLite can be linked only once.
+    directories: ['/', '/backend']
+    schedule: { interval: weekly, day: monday, time: '06:00', timezone: Europe/Berlin }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }
+    open-pull-requests-limit: 5
+    groups:
+      # gpui-base pins the GPUI version it was built for.
+      gpui:
+        patterns: ['gpui*']
+      sqlite:
+        patterns: ['rusqlite', 'libsqlite3-sys']
+      small:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: '06:00', timezone: Europe/Berlin }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: ci, include: scope }
+    groups:
+      actions:
+        patterns: ['*']
