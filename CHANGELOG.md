@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2027-01-02)
 
 ### Added
 
@@ -9,6 +9,7 @@
   with SQLCipher whose key is in the keychain of your system. The settings turn it off.
 - **Installing with one line** on Linux and macOS, and packages for Debian, Fedora, Arch (also
   for ARM), macOS and Windows with each release.
+- An **SBOM** (CycloneDX) for each system with each release.
 - Sessions of **Freehand** are shown and can be continued. Which files it changed is not known,
   as it only uses its shell.
 - **Codepick runs on Windows.** Agents start in Windows Terminal or the Windows console, with

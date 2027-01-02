@@ -32,5 +32,6 @@ for kind in deb rpm archlinux; do nfpm package -f $files/nfpm.yaml -p $kind -t /
 # The same without a package manager, for install.sh.
 name=codepick-linux-$(uname -m)
 tar -czf "/out/$name.tar.gz" --owner=0 --group=0 --transform "s,^usr,$name," -C "$STAGE" usr
-chown "$OWNER" /out/codepick-desktop[-_]* "/out/$name.tar.gz"
+python3 $files/sbom.py "$(rustc -vV | sed -n 's/^host: //p')" >"/out/$name.cdx.json"
+chown "$OWNER" /out/codepick-desktop[-_]* "/out/$name".*
 ls -l /out

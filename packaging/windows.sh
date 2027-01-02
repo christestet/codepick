@@ -16,6 +16,7 @@ mkdir -p "target/$name" target/packages
 cp target/release/codepick-desktop.exe target/release/codepick.exe LICENSE "target/$name/"
 PYTHONUTF8=1 python packaging/desktop/notices.py x86_64-pc-windows-msvc >"target/$name/THIRD-PARTY-NOTICES.txt"
 "target/$name/codepick.exe" --version | grep -F "$version"
+PYTHONUTF8=1 python packaging/desktop/sbom.py x86_64-pc-windows-msvc >"target/packages/$name.cdx.json"
 cd target
 rm -f "packages/$name.zip"
 powershell -NoProfile -Command "Compress-Archive -Path '$name' -DestinationPath 'packages/$name.zip'"

@@ -26,5 +26,6 @@ codesign --verify --strict "$work/mounted/Codepick.app"
 [ "$("$work/mounted/Codepick.app/Contents/MacOS/codepick-desktop" --version)" = "Codepick $version" ]
 archive=target/packages/codepick-macos-$(uname -m).tar.gz
 COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work/image" Codepick.app
+python3 packaging/desktop/sbom.py "$(rustc -vV | sed -n 's/^host: //p')" >"${archive%.tar.gz}.cdx.json"
 echo "$image"
 echo "$archive"

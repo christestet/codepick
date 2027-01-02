@@ -102,6 +102,8 @@ Or download it from the [releases](https://github.com/christestet/codepick/relea
 | macOS | `.dmg` | drag Codepick into Applications, then allow it under Privacy & Security |
 | Windows 11 | `.zip` | unpack it and start `codepick-desktop.exe`; there is no installer yet |
 
+Each release brings a list of its parts for each system (`.cdx.json`, an SBOM in CycloneDX format).
+
 The app is not signed with a paid certificate. That is why macOS and Windows warn about a file
 from the browser. Windows may also need the
 [Visual C++ runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).

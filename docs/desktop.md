@@ -276,6 +276,7 @@ The packages are named `codepick-desktop` and have the desktop entry "Codepick P
 - **Windows**: `packaging/windows.sh` packs both programs into a zip file.
 - **Without a package manager**: `packaging/install.sh` puts Codepick into the home folder on Linux and macOS, updates and removes it. It takes the `.tar.gz` files that the scripts above make along. `packaging/try-install.sh` tries all of that in an empty home folder. What `curl` loads gets no mark from macOS, so the app opens without a question.
 - **Licenses**: `notices.py` collects those of all libraries that are linked in. A library without one stops the build.
+- **Parts**: `sbom.py` lists them for each system as a CycloneDX file (`codepick-*.cdx.json`), with versions, licenses and checksums, also SQLite, SQLCipher and OpenSSL, which come along as C sources. Both scripts ask `linked.py` what is linked in.
 
 **On GitHub**, `packages.yml` builds and tries all of them for each pull request. They hang on the run as artifacts for two weeks.
 
@@ -283,7 +284,7 @@ The packages are named `codepick-desktop` and have the desktop entry "Codepick P
 
 1. Set the version in `Cargo.toml` and build once, so that `Cargo.lock` has it too. Turn “Unreleased” in `CHANGELOG.md` into `## X.Y.Z (date)`.
 2. When that is on `main` and green, `git tag -a vX.Y.Z -m "Codepick X.Y.Z"` and `git push origin vX.Y.Z`.
-3. `release.yml` builds everything and publishes it with `install.sh`, `SHA256SUMS` and that part of the changelog. It stops if tag, version and changelog do not agree.
+3. `release.yml` builds everything and publishes it with `install.sh`, `SHA256SUMS`, an SBOM for each system and that part of the changelog. It stops if tag, version and changelog do not agree.
 
 Started by hand, `release.yml` builds without publishing.
 

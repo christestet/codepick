@@ -6,7 +6,7 @@ exclude = ["backend"]
 
 [workspace.package]
 # The released version; the packaging scripts and build.rs read it from here.
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.101" # GPUI follows the latest stable Rust
 license = "MIT"
