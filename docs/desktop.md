@@ -33,7 +33,7 @@ Inside `desktop`:
 
 Rust 1.101 or newer (`rustup update stable`).
 
-**Windows** needs the C++ build tools of Visual Studio with a Windows SDK. SQLite is built along, as Windows has none. OpenSSL is too, for the encrypted decisions, and needs Perl (such as Strawberry Perl).
+**Windows** needs the C++ build tools of Visual Studio with a Windows SDK. SQLite is built along, as Windows has none. OpenSSL is too, for the encrypted decisions, and needs Perl (`winget install StrawberryPerl.StrawberryPerl`). The Perl of Git Bash is not enough.
 
 **macOS** needs the full Xcode, because GPUI compiles its Metal shaders during the build:
 
