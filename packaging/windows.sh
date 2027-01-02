@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -1)
+# OpenSSL needs a whole Perl. The one of Git lacks modules, but comes first in this Bash.
+perl=C:/Strawberry/perl/bin/perl.exe
+if [ -z "${OPENSSL_SRC_PERL:-}" ] && [ -e "$perl" ]; then export OPENSSL_SRC_PERL=$perl; fi
 cargo build --locked --release -p codepick-desktop
 # On its own, or it would link what only the window needs.
 cargo build --locked --release -p codepick-cli
