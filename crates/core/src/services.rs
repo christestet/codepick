@@ -1,5 +1,6 @@
 //! All ports together, and what several of them know about a project between them.
 
+use std::cmp::Reverse;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -8,12 +9,24 @@ use std::thread;
 use tracing::Span;
 
 use crate::{
-    Briefing, Catalog, EditorHistory, Error, Facts, Inspector, Launcher, Notebook, Preferences,
-    Project, ProjectState, Summarizer, Transcripts, briefing,
+    Briefing, Catalog, Decision, DecisionLog, EditorHistory, Error, Facts, Inspector, Launcher,
+    Notebook, Preferences, Project, ProjectState, Session, Summarizer, Transcripts, briefing,
 };
 
 /// Projects looked at in parallel; each one starts a few Git processes.
 const INSPECTIONS: usize = 4;
+
+/// Sessions read for the decisions of one project.
+const SESSIONS: usize = 20;
+
+/// What the user was asked in one project.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Decisions {
+    /// Sessions that wait for an answer and say to what, newest first.
+    pub open: Vec<Session>,
+    /// Newest first.
+    pub made: Vec<Decision>,
+}
 
 /// The way to everything outside the program. Tests put in fakes.
 #[derive(Clone)]
@@ -27,6 +40,7 @@ pub struct Services {
     pub preferences: Arc<dyn Preferences>,
     /// Where the user left off, from the editor's storage or Git.
     pub history: Arc<dyn EditorHistory>,
+    pub decisions: Arc<dyn DecisionLog>,
 }
 
 impl Services {
@@ -67,6 +81,44 @@ impl Services {
                 }
             });
         (facts.collect(), problems)
+    }
+
+    /// Keeps what was decided in these sessions, unless the user does not want that.
+    pub fn keep_decisions(&self, facts: &[Facts]) -> Result<(), Error> {
+        if !self.preferences.settings().keep_decisions {
+            return Ok(());
+        }
+        for fact in facts {
+            if let Some(session) = fact.session.as_ref().filter(|s| !s.decisions.is_empty()) {
+                self.decisions
+                    .keep(&fact.project.path, &session.decisions)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What was decided in this project and what is open, and what could not be read. Without
+    /// a place to keep them, those in the sessions that are still there.
+    pub fn decisions(&self, project: &Project, now: i64) -> (Decisions, Vec<Error>) {
+        let history = self.transcripts.history(project.folder(), SESSIONS);
+        let mut problems = history.problems;
+        let sessions = history.sessions;
+        let mut made: Vec<_> = sessions.iter().flat_map(|s| s.decisions.clone()).collect();
+        let settings = self.preferences.settings();
+        if settings.keep_decisions {
+            let kept = self.decisions.keep(&project.path, &made);
+            match kept.and_then(|()| self.decisions.read(&project.path)) {
+                Ok(kept) => made = kept,
+                Err(error) => problems.push(error),
+            }
+        }
+        // An agent the user left out stays out, also with what it asked before.
+        made.retain(|decision| !settings.agents_off.contains(&decision.agent));
+        made.sort_by_key(|decision| Reverse(decision.at));
+        let open = sessions.into_iter();
+        let open = open.filter(|session| session.asking.is_some() && session.waits(now));
+        let open = open.collect();
+        (Decisions { open, made }, problems)
     }
 
     /// In the same order.

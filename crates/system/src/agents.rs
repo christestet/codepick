@@ -13,6 +13,7 @@
 
 mod claude;
 mod codex;
+mod freehand;
 mod opencode;
 mod records;
 
@@ -28,7 +29,12 @@ use codepick_core::{Agent, Error, History, Latest, Session, Transcripts};
 
 use records::{Tally, text};
 
-static ADAPTERS: &[&Adapter] = &[&claude::ADAPTER, &codex::ADAPTER, &opencode::ADAPTER];
+static ADAPTERS: &[&Adapter] = &[
+    &claude::ADAPTER,
+    &codex::ADAPTER,
+    &opencode::ADAPTER,
+    &freehand::ADAPTER,
+];
 
 /// Everything Codepick knows about one agent.
 struct Adapter {
@@ -39,8 +45,9 @@ struct Adapter {
     /// Arguments to answer one request from standard input: without tools, project files,
     /// settings of the user or a trace in its sessions. `None` if it cannot do all of that.
     summarize: Option<&'static [&'static str]>,
-    /// What it tells its hooks, if that is of interest.
-    signal: fn(&Value) -> Option<Signal>,
+    /// What it tells its hooks, if that is of interest. `None` if it never asks for
+    /// permission.
+    signal: Option<fn(&Value) -> Option<Signal>>,
     /// Its sessions inside of that. If this does not exist, the agent was never used.
     store: &'static str,
     /// Opens the store for one run.
@@ -116,7 +123,7 @@ pub(crate) fn summarize_arguments(agent: &Agent) -> Option<&'static [&'static st
 /// What this agent told a hook, `None` also for an agent nobody knows.
 pub(crate) fn signal(agent: &str, said: &Value) -> Option<Signal> {
     let adapter = ADAPTERS.iter().find(|adapter| adapter.agent.id == agent)?;
-    (adapter.signal)(said)
+    (adapter.signal?)(said)
 }
 
 /// The form of Claude Code, which others took over.

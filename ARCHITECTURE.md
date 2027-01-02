@@ -25,13 +25,17 @@ there, Git's newest change answers instead. Nothing is written into the editor.
 ## Sessions
 
 They are only read, never written: Claude Code and Codex as JSONL, OpenCode from its
-SQLite file. None of these formats is a promised interface, so anything unreadable is
+SQLite file, Freehand from the journal in the folder of each session. None of these formats is a promised interface, so anything unreadable is
 skipped. Commits are matched by time, from the start of a session until 15 minutes after
 its end. That is an approximation.
 
 What no transcript shows, agents say themselves: `codepick hook` stores that a session asks
 for permission, and `AgentTranscripts` adds it to that session until its transcript goes on.
 See [docs/cli.md](docs/cli.md).
+
+What the user answered when an agent asked is taken from the same transcripts and outlives
+them in `decisions.db`, the only encrypted file. Its key is in the keychain of the system, so
+only the window opens it. See [docs/desktop.md](docs/desktop.md#decisions).
 
 ## Finding projects
 

@@ -9,6 +9,7 @@ use gpui::{
     IntoElement, Render, Role, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
 
+use super::decisions::made_decision;
 use super::page::{self, item, line, part};
 use crate::actions::{
     BRIEFING, Dismiss, ScrollDown, ScrollUp, SelectNext, SelectPrevious, Summarize, Understood,
@@ -20,6 +21,8 @@ use crate::wording;
 
 /// Commits shown; the rest is only counted.
 const COMMITS: usize = 12;
+/// Decisions shown.
+const DECIDED: usize = 3;
 
 pub enum BriefingEvent {
     /// Send these facts to this agent.
@@ -241,6 +244,16 @@ fn commit_parts(briefing: &Briefing, cx: &App) -> Option<AnyElement> {
     Some(part(title, lines, cx))
 }
 
+/// The newest ones of the sessions shown here; all are on their own page.
+fn decision_part(briefing: &Briefing, now: i64, cx: &App) -> Option<AnyElement> {
+    let sessions = briefing.sessions.iter();
+    let mut made: Vec<_> = sessions.flat_map(|session| &session.decisions).collect();
+    made.sort_by_key(|decision| std::cmp::Reverse(decision.at));
+    made.truncate(DECIDED);
+    let lines: Vec<_> = made.iter().map(|d| made_decision(d, now, cx)).collect();
+    (!lines.is_empty()).then(|| part(wording::texts().last_decided, lines, cx))
+}
+
 fn session_part(session: &Session, now: i64, cx: &App) -> AnyElement {
     let origin = wording::session_origin(session, now);
     let mut lines = vec![
@@ -266,8 +279,9 @@ impl Render for BriefingView {
             Some(briefing) => {
                 let mut parts = summary_parts(briefing, cx);
                 parts.extend(continuation_part(briefing, cx));
-                parts.extend(commit_parts(briefing, cx));
                 let now = unix_now();
+                parts.extend(decision_part(briefing, now, cx));
+                parts.extend(commit_parts(briefing, cx));
                 let sessions = briefing.sessions.iter();
                 parts.extend(sessions.map(|session| session_part(session, now, cx)));
                 if parts.is_empty() {

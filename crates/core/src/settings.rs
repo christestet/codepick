@@ -41,6 +41,8 @@ pub struct Settings {
     /// Whether summaries are renewed without being asked for. This sends data to an agent, so
     /// it is off until the user turns it on.
     pub renew_summaries: bool,
+    /// Whether decisions are kept, encrypted, when agents delete their sessions.
+    pub keep_decisions: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +63,7 @@ pub enum Change {
     Language(Option<String>),
     Icon(bool),
     RenewSummaries(bool),
+    KeepDecisions(bool),
     Notify(bool),
     NotifyAbout {
         kind: Kind,
@@ -92,6 +95,7 @@ pub const NOTIFY_REVIEW: &str = "notify_review";
 pub const NOTIFY_SUMMARY: &str = "notify_brief";
 pub const NOTIFY_MEMO: &str = "notify_note";
 pub const RENEW_SUMMARIES: &str = "auto_brief";
+pub const KEEP_DECISIONS: &str = "keep_decisions";
 const NO_SHORTCUT: &str = "none";
 
 impl Settings {
@@ -127,6 +131,7 @@ impl Settings {
             notify_summary: is_on(NOTIFY_SUMMARY),
             notify_memo: is_on(NOTIFY_MEMO),
             renew_summaries: chosen(RENEW_SUMMARIES).as_deref() == Some("1"),
+            keep_decisions: is_on(KEEP_DECISIONS),
         }
     }
 
@@ -180,6 +185,7 @@ impl Settings {
             }
             Change::Icon(on) => switch(&mut self.icon, ICON, *on),
             Change::RenewSummaries(on) => switch(&mut self.renew_summaries, RENEW_SUMMARIES, *on),
+            Change::KeepDecisions(on) => switch(&mut self.keep_decisions, KEEP_DECISIONS, *on),
             Change::Notify(on) => switch(&mut self.notify, NOTIFY, *on),
             Change::NotifyAbout { kind, on } => match kind {
                 Kind::Waiting => switch(&mut self.notify_waiting, NOTIFY_WAITING, *on),
@@ -273,6 +279,7 @@ mod tests {
             Change::Language(Some("de".to_owned())),
             Change::Icon(false),
             Change::RenewSummaries(true),
+            Change::KeepDecisions(false),
             Change::Notify(false),
             Change::NotifyAbout {
                 kind: Kind::Review,
@@ -288,6 +295,7 @@ mod tests {
         assert_eq!(settings.agent, None);
         assert_eq!(settings.roots, [PathBuf::from(all)]);
         assert!(!settings.from_sessions && !settings.icon && settings.renew_summaries);
+        assert!(!settings.keep_decisions);
         assert!(settings.tells(Kind::Waiting) && !settings.tells(Kind::Review));
     }
 

@@ -62,6 +62,8 @@ texts_and_english! {
         open_briefing: "Open briefing";
         tray_open: "Search projects …";
         tray_settings: "Settings …";
+        keep_decisions: "Remember decisions";
+        keep_decisions_hint: "What agents asked and you answered, encrypted on this computer";
         find_projects: "Find projects";
         from_sessions: "Where agents worked";
         from_sessions_hint: "Git projects, from their sessions";
@@ -106,6 +108,12 @@ texts_and_english! {
         by_agent: "Agent";
         by_person: "Person";
         continue_session: "Continue session";
+        decisions: "Decisions";
+        reading_decisions: "Reading the decisions …";
+        no_decisions: "No agent has asked you anything in this project yet";
+        undecided: "Still open";
+        decided: "You decided";
+        last_decided: "Last decided";
         reading_sessions: "Reading the sessions …";
         no_sessions: "No agent sessions in this project yet";
         result: "Result";
@@ -138,6 +146,8 @@ texts_and_english! {
         no_background: "Codepick cannot stay in the background";
         notes_unreadable: "Codepick's notes could not be read";
         not_saved: "This could not be saved";
+        no_keychain: "Decisions are not being kept: the key for them could not be read";
+        decisions_unavailable: "The kept decisions could not be opened";
         no_git: "Git could not be started";
         add_project: "Add project …";
         add: "Add";

@@ -11,7 +11,8 @@ use std::path::Path;
 
 use codepick_core::memo::Progress;
 use codepick_core::{
-    About, Agent, Error, Kind, Memo, Notice, Opener, ProjectState, Section, Session, Summary,
+    About, Agent, Decision, Error, Kind, Memo, Notice, Opener, ProjectState, Section, Session,
+    Summary,
 };
 use codepick_system::{TrayKeys, TrayText, TrayTexts};
 use gpui::Keystroke;
@@ -190,6 +191,13 @@ pub fn session_origin(session: &Session, now: i64) -> String {
     format!("{} · {}", session.agent.name, ago(now - session.at))
 }
 
+/// Who asked, when that was decided, and in which session.
+pub fn decision_origin(decision: &Decision, now: i64) -> String {
+    let agent = codepick_system::agents().find(|agent| agent.id == decision.agent);
+    let agent = agent.map_or(&*decision.agent, |agent| agent.name);
+    format!("{agent} · {} · {}", ago(now - decision.at), decision.topic)
+}
+
 /// Title and text of a notice.
 pub fn notice(notice: &Notice, now: i64) -> (String, String) {
     let project = &notice.project.name;
@@ -314,6 +322,8 @@ fn error(error: &Error) -> String {
         Error::ShortcutUnavailable { keys, .. } => (texts.shortcut_unavailable)(keys),
         Error::NotesUnreadable { .. } => texts.notes_unreadable.to_owned(),
         Error::NotesNotSaved { .. } => texts.not_saved.to_owned(),
+        Error::KeyUnavailable { .. } => texts.no_keychain.to_owned(),
+        Error::DecisionsUnavailable { .. } => texts.decisions_unavailable.to_owned(),
         Error::SummarizerMissing => texts.no_summarizer.to_owned(),
         Error::SummaryFailed { agent, reason } => (texts.reported)(agent, reason),
         Error::SummaryInvalid { agent } => (texts.no_summary)(agent),

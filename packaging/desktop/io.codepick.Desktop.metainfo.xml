@@ -7,8 +7,8 @@
   <summary>Open projects and see where they stand</summary>
   <summary xml:lang="de">Projekte öffnen und ihren Stand sehen</summary>
   <description>
-    <p>Codepick opens any local project from the keyboard and shows where you left off: Git state, briefings and past sessions of coding agents such as Claude Code, Codex and OpenCode.</p>
-    <p xml:lang="de">Codepick öffnet jedes lokale Projekt per Tastatur und zeigt, wo du stehst: Git-Stand, Briefings und vergangene Sitzungen von Coding-Agenten wie Claude Code, Codex und OpenCode.</p>
+    <p>Codepick opens any local project from the keyboard and shows where you left off: Git state, briefings and past sessions of coding agents such as Claude Code, Codex, OpenCode and Freehand.</p>
+    <p xml:lang="de">Codepick öffnet jedes lokale Projekt per Tastatur und zeigt, wo du stehst: Git-Stand, Briefings und vergangene Sitzungen von Coding-Agenten wie Claude Code, Codex, OpenCode und Freehand.</p>
   </description>
   <launchable type="desktop-id">io.codepick.Desktop.desktop</launchable>
   <developer id="io.github.christestet"><name>christestet</name></developer>

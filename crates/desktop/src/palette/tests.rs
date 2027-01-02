@@ -4,6 +4,7 @@
 
 mod adding;
 mod agents;
+mod decisions;
 mod notes;
 mod openers;
 mod pictures;
@@ -18,10 +19,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use codepick_core::editor;
 use codepick_core::git::{Commit, Status};
 use codepick_core::{
-    Agent, Briefing, Catalog, Change, Claim, Continuation, EditorHistory, Error, History,
-    Inspector, Kind, Latest, Launcher, Listing, Memo, Note, Notebook, Notes, OpenIn, Opener,
-    Options, Preferences, Project, ProjectState, Searched, Section, Services, Session, Settings,
-    Summarizer, Summary, Terminal, Transcripts,
+    Agent, Briefing, Catalog, Change, Claim, Continuation, Decision, DecisionLog, EditorHistory,
+    Error, History, Inspector, Kind, Latest, Launcher, Listing, Memo, Note, Notebook, Notes,
+    OpenIn, Opener, Options, Preferences, Project, ProjectState, Searched, Section, Services,
+    Session, Settings, Summarizer, Summary, Terminal, Transcripts,
 };
 use codepick_system::TrayTexts;
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*};
@@ -86,6 +87,9 @@ struct Computer {
     hidden: Mutex<HashSet<PathBuf>>,
     /// By hand.
     added: Mutex<Vec<PathBuf>>,
+    /// Decisions that outlive their sessions, by project, newest first.
+    kept: Mutex<HashMap<PathBuf, Vec<Decision>>>,
+    no_keychain: bool,
 }
 
 impl Preferences for Computer {
@@ -520,6 +524,37 @@ impl Launcher for Computer {
     }
 }
 
+impl DecisionLog for Computer {
+    fn keep(&self, project: &Path, decisions: &[Decision]) -> Result<(), Error> {
+        self.check_keychain()?;
+        let mut kept = self.kept.lock().unwrap();
+        let kept = kept.entry(project.to_owned()).or_default();
+        for decision in decisions {
+            if !kept.contains(decision) {
+                kept.insert(0, decision.clone());
+            }
+        }
+        Ok(())
+    }
+
+    fn read(&self, project: &Path) -> Result<Vec<Decision>, Error> {
+        self.check_keychain()?;
+        let kept = self.kept.lock().unwrap();
+        Ok(kept.get(project).cloned().unwrap_or_default())
+    }
+}
+
+impl Computer {
+    fn check_keychain(&self) -> Result<(), Error> {
+        if self.no_keychain {
+            return Err(Error::KeyUnavailable {
+                reason: "no keychain".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
 fn services(computer: &Arc<Computer>) -> Services {
     Services {
         catalog: computer.clone(),
@@ -530,6 +565,7 @@ fn services(computer: &Arc<Computer>) -> Services {
         summarizer: computer.clone(),
         preferences: computer.clone(),
         history: computer.clone(),
+        decisions: computer.clone(),
     }
 }
 

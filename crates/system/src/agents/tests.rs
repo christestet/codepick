@@ -80,9 +80,15 @@ fn every_agent_tells_the_same_story() {
             asks: vec![TALK.ask.into()],
             turns: 1,
             reply: TALK.reply.into(),
-            files: vec![TALK.file.into()],
+            files: match adapter.agent.id {
+                // Not to be seen in its journal.
+                "freehand" => vec![],
+                _ => vec![TALK.file.into()],
+            },
             commits: vec![],
             question: true,
+            asking: Some(TALK.reply.into()),
+            decisions: vec![],
             permission: false,
         };
         assert_eq!(sessions, std::slice::from_ref(&expected));
@@ -128,7 +134,7 @@ fn every_agent_can_say_that_it_asks_for_permission() {
     let event = |kind: &str| json!({"type": kind, "data": {"id": "per_1", "sessionID": TALK.id}});
     // When the conversation ends, see `TALK`.
     let end = 1_767_348_300;
-    for adapter in ADAPTERS {
+    for adapter in ADAPTERS.iter().filter(|adapter| adapter.signal.is_some()) {
         let agent = adapter.agent.id;
         let (asks, answered, other) = match agent {
             "opencode" => (
@@ -205,13 +211,15 @@ fn an_agent_can_be_left_out_or_moved() {
     let home = Home::new();
     let moved = home.0.path().join("moved");
     let choices = Choices::default();
-    let transcripts = AgentTranscripts::at(None, None, choices.clone(), |_| Some(moved.clone()));
+    let transcripts = AgentTranscripts::at(None, None, choices.clone(), |adapter| {
+        Some(moved.join(adapter.agent.id))
+    });
     let count = || {
         let history = transcripts.history(Path::new(TALK.folder), 20);
         history.sessions.len()
     };
     for adapter in ADAPTERS {
-        (adapter.sample)(&moved.join(adapter.store), &TALK);
+        (adapter.sample)(&moved.join(adapter.agent.id).join(adapter.store), &TALK);
     }
     assert_eq!(count(), ADAPTERS.len());
     // Counts at once, without a new start.

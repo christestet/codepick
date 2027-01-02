@@ -11,7 +11,7 @@ use crate::git::Commit;
 use crate::notices::Claim;
 use crate::resume::Continuation;
 use crate::{
-    Agent, Change, Editor, Error, Memo, Project, ProjectState, Session, Settings, Summary,
+    Agent, Change, Decision, Editor, Error, Memo, Project, ProjectState, Session, Settings, Summary,
 };
 
 /// Where the project list comes from.
@@ -105,6 +105,15 @@ pub struct Note {
     pub understood: Option<String>,
     pub summary: Option<Summary>,
     pub memo: Memo,
+}
+
+/// Keeps what the user decided when agents deleted their transcripts. It is made of
+/// conversations, so an implementation stores it unreadable for others or not at all.
+pub trait DecisionLog: Send + Sync {
+    /// Those already there stay as they are.
+    fn keep(&self, project: &Path, decisions: &[Decision]) -> Result<(), Error>;
+    /// Newest first.
+    fn read(&self, project: &Path) -> Result<Vec<Decision>, Error>;
 }
 
 /// What the user chose.

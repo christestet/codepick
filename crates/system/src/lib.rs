@@ -11,6 +11,8 @@ mod autostart;
 #[path = "autostart_windows.rs"]
 mod autostart;
 mod catalog;
+#[cfg(feature = "desktop")]
+mod decisions;
 mod desktop_keys;
 mod discovery;
 mod editors;
@@ -37,6 +39,8 @@ use codepick_core::Services;
 pub use agents::{AgentTranscripts, agents};
 pub use autostart::IN_BACKGROUND;
 pub use catalog::ProjectCatalog;
+#[cfg(feature = "desktop")]
+pub use decisions::EncryptedDecisions;
 pub use editors::{ProgramLauncher, place_of as place_of_editor};
 pub use git::GitInspector;
 pub use instance::{Call, Claim, Instance, claim, is_running, tell_running};
@@ -66,5 +70,31 @@ pub fn services() -> Services {
         summarizer: Arc::new(AgentSummarizer::new(choices)),
         preferences,
         history: Arc::new(EditorContext),
+        #[cfg(feature = "desktop")]
+        decisions: Arc::new(EncryptedDecisions::new()),
+        #[cfg(not(feature = "desktop"))]
+        decisions: Arc::new(NoDecisions),
+    }
+}
+
+/// For programs without a window, which neither keep nor show any.
+#[cfg(not(feature = "desktop"))]
+struct NoDecisions;
+
+#[cfg(not(feature = "desktop"))]
+impl codepick_core::DecisionLog for NoDecisions {
+    fn keep(
+        &self,
+        _: &std::path::Path,
+        _: &[codepick_core::Decision],
+    ) -> Result<(), codepick_core::Error> {
+        Ok(())
+    }
+
+    fn read(
+        &self,
+        _: &std::path::Path,
+    ) -> Result<Vec<codepick_core::Decision>, codepick_core::Error> {
+        Ok(Vec::new())
     }
 }

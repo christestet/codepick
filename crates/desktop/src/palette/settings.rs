@@ -187,6 +187,13 @@ impl SettingsView {
         });
         rows.push(Row {
             heading: None,
+            title: wording::texts().keep_decisions.into(),
+            hint: wording::texts().keep_decisions_hint.into(),
+            choices: switch(settings.keep_decisions, Change::KeepDecisions),
+            takes_keys: false,
+        });
+        rows.push(Row {
+            heading: None,
             title: wording::texts().terminal.into(),
             hint: wording::texts().terminal_hint.into(),
             choices: one_of(

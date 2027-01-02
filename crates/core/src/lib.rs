@@ -6,6 +6,7 @@
 //! sentences; the wording belongs to the front end.
 
 pub mod briefing;
+pub mod decision;
 pub mod editor;
 pub mod error;
 pub mod git;
@@ -21,17 +22,18 @@ pub mod settings;
 pub mod state;
 
 pub use briefing::{Briefing, Facts, Summary};
+pub use decision::Decision;
 pub use editor::{Editor, Opener};
 pub use error::Error;
 pub use memo::Memo;
 pub use notices::{About, Claim, News, Notice};
 pub use ports::{
-    Catalog, EditorHistory, History, Inspector, Latest, Launcher, Listing, Note, Notebook, Notes,
-    OpenIn, Options, Preferences, Searched, Summarizer, Terminal, Transcripts,
+    Catalog, DecisionLog, EditorHistory, History, Inspector, Latest, Launcher, Listing, Note,
+    Notebook, Notes, OpenIn, Options, Preferences, Searched, Summarizer, Terminal, Transcripts,
 };
 pub use project::{Kind, Project, Section};
 pub use resume::Continuation;
-pub use services::Services;
+pub use services::{Decisions, Services};
 pub use session::{Agent, Session};
 pub use settings::{Change, Settings};
 pub use state::{Level, ProjectState};
