@@ -12,7 +12,7 @@
 ![Platform: Linux, macOS, Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-5b5bd6)
 ![Languages: English, German](https://img.shields.io/badge/languages-en%20%7C%20de-5b5bd6)
 
-<img src="docs/images/demo.gif" alt="Searching a project, reading its briefing and browsing past agent sessions" width="820">
+<img src="docs/images/demo.gif" alt="Searching a project, reading its briefing, past agent sessions and decisions" width="640">
 
 </div>
 

@@ -108,6 +108,57 @@ fn pictures() {
             image.save(format!("{folder}/{view}-{name}.png")).unwrap();
         }
     }
+
+    // The film in the README: each step with its seconds. `make pictures` puts them together.
+    let english = Change::Language(Some("en".to_owned()));
+    cx.update(|cx| settings.update(cx, |settings, cx| settings.change(english, cx)));
+    let folder = format!("{folder}/demo");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut list = String::new();
+    for (number, (step, seconds)) in [
+        ("", 2.2),
+        ("s", 0.3),
+        ("si", 0.3),
+        ("sig", 1.2),
+        ("briefing", 4.0),
+        ("sessions", 3.0),
+        ("decisions", 3.5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        window
+            .update(&mut cx, |palette, window, cx| {
+                palette.close_page(window, cx);
+                let project = palette.selected();
+                match step {
+                    "briefing" => palette.show_briefing(project.unwrap(), window, cx),
+                    "sessions" => palette.show_sessions(project.unwrap(), window, cx),
+                    "decisions" => palette.show_decisions(project.unwrap(), window, cx),
+                    typed => {
+                        palette
+                            .search
+                            .update(cx, |search, cx| search.set_value(typed, window, cx));
+                        // Only real typing starts a search.
+                        palette.find(None, cx);
+                    }
+                }
+            })
+            .unwrap();
+        cx.run_until_parked();
+        if step.is_empty() {
+            window
+                .update(&mut cx, |palette, _, cx| palette.select(0, cx))
+                .unwrap();
+            cx.run_until_parked();
+        }
+        let image = cx.capture_screenshot(window.into()).unwrap();
+        image.save(format!("{folder}/{number}.png")).unwrap();
+        list += &format!("file '{number}.png'\nduration {seconds}\n");
+    }
+    // ffmpeg takes the duration of the last picture only if another one follows.
+    list += "file '6.png'\n";
+    std::fs::write(format!("{folder}/list"), list).unwrap();
 }
 
 /// The whole macOS platform insists on the main thread, which tests do not run on.

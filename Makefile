@@ -36,13 +36,17 @@ check-backend:
 check-docs:
 	python3 site/check-facts.py
 
-# The pictures in the documentation, drawn from the window as it is now.
+# The pictures in the documentation and the film in the README, drawn from the window as it is
+# now; needs ffmpeg.
 pictures:
 	cargo test --locked -p codepick-desktop pictures -- --ignored
 	for view in palette briefing sessions decisions settings; do \
 	  cp target/pictures/$$view-light.png target/pictures/$$view-dark.png \
 	    target/pictures/$$view-german.png docs/images/ || exit 1; \
 	done
+	ffmpeg -loglevel error -y -f concat -i target/pictures/demo/list -vf \
+	  'fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle' \
+	  docs/images/demo.gif
 
 # Linux packages (deb, rpm and Arch) in target/packages; needs only Docker.
 packages:

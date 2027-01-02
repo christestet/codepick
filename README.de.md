@@ -8,7 +8,7 @@
 
 [English](README.md) · [Dokumentation](https://christestet.github.io/codepick/index.de.html) · [Roadmap](ROADMAP.md) · [Aufbau](ARCHITECTURE.md) · [Änderungen](CHANGELOG.md)
 
-<img src="docs/images/demo.gif" alt="Ein Projekt suchen, sein Briefing lesen und vergangene Agenten-Sitzungen ansehen" width="820">
+<img src="docs/images/demo.gif" alt="Ein Projekt suchen, sein Briefing, vergangene Agenten-Sitzungen und Entscheidungen ansehen" width="640">
 
 </div>
 

@@ -33,7 +33,8 @@ while you write:
 
 `make check-docs` compares the keys and the quoted texts of the window in the guide and the READMEs with the code.
 GitHub does the same, also when only the code changes. So put “…” around texts of the window
-only. After a change of the layout, `make pictures` draws the pictures anew (macOS).
+only. After a change of the layout, `make pictures` draws the pictures
+and the film anew (macOS, with ffmpeg).
 
 ## Commits and versions
 
