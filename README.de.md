@@ -82,22 +82,31 @@ Editoren, Terminal, Suchordner, Kürzel und Benachrichtigungen stehen in den Ein
 
 ## Installation
 
-Codepick ist in Rust geschrieben. Selbst bauen:
+Unter Linux und auf Macs mit Apple-Chip, ohne Root:
 
-    cargo install --path crates/desktop
+    curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh
 
-Unter macOS baut `make app` ein richtiges `Codepick.app` mit Icon und Benachrichtigungen.
-Unter Windows braucht das die C++-Buildtools von Visual Studio. Einen Installer gibt es noch nicht.
+Dieselbe Zeile aktualisiert. Entfernen, wobei Notizen, Einstellungen und Entscheidungen bleiben:
 
-Linux-Pakete (deb, rpm, Arch) bauen in Docker, für den Prozessor dieses Rechners:
+    curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh -s -- --uninstall
 
-    make packages
+Oder von der [Release-Seite](https://github.com/christestet/codepick/releases/latest) laden:
 
-| System | Installieren |
-|---|---|
-| Debian, Ubuntu | `sudo apt install ./target/packages/codepick-desktop_*_amd64.deb` |
-| Fedora | `sudo dnf install ./target/packages/codepick-desktop-*.x86_64.rpm` |
-| Arch, CachyOS | `sudo pacman -U target/packages/codepick-desktop-*-x86_64.pkg.tar.zst` |
+| System | Datei | Installieren |
+|---|---|---|
+| Debian, Ubuntu | `.deb` | `sudo apt install ./codepick-desktop_*.deb` |
+| Fedora | `.rpm` | `sudo dnf install ./codepick-desktop-*.rpm` |
+| Arch, CachyOS | `.pkg.tar.zst` | `sudo pacman -U codepick-desktop-*.pkg.tar.zst` |
+| macOS | `.dmg` | Codepick in „Programme“ ziehen, dann unter „Datenschutz & Sicherheit“ erlauben |
+| Windows 11 | `.zip` | entpacken und `codepick-desktop.exe` starten; einen Installer gibt es noch nicht |
+
+Die App ist nicht mit einem bezahlten Zertifikat signiert. Deshalb warnen macOS und Windows bei
+einer Datei aus dem Browser. Windows braucht eventuell noch die
+[Visual-C++-Laufzeit](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
+
+Selbst bauen, mit Rust: `cargo install --path crates/desktop`, `make app` für ein `Codepick.app`
+oder `make packages` für die Linux-Pakete. Was jedes System dafür braucht, steht in
+[docs/desktop.md](docs/desktop.md#setup) (Englisch).
 
 Danach **Codepick** starten, **Strg+Komma** drücken und unter „Tastenkürzel“ ein systemweites
 Kürzel setzen. Unter Linux außerhalb von GNOME eine Taste mit `codepick-desktop` belegen.
@@ -135,8 +144,7 @@ Alle Kürzel lassen sich ändern. Den Rest erklärt die [Anleitung](docs/guide.d
 
 ## Roadmap
 
-Die nächsten großen Schritte sind **Pakete bei jeder Veröffentlichung** und **Windows**.
-Der Kern kennt weder Fenster noch Rechner, das ist die Grundlage dafür. Mehr in
+Der nächste große Schritt ist **ein Installer für Windows**. Mehr in
 [ROADMAP.md](ROADMAP.md) (Englisch).
 
 ## Mitmachen

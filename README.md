@@ -84,22 +84,31 @@ editors, terminal, search folders, shortcuts and notifications are all in the se
 
 ## Installation
 
-Codepick is written in Rust. Build it yourself:
+On Linux and on Macs with Apple silicon, without root:
 
-    cargo install --path crates/desktop
+    curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh
 
-On macOS, `make app` builds a proper `Codepick.app` with icon and notifications.
-On Windows, this needs the C++ build tools of Visual Studio. There is no installer yet.
+The same line updates it. To remove it, which keeps notes, settings and decisions:
 
-Linux packages (deb, rpm, Arch) build in Docker, for the processor of this computer:
+    curl -fsSL https://github.com/christestet/codepick/releases/latest/download/install.sh | sh -s -- --uninstall
 
-    make packages
+Or download it from the [releases](https://github.com/christestet/codepick/releases/latest):
 
-| System | Install |
-|---|---|
-| Debian, Ubuntu | `sudo apt install ./target/packages/codepick-desktop_*_amd64.deb` |
-| Fedora | `sudo dnf install ./target/packages/codepick-desktop-*.x86_64.rpm` |
-| Arch, CachyOS | `sudo pacman -U target/packages/codepick-desktop-*-x86_64.pkg.tar.zst` |
+| System | File | Install |
+|---|---|---|
+| Debian, Ubuntu | `.deb` | `sudo apt install ./codepick-desktop_*.deb` |
+| Fedora | `.rpm` | `sudo dnf install ./codepick-desktop-*.rpm` |
+| Arch, CachyOS | `.pkg.tar.zst` | `sudo pacman -U codepick-desktop-*.pkg.tar.zst` |
+| macOS | `.dmg` | drag Codepick into Applications, then allow it under Privacy & Security |
+| Windows 11 | `.zip` | unpack it and start `codepick-desktop.exe`; there is no installer yet |
+
+The app is not signed with a paid certificate. That is why macOS and Windows warn about a file
+from the browser. Windows may also need the
+[Visual C++ runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
+
+To build it yourself, with Rust: `cargo install --path crates/desktop`, `make app` for a
+`Codepick.app`, or `make packages` for the Linux packages. What each system needs for that is in
+[docs/desktop.md](docs/desktop.md#setup).
 
 Then start **Codepick**, press **Ctrl+comma** and set a system-wide shortcut under
 “Shortcuts”. On Linux outside GNOME, bind a key to `codepick-desktop` in your desktop.
@@ -136,7 +145,7 @@ All shortcuts can be changed. The [guide](docs/guide.md) covers the rest.
 
 ## Roadmap
 
-The next big steps are **packages on every release** and **an installer for Windows**.
+The next big step is **an installer for Windows**.
 See [ROADMAP.md](ROADMAP.md).
 
 ## Contributing

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Packs Codepick.app into a disk image, for the processor of this Mac.
-# Usage: packaging/desktop/dmg.sh      the result is in target/packages
+# and into an archive for install.sh.
+# Usage: packaging/desktop/dmg.sh      the results are in target/packages
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 version=$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -1)
@@ -23,4 +24,7 @@ hdiutil attach -quiet -readonly -nobrowse -mountpoint "$work/mounted" "$image"
 mounted=yes
 codesign --verify --strict "$work/mounted/Codepick.app"
 [ "$("$work/mounted/Codepick.app/Contents/MacOS/codepick-desktop" --version)" = "Codepick $version" ]
+archive=target/packages/codepick-macos-$(uname -m).tar.gz
+COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work/image" Codepick.app
 echo "$image"
+echo "$archive"

@@ -29,5 +29,8 @@ chmod 755 "$STAGE"
 # Only those of before, whatever else is in the folder.
 rm -f /out/codepick-desktop[-_]*.{deb,rpm,pkg.tar.zst}
 for kind in deb rpm archlinux; do nfpm package -f $files/nfpm.yaml -p $kind -t /out/; done
-chown "$OWNER" /out/codepick-desktop[-_]*
+# The same without a package manager, for install.sh.
+name=codepick-linux-$(uname -m)
+tar -czf "/out/$name.tar.gz" --owner=0 --group=0 --transform "s,^usr,$name," -C "$STAGE" usr
+chown "$OWNER" /out/codepick-desktop[-_]* "/out/$name.tar.gz"
 ls -l /out

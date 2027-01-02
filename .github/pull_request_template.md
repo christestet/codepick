@@ -3,5 +3,5 @@
 ## Checked
 
 - [ ] `make check` passes
-- [ ] New texts are translated (`make po-update`)
+- [ ] New texts are translated (`wording/german.rs`)
 - [ ] Guide updated if behaviour changed

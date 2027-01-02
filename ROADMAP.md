@@ -9,10 +9,11 @@ built with GPUI. See the [changelog](CHANGELOG.md) for what is there.
 
 ## Next
 
-- [ ] Publish packages (deb, rpm, Arch) and the macOS disk image on every release
-- [ ] A release pipeline for both platforms in GitHub Actions
+- [x] Packages (deb, rpm, Arch), the macOS disk image and a Windows archive on every release
+- [x] A release pipeline for all platforms in GitHub Actions
 - [ ] Summaries for more agents; transcripts are one file each in `crates/system/src/agents/`
-- [ ] Builds for ARM Linux, and a package in the AUR
+- [x] Builds for ARM Linux
+- [ ] A package in the AUR
 
 ### Windows
 

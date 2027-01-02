@@ -269,11 +269,23 @@ A summary goes on if the user leaves its page or closes the window, but not afte
 
 ## Packages
 
-The packages are named `codepick-desktop` and have the desktop entry "Codepick Preview". They also bring [`codepick`](cli.md), so they replace the packages of the GTK app, which had a program of that name. Everything is in `packaging/desktop/`, apart from `packaging/macos.sh`, and is built for the processor of the computer that builds it. Nothing is published: `build.yml`, which makes the releases, does not know them.
+The packages are named `codepick-desktop` and have the desktop entry "Codepick Preview". They also bring [`codepick`](cli.md), so they replace the packages of the GTK app, which had a program of that name. Everything is in `packaging/desktop/`, apart from `packaging/macos.sh`, and is built for the processor of the computer that builds it.
 
 - **Linux**: `build.sh` builds in Debian 12, so that the program also runs on newer systems, and `package.sh` packs. `try.sh fedora:latest` installs the package in a fresh system, without what it only recommends, and opens the window there. Wayland and Vulkan are loaded while running, so `ldd` does not name them: `nfpm.yaml` has to.
-- **macOS**: `dmg.sh` puts `Codepick.app` into a disk image. The app is signed without a certificate, so other Macs refuse it until the user allows it in the system settings under Privacy & Security. Passing it on properly needs an Apple developer account: a "Developer ID Application" certificate, signing with `--options runtime --timestamp`, and `notarytool`.
+- **macOS**: `dmg.sh` puts `Codepick.app` into a disk image. The app is signed without a certificate, so other Macs refuse a download from the browser until the user allows it in the system settings under Privacy & Security. Passing it on properly needs an Apple developer account: a "Developer ID Application" certificate, signing with `--options runtime --timestamp`, and `notarytool`.
+- **Windows**: `packaging/windows.sh` packs both programs into a zip file.
+- **Without a package manager**: `packaging/install.sh` puts Codepick into the home folder on Linux and macOS, updates and removes it. It takes the `.tar.gz` files that the scripts above make along. `packaging/try-install.sh` tries all of that in an empty home folder. What `curl` loads gets no mark from macOS, so the app opens without a question.
 - **Licenses**: `notices.py` collects those of all libraries that are linked in. A library without one stops the build.
+
+**On GitHub**, `packages.yml` builds and tries all of them for each pull request. They hang on the run as artifacts for two weeks.
+
+**A release**
+
+1. Set the version in `Cargo.toml` and build once, so that `Cargo.lock` has it too. Turn “Unreleased” in `CHANGELOG.md` into `## X.Y.Z (date)`.
+2. When that is on `main` and green, `git tag -a vX.Y.Z -m "Codepick X.Y.Z"` and `git push origin vX.Y.Z`.
+3. `release.yml` builds everything and publishes it with `install.sh`, `SHA256SUMS` and that part of the changelog. It stops if tag, version and changelog do not agree.
+
+Started by hand, `release.yml` builds without publishing.
 
 ## What costs time and memory
 
@@ -283,7 +295,7 @@ The packages are named `codepick-desktop` and have the desktop entry "Codepick P
 
 ## Still missing compared to the GTK app
 
-Leaving out editors, and released packages.
+Leaving out editors.
 
 ## Windows
 
