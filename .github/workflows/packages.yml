@@ -29,7 +29,7 @@ jobs:
           name: linux-${{ matrix.processor }}
           path: |
             target/packages/codepick-desktop*
-            target/packages/codepick-linux-*.tar.gz
+            target/packages/codepick-linux-*
           if-no-files-found: error
           retention-days: 14
   macos:
@@ -48,7 +48,7 @@ jobs:
           name: macos-arm64
           path: |
             target/packages/Codepick-*.dmg
-            target/packages/codepick-macos-*.tar.gz
+            target/packages/codepick-macos-*
           if-no-files-found: error
           retention-days: 14
   windows:
@@ -64,6 +64,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-x86_64
-          path: target/packages/codepick-windows-*.zip
+          path: target/packages/codepick-windows-*
           if-no-files-found: error
           retention-days: 14

@@ -915,7 +915,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "codepick-cli"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "codepick-core",
  "codepick-system",
@@ -927,7 +927,7 @@ dependencies = [
 
 [[package]]
 name = "codepick-core"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "codepick-desktop"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "codepick-core",
@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "codepick-system"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "apple-native-keyring-store",
  "codepick-core",

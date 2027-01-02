@@ -1,35 +1,17 @@
 #!/usr/bin/env python3
-"""Prints every library that is linked into codepick-desktop, with its license.
+"""Prints every library that is linked into the programs, with its license.
 
 Usage: notices.py TARGET, such as aarch64-apple-darwin"""
-import json
-import subprocess
 import sys
 from pathlib import Path
 
-command = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", sys.argv[1]]
-data = json.loads(subprocess.run(command, check=True, capture_output=True, text=True).stdout)
-packages = {package["id"]: package for package in data["packages"]}
-nodes = {node["id"]: node for node in data["resolve"]["nodes"]}
+from linked import linked
 
 # Some bring the sources of another project, whose license is not at their top.
 BROUGHT = {"libsqlite3-sys": ["sqlcipher/LICENSE"], "openssl-src": ["openssl/LICENSE.txt"]}
 
-# Only what ends up in the program, not what builds or tests it.
-linked, waiting = set(), [i for i, p in packages.items() if p["name"] == "codepick-desktop"]
-while waiting:
-    current = waiting.pop()
-    if current in linked:
-        continue
-    linked.add(current)
-    for dependency in nodes[current]["deps"]:
-        if any(kind["kind"] is None for kind in dependency["dep_kinds"]):
-            waiting.append(dependency["pkg"])
-        # A build dependency by its kind, but it is what gets linked.
-        elif packages[dependency["pkg"]]["name"] == "openssl-src":
-            waiting.append(dependency["pkg"])
-
-libraries = [packages[i] for i in linked if packages[i]["source"]]
+packages, _ = linked(sys.argv[1])
+libraries = [package for package in packages.values() if package["source"]]
 print("Codepick contains the following projects.")
 for library in sorted(libraries, key=lambda library: (library["name"], library["version"])):
     if not (library["license"] or library["license_file"]):
