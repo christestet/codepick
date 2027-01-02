@@ -44,8 +44,17 @@ fn pictures() {
         cx.run_until_parked();
         cx.update(|cx| Theme::install(appearance, cx));
         for view in [
-            "palette", "menu", "sessions", "briefing", "facts", "settings", "sending", "note",
-            "openers", "command",
+            "palette",
+            "menu",
+            "sessions",
+            "decisions",
+            "briefing",
+            "facts",
+            "settings",
+            "sending",
+            "note",
+            "openers",
+            "command",
         ] {
             window
                 .update(&mut cx, |palette, window, cx| {
@@ -64,6 +73,9 @@ fn pictures() {
                         "menu" => palette.show_actions(window, cx),
                         "sessions" => {
                             palette.show_sessions(palette.selected().unwrap(), window, cx)
+                        }
+                        "decisions" => {
+                            palette.show_decisions(palette.selected().unwrap(), window, cx)
                         }
                         "command" => palette.name_opener_of_selected(window, cx),
                         "openers" => palette.choose_opener(window, cx),
@@ -240,13 +252,16 @@ fn talks() -> Vec<Session> {
         system to sleep?",
     );
     first.asked("Keep the pause short on the first try");
-    first.question = true;
+    first.replied(
+        "The first attempt now comes after one second.\n\nShould the longest pause stay at a \
+         minute, or may it grow to five when the server is down for long?",
+    );
     first.title = "Reconnect after sleep".to_owned();
     first.files = ["src/socket.rs", "src/retry.rs", "tests/sleep.rs"]
         .map(str::to_owned)
         .into();
     vec![
-        first,
+        first.finish().unwrap(),
         session("2", 80_000, "Show the signal strength as bars", "Shown."),
         session(
             "3",

@@ -227,6 +227,11 @@ impl Palette {
                     .child(Command::new(wording::texts().understood, Understood))
                     .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
                     .child(Command::new(wording::texts().back, Dismiss)),
+                Some(PageView::Decisions(_)) => footer
+                    .child(Command::new(wording::texts().briefing, ShowBriefing))
+                    .child(Command::new(wording::texts().sessions, ShowSessions))
+                    .child(div().w(px(1.)).h(px(18.)).bg(theme.line))
+                    .child(Command::new(wording::texts().back, Dismiss)),
                 Some(PageView::Settings(view)) => footer
                     .when(view.read(cx).can_change_keys(cx), |footer| {
                         footer.child(Command::new(wording::texts().change_keys, ChangeKeys))
@@ -327,6 +332,11 @@ impl Render for Palette {
                     this.show_sessions(project, window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &ShowDecisions, window, cx| {
+                if let Some(project) = this.subject() {
+                    this.show_decisions(project, window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &ShowBriefing, window, cx| {
                 if let Some(project) = this.subject() {
                     this.show_briefing(project, window, cx);
@@ -369,6 +379,7 @@ impl Render for Palette {
             .map(|root| match self.page.as_ref().map(|page| &page.view) {
                 Some(PageView::Sessions(view)) => root.child(view.clone()),
                 Some(PageView::Briefing(view)) => root.child(view.clone()),
+                Some(PageView::Decisions(view)) => root.child(view.clone()),
                 Some(PageView::Settings(view)) => root.child(view.clone()),
                 Some(PageView::Note(view)) => root.child(view.clone()),
                 Some(PageView::Command(view)) => root.child(view.clone()),

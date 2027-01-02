@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codepick_core::search::{Candidate, search};
 use codepick_core::{
-    Agent, Briefing, Error, Facts, History, Memo, News, Note, OpenIn, Opener, Project,
+    Agent, Briefing, Decisions, Error, Facts, History, Memo, News, Note, OpenIn, Opener, Project,
     ProjectState, Services, Session, Summary, briefing, notices,
 };
 use futures::StreamExt;
@@ -211,13 +211,21 @@ impl ProjectStore {
         let services = self.services.clone();
         cx.background_spawn(async move {
             let settings = services.preferences.settings();
-            if !settings.notify {
+            if !settings.notify && !settings.keep_decisions {
                 return News::default();
             }
             let operation = Operation::start("look for news");
             let (facts, problems) = operation.run(|| facts(&services));
             for problem in problems {
                 operation.failed(problem);
+            }
+            // Before the agents delete them. The page says so if that fails, as it does then too.
+            if let Err(error) = operation.run(|| services.keep_decisions(&facts)) {
+                operation.failed(error);
+            }
+            if !settings.notify {
+                operation.finish(Ok(())).ok();
+                return News::default();
             }
             let now = unix_now();
             let told = operation.run(|| {
@@ -392,6 +400,20 @@ impl ProjectStore {
             // Every failure was logged above.
             operation.finish(Ok(())).ok();
             (sessions, failures)
+        })
+    }
+
+    /// What was decided in a project and what is open, and what could not be read or kept.
+    pub fn decisions(&self, project: Arc<Project>, cx: &App) -> Task<(Decisions, Vec<Failure>)> {
+        let operation = Operation::start("decisions").on(project.path.display());
+        let services = self.services.clone();
+        cx.background_spawn(async move {
+            let (decisions, problems) = operation.run(|| services.decisions(&project, unix_now()));
+            let failures = problems.into_iter();
+            let failures = failures.map(|error| operation.failed(error)).collect();
+            // Every failure was logged above.
+            operation.finish(Ok(())).ok();
+            (decisions, failures)
         })
     }
 

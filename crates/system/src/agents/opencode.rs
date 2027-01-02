@@ -20,7 +20,7 @@ pub static ADAPTER: Adapter = Adapter {
     variable: "XDG_DATA_HOME",
     below_home: ".local/share",
     summarize: None,
-    signal,
+    signal: Some(signal),
     store: "opencode/opencode.db",
     open: |store| Ok(Box::new(OpenCode::open(store)?)),
     #[cfg(test)]
@@ -106,7 +106,7 @@ impl OpenCode {
             Depth::End => 40,
             Depth::Whole => 20_000,
         };
-        let mut session = Session::new(&ADAPTER.agent, &row.id, row.at);
+        let mut session = Session::new(&ADAPTER.agent, &row.id, row.started);
         session.title.clone_from(&row.title);
         session.started = row.started;
         let mut messages = self.database.prepare_cached(MESSAGES)?;
@@ -115,10 +115,12 @@ impl OpenCode {
             let (kind, data): (String, String) = (line.get(0)?, line.get(1)?);
             match serde_json::from_str::<Value>(&data) {
                 Ok(data) if kind == "user" => {
+                    spoke(&mut session, &data["time"]["created"]);
                     tally.count("requests", data["text"].is_string());
                     session.asked(text(&data, "/text"));
                 }
                 Ok(data) => {
+                    spoke(&mut session, &data["time"]["created"]);
                     tally.count(
                         "answers",
                         is_message(&data["content"], &["tool", "reasoning"]),
@@ -128,6 +130,7 @@ impl OpenCode {
                 Err(error) => tracing::debug!(id = row.id, %error, "message skipped"),
             }
         }
+        session.spoke_at(row.at);
         if session.reply.is_empty() {
             self.older_reply(&mut session, tally)?;
         }
@@ -155,20 +158,46 @@ impl OpenCode {
     }
 }
 
+/// Its times are in milliseconds.
+fn spoke(session: &mut Session, time: &Value) {
+    if let Some(at) = time.as_i64() {
+        session.spoke_at(at / 1000);
+    }
+}
+
 fn answer(session: &mut Session, data: &Value, project: &Path) {
     for file in blocks(&data["snapshot"]["files"]).filter_map(Value::as_str) {
         session.edited(file, project);
     }
     let content = &data["content"];
     session.replied(&message(content));
+    for tool in blocks(content).filter(|block| is_question(block)) {
+        // The answers are in the order of the questions, and each can be several.
+        let answers = blocks(&tool["state"]["metadata"]["answers"]);
+        for (question, answer) in blocks(&tool["state"]["input"]["questions"]).zip(answers) {
+            spoke(session, &tool["time"]["completed"]);
+            let answer: Vec<_> = blocks(answer).filter_map(Value::as_str).collect();
+            session.decided(text(question, "/question"), &answer.join(", "));
+        }
+    }
     // A tool after the text means that it went on.
     let last = blocks(content)
         .filter(|block| matches!(text(block, "/type"), "text" | "tool"))
         .last();
     if let Some(tool) = last.filter(|block| text(block, "/type") == "tool") {
         let open = !matches!(text(tool, "/state/status"), "completed" | "error");
-        session.used_tool(open && QUESTIONS.contains(&text(tool, "/name")));
+        let asks = open && is_question(tool);
+        session.used_tool(asks);
+        if asks {
+            let questions = blocks(&tool["state"]["input"]["questions"]);
+            let questions: Vec<_> = questions.map(|one| text(one, "/question")).collect();
+            session.asking = Some(questions.join("\n")).filter(|all| !all.is_empty());
+        }
     }
+}
+
+fn is_question(block: &Value) -> bool {
+    text(block, "/type") == "tool" && QUESTIONS.contains(&text(block, "/name"))
 }
 
 impl Reader for OpenCode {
@@ -249,6 +278,29 @@ mod tests {
         assert!(home.history(TALK.folder).0[0].question);
         say(&database, &TALK, 3, "assistant", &tool("completed"));
         assert!(!home.history(TALK.folder).0[0].question);
+    }
+
+    #[test]
+    fn answers_to_questions_put_with_a_tool_are_decisions() {
+        let home = Home::new();
+        let database = create(&home.store(&ADAPTER), &TALK);
+        let input = json!({"questions": [{"question": "JSON or SQLite?"}, {"question": "Name?"}]});
+        let tool = |state: Value| {
+            json!({"time": {"created": START + 60_000}, "content": [{"type": "tool",
+                "name": "question", "state": state, "time": {"completed": START + 120_000}}]})
+        };
+        let open = tool(json!({"status": "running", "input": input}));
+        say(&database, &TALK, 2, "assistant", &open);
+        let session = home.history(TALK.folder).0.remove(0);
+        assert_eq!(session.asking.as_deref(), Some("JSON or SQLite?\nName?"));
+        let answers = json!({"answers": [["SQLite", "encrypted"], []]});
+        let done = json!({"status": "completed", "input": input, "metadata": answers});
+        say(&database, &TALK, 3, "assistant", &tool(done));
+        let session = home.history(TALK.folder).0.remove(0);
+        assert_eq!(session.decisions.len(), 1);
+        assert_eq!(session.decisions[0].answer, "SQLite, encrypted");
+        assert_eq!(session.decisions[0].at, START / 1000 + 120);
+        assert_eq!(session.at, START / 1000 + 300);
     }
 
     #[test]

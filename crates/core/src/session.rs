@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::decision::{Decision, closing_question};
 use crate::git::Commit;
 
 /// A coding agent that runs in a terminal. The known ones are listed by `codepick-system`;
@@ -17,6 +18,8 @@ pub struct Agent {
 
 /// How many requests, files and commits one session keeps.
 const KEEP: usize = 60;
+/// Decisions are what remains of a session, so there is room for those of a long one.
+const DECISIONS: usize = 500;
 /// A question nobody answered for two weeks is not waiting any more.
 const FORGOTTEN: i64 = 14 * 24 * 3600;
 /// Work is often committed shortly after the last answer.
@@ -44,6 +47,10 @@ pub struct Session {
     pub commits: Vec<String>,
     /// The agent handed the turn back with a question.
     pub question: bool,
+    /// What it asked, as long as that is open. A tool may ask without saying what.
+    pub asking: Option<String>,
+    /// What the user decided when asked, oldest first.
+    pub decisions: Vec<Decision>,
     /// It asked for permission to use a tool and did not go on since, see
     /// [`Session::asked_permission`].
     pub permission: bool,
@@ -63,6 +70,8 @@ impl Session {
             files: Vec::new(),
             commits: Vec::new(),
             question: false,
+            asking: None,
+            decisions: Vec::new(),
             permission: false,
         }
     }
@@ -84,6 +93,9 @@ impl Session {
             return;
         }
         self.question = false;
+        if let Some(question) = self.asking.take() {
+            self.decided(&question, text);
+        }
         self.turns += 1;
         if self.asks.len() < KEEP {
             self.asks.push(clip(text, 1200));
@@ -94,17 +106,28 @@ impl Session {
         if let Some(last) = text.trim().lines().last() {
             self.reply = clip(text.trim(), 4000);
             self.question = last.contains('?');
+            self.asking = closing_question(text);
+        }
+    }
+
+    /// The user answered a question, at the time something was last said.
+    pub fn decided(&mut self, question: &str, answer: &str) {
+        if self.decisions.len() < DECISIONS {
+            self.decisions
+                .extend(Decision::new(question, answer, self.at));
         }
     }
 
     /// The agent went on with a tool; some tools put a question to the user.
     pub fn used_tool(&mut self, asks: bool) {
         self.question = asks;
+        self.asking = None;
     }
 
     /// A tool gave its result, so a question put with it is answered.
     pub fn tool_finished(&mut self) {
         self.question = false;
+        self.asking = None;
     }
 
     /// The agent said at this time that it needs permission to use a tool. Transcripts do not
@@ -133,6 +156,11 @@ impl Session {
         self.title = clip(&one_line(&self.title), 120);
         if self.started == 0 {
             self.started = self.at;
+        }
+        for decision in &mut self.decisions {
+            self.agent.id.clone_into(&mut decision.agent);
+            decision.session.clone_from(&self.id);
+            decision.topic.clone_from(&self.title);
         }
         Some(self)
     }
@@ -220,6 +248,37 @@ mod tests {
         assert!(!s.waits(100));
         s.replied("Why? Because.\nDone.");
         assert!(!s.waits(100));
+    }
+
+    #[test]
+    fn an_answer_to_a_question_is_a_decision() {
+        let mut s = session();
+        s.asked("Build search");
+        s.replied("Done.\n\nRank by name or by date?");
+        assert_eq!(
+            s.asking.as_deref(),
+            Some("Done.\n\nRank by name or by date?")
+        );
+        s.spoke_at(200);
+        s.asked("By date, names are all alike");
+        assert_eq!(s.asking, None);
+        // It went on by itself, so nobody decided this.
+        s.replied("Shall I go on?");
+        s.used_tool(false);
+        s.replied("Ready.");
+        s.asked("Thanks");
+        let s = s.finish().unwrap();
+        assert_eq!(
+            s.decisions,
+            [Decision {
+                agent: "agent".into(),
+                session: "1".into(),
+                topic: "Build search".into(),
+                at: 200,
+                question: "Done.\n\nRank by name or by date?".into(),
+                answer: "By date, names are all alike".into(),
+            }]
+        );
     }
 
     #[test]

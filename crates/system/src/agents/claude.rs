@@ -29,7 +29,7 @@ pub static ADAPTER: Adapter = Adapter {
         "--output-format",
         "text",
     ]),
-    signal: common_signal,
+    signal: Some(common_signal),
     store: "projects",
     open: |store| {
         Ok(Box::new(Claude {
@@ -180,6 +180,11 @@ fn exchange(session: &mut Session, record: &Value, project: &Path, tally: &mut T
     if by_user {
         if blocks(content).any(|block| text(block, "/type") == "tool_result") {
             session.tool_finished();
+            // The answers to `AskUserQuestion`, by question.
+            let answers = record["toolUseResult"]["answers"].as_object();
+            for (question, answer) in answers.into_iter().flatten() {
+                session.decided(question, answer.as_str().unwrap_or_default());
+            }
         }
         // Other agents and finished background tasks also write here.
         if matches!(text(record, "/origin/kind"), "" | "human") {
@@ -191,6 +196,11 @@ fn exchange(session: &mut Session, record: &Value, project: &Path, tally: &mut T
     for block in blocks(content).filter(|block| text(block, "/type") == "tool_use") {
         let tool = text(block, "/name");
         session.used_tool(QUESTIONS.contains(&tool));
+        let questions = blocks(&block["input"]["questions"]).map(|asked| text(asked, "/question"));
+        let questions = questions.collect::<Vec<_>>().join("\n");
+        if tool == "AskUserQuestion" && !questions.is_empty() {
+            session.asking = Some(questions);
+        }
         match tool {
             "Edit" | "Write" | "MultiEdit" => {
                 session.edited(text(block, "/input/file_path"), project);
@@ -284,6 +294,26 @@ mod tests {
             json!([{"type": "tool_result", "content": "A"}]),
         ));
         assert!(!read(&records).0[0].question);
+    }
+
+    #[test]
+    fn answers_to_questions_put_with_a_tool_are_decisions() {
+        let questions = json!({"questions": [{"question": "JSON or SQLite?"}]});
+        let ask = json!([{"type": "tool_use", "name": "AskUserQuestion", "input": questions}]);
+        let mut records = vec![
+            record("user", 0, json!("Store it")),
+            record("assistant", 1, ask),
+        ];
+        let asking = read(&records).0.remove(0).asking;
+        assert_eq!(asking.as_deref(), Some("JSON or SQLite?"));
+        let content = json!([{"type": "tool_result", "content": "answered"}]);
+        let mut answer = record("user", 2, content);
+        answer["toolUseResult"] = json!({"answers": {"JSON or SQLite?": "SQLite"}});
+        records.push(answer);
+        let session = read(&records).0.remove(0);
+        assert_eq!(session.asking, None);
+        assert_eq!(session.decisions[0].question, "JSON or SQLite?");
+        assert_eq!(session.decisions[0].answer, "SQLite");
     }
 
     #[test]

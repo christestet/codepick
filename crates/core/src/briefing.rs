@@ -252,7 +252,7 @@ fn parse(answer: &str) -> Option<SummaryText> {
 }
 
 /// Masks well-known forms of credentials. A safety net, not a proof.
-fn redact(text: &str) -> String {
+pub(crate) fn redact(text: &str) -> String {
     const MARKS: &[&str] = &[
         "sk-",
         "ghp_",

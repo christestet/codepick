@@ -33,7 +33,8 @@ beim Wiedereinstieg in ein Projekt.
 | Du kommst zurück und hast den Faden verloren | ein Briefing: Ziel, Stand, Gründe, Offenes, nächster Schritt |
 | Ein Agent wartet seit einer Stunde | die Liste zeigt es, eine Benachrichtigung meldet es |
 | Agenten-Commits stapeln sich ungelesen | sie gelten als neu, bis du „Verstanden“ sagst |
-| „Was wollte ich letzte Woche?“ | vergangene Sitzungen von Claude Code, Codex und OpenCode, direkt fortsetzbar |
+| „Was wollte ich letzte Woche?“ | vergangene Sitzungen von Claude Code, Codex, OpenCode und Freehand, direkt fortsetzbar |
+| „Warum wollte ich das so?“ | was Agenten dich fragten und was du geantwortet hast, auch wenn sie ihre Sitzungen löschen |
 
 Du musst nichts pflegen. Codepick leitet den Stand selbst ab, Notizen sind freiwillig. Es
 misst nicht, ob du etwas verstanden hast. Es macht das Verstehen nur leichter.
@@ -72,7 +73,7 @@ Editoren, Terminal, Suchordner, Kürzel und Benachrichtigungen stehen in den Ein
 
 ## Womit es arbeitet
 
-- **Agenten**: Claude Code, Codex, OpenCode
+- **Agenten**: Claude Code, Codex, OpenCode, Freehand
 - **Editoren**: VS Code und Verwandte, Cursor, Windsurf, Zed, JetBrains-IDEs, Sublime Text,
   Kate, Emacs, Vim, Neovim, Helix, micro, nano oder ein beliebiges eigenes Programm
 - **Terminals**: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal,
@@ -110,6 +111,7 @@ Am Code arbeiten: siehe [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test) (Engli
 | Tippen, dann Enter | Projekt finden und öffnen |
 | Strg+B | Briefing |
 | Strg+S | vergangene Agenten-Sitzungen |
+| Strg+J | was du entschieden hast, wenn Agenten fragten |
 | Alt+Enter, Alt+Umschalt+Enter | Agent starten, letzte Sitzung fortsetzen |
 | Strg+K | alles Weitere |
 | Strg+Komma | Einstellungen |
@@ -120,6 +122,11 @@ Alle Kürzel lassen sich ändern. Den Rest erklärt die [Anleitung](docs/guide.d
 
 - Kein Konto, keine Telemetrie, kein Server. Notizen, Pfade und Einstellungen bleiben in
   einer lokalen, unverschlüsselten SQLite-Datei.
+- Was Agenten fragten und du geantwortet hast, liegt in einer eigenen Datei, mit SQLCipher
+  verschlüsselt. Der Schlüssel liegt im Schlüsselbund des Systems, ohne ihn wird nichts
+  gemerkt. Das schützt Backups und Kopien, aber nicht vor Programmen, die unter deinem Konto
+  laufen. Die Protokolle der Agenten selbst bleiben so lesbar, wie diese sie ablegen.
+  Abschalten geht in den Einstellungen.
 - Git und die Protokolle deiner Agenten werden nur gelesen, nie verändert.
 - Text verlässt deinen Rechner nur, wenn du „Aufbereiten“ drückst oder automatische
   Briefings einschaltest. Dann bekommt dein eigenes Claude Code oder Codex Commit-Texte,

@@ -2,6 +2,7 @@
 
 mod briefing;
 mod command;
+mod decisions;
 mod menu;
 mod note;
 mod opening;
@@ -38,6 +39,7 @@ use crate::watch::Place;
 use crate::wording;
 use briefing::{BriefingEvent, BriefingView};
 use command::{CommandView, Named};
+use decisions::DecisionsView;
 use menu::{ActionsMenu, Chosen, MenuItem};
 use note::NoteView;
 use results::{Entry, Results};
@@ -72,6 +74,7 @@ struct Page {
 enum PageView {
     Sessions(Entity<SessionsView>),
     Briefing(Entity<BriefingView>),
+    Decisions(Entity<DecisionsView>),
     Settings(Entity<SettingsView>),
     Note(Entity<NoteView>),
     Command(Entity<CommandView>),
@@ -284,6 +287,7 @@ impl Palette {
             MenuItem::new(wording::texts().open_in_new_window, OpenInNewWindow),
             MenuItem::new(wording::texts().briefing, ShowBriefing),
             MenuItem::new(wording::texts().sessions, ShowSessions),
+            MenuItem::new(wording::texts().decisions, ShowDecisions),
         ];
         let agents = self.settings.read(cx).agents();
         if let Some(agent) = agents.first() {
@@ -435,6 +439,39 @@ impl Palette {
                 }),
             ],
             view: PageView::Sessions(view),
+        });
+        cx.notify();
+    }
+
+    fn show_decisions(
+        &mut self,
+        project: Arc<Project>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.notice = None;
+        let reading = self.store.read(cx).decisions(project.clone(), cx);
+        let view = cx.new(|cx| DecisionsView::new(project.name.clone(), cx));
+        view.focus_handle(cx).focus(window, cx);
+        let shown = view.downgrade();
+        cx.spawn(async move |this, cx| {
+            let (decisions, failures) = reading.await;
+            // An error means that the user has gone back or closed the window.
+            shown.update(cx, |view, cx| view.show(decisions, cx)).ok();
+            if let Some(failure) = failures.first() {
+                let text = wording::failure(failure);
+                this.update(cx, |this, cx| this.tell(text, cx)).ok();
+            }
+        })
+        .detach();
+        self.page = Some(Page {
+            project: Some(project),
+            _subscriptions: vec![cx.subscribe_in(
+                &view,
+                window,
+                |this, _, _: &DismissEvent, window, cx| this.close_page(window, cx),
+            )],
+            view: PageView::Decisions(view),
         });
         cx.notify();
     }

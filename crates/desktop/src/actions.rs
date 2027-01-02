@@ -37,6 +37,8 @@ actions!(
         StartAgent,
         /// Asks which agent to begin a session with.
         ChooseAgent,
+        /// What agents asked in the selected project, and what the user decided.
+        ShowDecisions,
         /// Where the selected project stands and how it got there.
         ShowBriefing,
         /// Sends the facts of the briefing to an agent.
@@ -120,6 +122,7 @@ pub const PALETTE: &str = "Palette";
 pub const MENU: &str = "ActionsMenu";
 pub const SESSIONS: &str = "Sessions";
 pub const BRIEFING: &str = "Briefing";
+pub const DECISIONS: &str = "Decisions";
 pub const SETTINGS: &str = "Settings";
 pub const NOTE: &str = "Note";
 pub const COMMAND: &str = "Command";
@@ -131,6 +134,7 @@ pub fn bind_keys(cx: &mut App) {
     let menu = Some(MENU);
     let sessions = Some(SESSIONS);
     let briefing = Some(BRIEFING);
+    let decisions = Some(DECISIONS);
     let settings = Some(SETTINGS);
     let page = Some(PAGE);
     let note = Some(NOTE);
@@ -164,6 +168,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(secondary!("u"), Understood, briefing),
         KeyBinding::new(secondary!("s"), ShowSessions, briefing),
         KeyBinding::new(secondary!("b"), Dismiss, briefing),
+        KeyBinding::new(secondary!("j"), ShowDecisions, palette),
+        KeyBinding::new(secondary!("j"), ShowDecisions, sessions),
+        KeyBinding::new(secondary!("j"), ShowDecisions, briefing),
+        KeyBinding::new(secondary!("j"), Dismiss, decisions),
+        KeyBinding::new("down", SelectNext, decisions),
+        KeyBinding::new("up", SelectPrevious, decisions),
+        KeyBinding::new(secondary!("b"), ShowBriefing, decisions),
+        KeyBinding::new(secondary!("s"), ShowSessions, decisions),
         KeyBinding::new(secondary!("m"), ShowNote, palette),
         KeyBinding::new(secondary!("e"), ChooseOpener, palette),
         KeyBinding::new(secondary!("d"), AddProject, palette),

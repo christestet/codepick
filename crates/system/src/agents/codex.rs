@@ -7,7 +7,7 @@ use codepick_core::session::belongs;
 use codepick_core::{Agent, Session};
 use serde_json::Value;
 
-use super::records::{self, entries, head, is_jsonl, is_message, message, seconds, text};
+use super::records::{self, blocks, entries, head, is_jsonl, is_message, message, seconds, text};
 use super::{Adapter, Depth, Failure, Reader, Store, Tally, Wanted, common_signal};
 
 pub static ADAPTER: Adapter = Adapter {
@@ -30,7 +30,7 @@ pub static ADAPTER: Adapter = Adapter {
         "never",
         "-",
     ]),
-    signal: common_signal,
+    signal: Some(common_signal),
     store: "sessions",
     open: |store| Ok(Box::new(Codex::open(store)?)),
     #[cfg(test)]
@@ -161,8 +161,9 @@ impl Reader for Codex {
                 let mut tally = Tally::default();
                 tally.written_by(&rollout.version);
                 let path = &rollout.path;
+                let mut calls = HashMap::new();
                 let read = records::read(path, wanted.depth, KINDS, &mut tally, |record, tally| {
-                    exchange(&mut session, record, wanted.folder, tally);
+                    exchange(&mut session, record, wanted.folder, &mut calls, tally);
                 });
                 problems.extend(read.and_then(|()| tally.check(path)).err());
                 session.finish()
@@ -172,7 +173,14 @@ impl Reader for Codex {
     }
 }
 
-fn exchange(session: &mut Session, record: &Value, project: &Path, tally: &mut Tally) {
+/// `calls` holds what was asked with a tool, by the id of the call.
+fn exchange(
+    session: &mut Session,
+    record: &Value,
+    project: &Path,
+    calls: &mut HashMap<String, Value>,
+    tally: &mut Tally,
+) {
     match text(record, "/payload/type") {
         "message" => {
             let content = &record["payload"]["content"];
@@ -193,7 +201,16 @@ fn exchange(session: &mut Session, record: &Value, project: &Path, tally: &mut T
             }
         }
         "custom_tool_call" | "function_call" => {
-            session.used_tool(QUESTIONS.contains(&text(record, "/payload/name")));
+            let asks = QUESTIONS.contains(&text(record, "/payload/name"));
+            session.used_tool(asks);
+            if asks {
+                let call = text(record, "/payload/arguments");
+                let call: Value = serde_json::from_str(call).unwrap_or_default();
+                let questions = blocks(&call["questions"]).map(|one| text(one, "/question"));
+                let questions = questions.collect::<Vec<_>>().join("\n");
+                session.asking = Some(questions).filter(|all| !all.is_empty());
+                calls.insert(text(record, "/payload/call_id").to_owned(), call);
+            }
             for input in ["/payload/input", "/payload/arguments"] {
                 for file in patched(text(record, input)) {
                     session.edited(file, project);
@@ -205,8 +222,21 @@ fn exchange(session: &mut Session, record: &Value, project: &Path, tally: &mut T
                 session.spoke_at(at);
             }
             session.tool_finished();
+            if let Some(call) = calls.remove(text(record, "/payload/call_id")) {
+                answered(session, &call, text(record, "/payload/output"));
+            }
         }
         _ => {}
+    }
+}
+
+/// The answers come by the id of the question. Secret ones are none of our business.
+fn answered(session: &mut Session, call: &Value, output: &str) {
+    let output: Value = serde_json::from_str(output).unwrap_or_default();
+    for question in blocks(&call["questions"]).filter(|one| one["isSecret"] != true) {
+        let answers = &output["answers"][text(question, "/id")]["answers"];
+        let answers: Vec<_> = blocks(answers).filter_map(Value::as_str).collect();
+        session.decided(text(question, "/question"), &answers.join(", "));
     }
 }
 
@@ -282,6 +312,36 @@ mod tests {
             &records,
         );
         assert_eq!(home.history("/work/atlas"), (vec![], vec![]));
+    }
+
+    #[test]
+    fn answers_to_questions_put_with_a_tool_are_decisions() {
+        let questions = json!({"questions": [
+            {"id": "store", "header": "Store", "question": "JSON or SQLite?"},
+            {"id": "key", "header": "Key", "question": "Which password?", "isSecret": true}]});
+        let call = json!({"type": "function_call", "name": "request_user_input", "call_id": "c",
+            "arguments": questions.to_string()});
+        let answers = json!({"answers": {"store": {"answers": ["SQLite", "encrypted"]},
+            "key": {"answers": ["hunter2"]}}});
+        let output = json!({"type": "function_call_output", "call_id": "c",
+            "output": answers.to_string()});
+        let mut records = vec![
+            meta("one", TALK.folder, "user"),
+            said(0, "user", "input_text", "Store it"),
+            item(1, call),
+        ];
+        let home = Home::new();
+        let file = home.store(&ADAPTER).join("2026/01/02/rollout-a.jsonl");
+        write_lines(&file, &records);
+        let asking = home.history(TALK.folder).0.remove(0).asking;
+        assert_eq!(asking.as_deref(), Some("JSON or SQLite?\nWhich password?"));
+        records.push(item(2, output));
+        write_lines(&file, &records);
+        let session = home.history(TALK.folder).0.remove(0);
+        assert_eq!(session.asking, None);
+        assert_eq!(session.decisions.len(), 1);
+        assert_eq!(session.decisions[0].question, "JSON or SQLite?");
+        assert_eq!(session.decisions[0].answer, "SQLite, encrypted");
     }
 
     #[test]

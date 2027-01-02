@@ -37,7 +37,8 @@ go back into a project.
 | You come back and have lost the thread | a briefing: goal, state, reasons, open points, next step |
 | An agent has been waiting for an hour | the list shows it, and a notification tells you |
 | Agent commits pile up unread | they count as new until you say “Understood” |
-| “What did I ask for last week?” | past sessions of Claude Code, Codex and OpenCode, ready to continue |
+| “What did I ask for last week?” | past sessions of Claude Code, Codex, OpenCode and Freehand, ready to continue |
+| “Why did I want it that way?” | what agents asked you and what you answered, kept when they delete their sessions |
 
 There is nothing to maintain. Codepick derives the state of a project itself; notes are
 optional. It does not measure whether you understood something. It only makes it easier.
@@ -74,7 +75,7 @@ editors, terminal, search folders, shortcuts and notifications are all in the se
 
 ## What it works with
 
-- **Agents**: Claude Code, Codex, OpenCode
+- **Agents**: Claude Code, Codex, OpenCode, Freehand
 - **Editors**: VS Code and its family, Cursor, Windsurf, Zed, JetBrains IDEs, Sublime Text,
   Kate, Emacs, Vim, Neovim, Helix, micro, nano, or any program of your choice
 - **Terminals**: Ghostty, kitty, Alacritty, WezTerm, foot, Ptyxis, GNOME Terminal,
@@ -112,6 +113,7 @@ To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test).
 | Type, then Enter | find and open a project |
 | Ctrl+B | briefing |
 | Ctrl+S | past agent sessions |
+| Ctrl+J | what you decided when agents asked |
 | Alt+Enter, Alt+Shift+Enter | start your agent, continue its last session |
 | Ctrl+K | everything else |
 | Ctrl+comma | settings |
@@ -122,6 +124,10 @@ All shortcuts can be changed. The [guide](docs/guide.md) covers the rest.
 
 - Codepick has no account, no telemetry and no server. Notes, paths and settings stay in a
   local SQLite file, unencrypted.
+- What agents asked and you answered is kept in a file of its own, encrypted with SQLCipher.
+  The key is in the keychain of your system; without one, nothing is kept. This protects
+  backups and copies, not against programs that run as you. The transcripts of the agents
+  themselves stay as readable as the agents leave them. The settings turn it off.
 - Git and the transcripts of your agents are only read, never changed.
 - Text leaves your computer only when you press “Summarize” or switch on automatic
   briefings. Then your own Claude Code or Codex receives commit texts, file names and

@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Decisions.** Cmd+J or Ctrl+J shows what agents asked in a project and what you answered,
+  and what is still open. They are kept when agents delete their sessions, in a file encrypted
+  with SQLCipher whose key is in the keychain of your system. The settings turn it off.
+- Sessions of **Freehand** are shown and can be continued. Which files it changed is not known,
+  as it only uses its shell.
 - **Codepick runs on Windows.** Agents start in Windows Terminal or the Windows console, with
   the PowerShell that every Windows has. The shortcut, the icon, notifications and starting at
   login work as elsewhere. It has to be built from source, there is no installer yet.

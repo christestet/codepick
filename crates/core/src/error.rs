@@ -39,6 +39,11 @@ pub enum Error {
     NotesUnreadable { path: PathBuf, reason: String },
     #[error("cannot save Codepick's notes: {reason}")]
     NotesNotSaved { reason: String },
+    /// Nothing is kept then: there is no way around the encryption.
+    #[error("cannot get the key for the decisions: {reason}")]
+    KeyUnavailable { reason: String },
+    #[error("cannot open the decisions: {reason}")]
+    DecisionsUnavailable { reason: String },
     #[error("no agent found that can summarize")]
     SummarizerMissing,
     #[error("{agent} did not summarize: {reason}")]
@@ -84,6 +89,8 @@ impl Error {
             Self::SessionIdInvalid { .. } => "session_id_invalid",
             Self::NotesUnreadable { .. } => "notes_unreadable",
             Self::NotesNotSaved { .. } => "notes_not_saved",
+            Self::KeyUnavailable { .. } => "key_unavailable",
+            Self::DecisionsUnavailable { .. } => "decisions_unavailable",
             Self::SummarizerMissing => "summarizer_missing",
             Self::SummaryFailed { .. } => "summary_failed",
             Self::SummaryInvalid { .. } => "summary_invalid",

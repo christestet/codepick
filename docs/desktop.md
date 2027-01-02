@@ -33,7 +33,7 @@ Inside `desktop`:
 
 Rust 1.101 or newer (`rustup update stable`).
 
-**Windows** needs the C++ build tools of Visual Studio with a Windows SDK. SQLite is built along, as Windows has none.
+**Windows** needs the C++ build tools of Visual Studio with a Windows SDK. SQLite is built along, as Windows has none. OpenSSL is too, for the encrypted decisions, and needs Perl (such as Strawberry Perl).
 
 **macOS** needs the full Xcode, because GPUI compiles its Metal shaders during the build:
 
@@ -94,7 +94,7 @@ They change often, and new ones appear. So nothing outside of `crates/system/src
 
 **A new agent**
 
-1. Copy the adapter that is closest: `claude.rs` (a file for each session in a folder for each project), `codex.rs` (files by date) or `opencode.rs` (a database).
+1. Copy the adapter that is closest: `claude.rs` (a file for each session in a folder for each project), `codex.rs` (files by date) `opencode.rs` (a database) or `freehand.rs` (a folder for each session).
 2. Add it to `ADAPTERS` in `agents.rs`.
 3. Say in `summarize` how it answers one request from standard input without tools, project files, the user's settings or a trace in its sessions. If it cannot do all of that, `None`.
 4. Write its `sample`: the given conversation in the agent's own format, taken from a real file with the contents replaced. The contract tests in `agents/tests.rs` then run for it by themselves.
@@ -106,6 +106,20 @@ They change often, and new ones appear. So nothing outside of `crates/system/src
 3. Read the new form next to the old one. Old files stay around.
 
 An agent waits for an answer if its last text ends with a question, or if it asked with a tool (`QUESTIONS` in each adapter) and there is no result yet.
+
+## Decisions
+
+Cmd+J or Ctrl+J shows what agents asked in the selected project: what is open, and what the user answered. The briefing shows the last three of its sessions.
+
+A decision is what the user said right after an answer that ended with a question, or the answer to a question put with a tool. “Shall I commit?” “Yes” is none. The rules are in `core/src/decision.rs`. Nobody has to write anything down, and no AI is asked. So it is an approximation: a user who ignores the question and says something else has “answered” too.
+
+Agents delete their transcripts after a while, so decisions are kept in `decisions.db` next to `projects.sqlite3`, when the page is opened and with each regular look for notifications. Known forms of keys are masked before.
+
+- The file is encrypted as a whole with SQLCipher. Its random key is in the keychain of the system (service `io.codepick.Desktop`), and is read once for each run.
+- Without the keychain nothing is kept, and never in plain text. The page then shows what the transcripts still have, and says so.
+- If the key is lost, so are the decisions. No new key is made as long as the file is there; delete it to begin anew. That is also how to forget everything that was kept.
+- Only the window has it (feature `desktop` of `codepick-system`). `codepick hook` runs inside of agents and must not wait for a keychain.
+- macOS knows a program by its signature. Ours is made without a certificate, so macOS may ask again after an update whether Codepick may read the key.
 
 Cmd+N or Ctrl+N begins a session in the selected project with the preferred agent from the settings, with Shift another one for once. That is its plain command without arguments. If the preferred agent cannot summarize, the first one that can does it; the settings say who.
 
